@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BF, World, Brush, MapDef } from '@vr/shared';
 import { MaterialLib } from './materials';
 
-const CHUNK = 40;
+const CHUNK = 64;
 
 interface Bucket { pos: number[]; nrm: number[]; uv: number[]; col: number[]; idx: number[] }
 
@@ -59,10 +59,10 @@ export function buildMapMeshes(map: MapDef, world: World, mats: MaterialLib, sha
         bk.uv.push(v.dot(t) / md.scale, v.dot(bt) / md.scale);
         // cheap baked ambient occlusion: darken toward the bottom of vertical faces & under-sides
         let ao = 1;
-        if (n.y < -0.5) ao = 0.5;
+        if (n.y < -0.5) ao = 0.8;
         else if (Math.abs(n.y) < 0.5) {
           const h01 = height > 0 ? (p.y - b.min.y) / Math.min(height, 2.5) : 1;
-          ao = 0.66 + 0.34 * Math.min(1, h01);
+          ao = 0.7 + 0.3 * Math.min(1, h01);
         }
         ao *= tint;
         bk.col.push(ao, ao, ao);

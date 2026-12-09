@@ -31,7 +31,7 @@ for (let x = -48; x <= 48; x += 16) { b.push(decor(x, 9, -55.9, 1.2, 0.3, 0.2, '
   b.push(...wall('z', -29.4, 9.4, -49.7, 0, H, T, 'metal'));
   b.push(...wall('z', -29.4, 9.4, -14.3, 0, H, T, 'metal', [{ at: -10, w: 8, y1: 6 }, { at: 4, w: 4, y1: 4 }, { at: -22, w: 3, y0: 6.5, y1: 8 }]));
   // roof with a skylight slot you can drop through
-  b.push(box(-44, H, -10, 12, 0.5, 40, 'metal_dark'), box(-21, H, -10, 14, 0.5, 40, 'metal_dark'));
+  b.push(box(-44, H, -10, 12, 0.5, 40, 'panel_grey'), box(-21, H, -10, 14, 0.5, 40, 'panel_grey'));
   b.push(box(-32, H, -27, 10, 0.5, 6, 'metal_dark'), box(-32, H, 7, 10, 0.5, 6, 'metal_dark'));
   b.push(box(-32, H + 0.5, -10, 10.4, 0.3, 0.3, 'metal_dark'), strip(-32, H - 0.2, -10, 10, 0.1, 28, 'neon_b'));
   // exterior stairs to the roof along the south face
@@ -64,7 +64,7 @@ for (let x = -48; x <= 48; x += 16) { b.push(decor(x, 9, -55.9, 1.2, 0.3, 0.2, '
   b.push(...wall('z', -9.4, 29.4, 49.7, 0, H, T, 'container_white'));
   b.push(...wall('x', 14, 50, -9.7, 0, H, T, 'container_white', [{ at: 24, w: 4, y1: 4 }, { at: 40, w: 6, y1: 5 }]));
   b.push(...wall('x', 14, 50, 29.7, 0, H, T, 'container_white', [{ at: 32, w: 8, y1: 6 }, { at: 20, w: 3, y0: 5.5, y1: 7 }]));
-  b.push(box(32, H, 10, 36, 0.5, 40, 'metal_dark'));
+  b.push(box(32, H, 10, 36, 0.5, 40, 'panel_grey'));
   b.push(box(32, H + 0.5, 10, 35.4, 0.05, 39.4, 'roof', BF.NO_WALLRUN));
   b.push(...acUnit(22, H + 0.55, -4), ...acUnit(40, H + 0.55, 24, 90), box(44, H + 0.55, 2, 3, 2.6, 3, 'metal'));
   // mezzanine office (y 4) along the east wall

@@ -53,6 +53,7 @@ class Backdrop {
     if (!this.group) return;
     this.t += dt * 0.025;
     const n = this.path.length;
+    if (!n || !Number.isFinite(this.t)) return;
     const f = (this.t % 1) * n;
     const i = Math.floor(f), k = f - i;
     const a = this.path[i % n], b = this.path[(i + 1) % n];
@@ -126,7 +127,7 @@ export class App {
     requestAnimationFrame((t) => this.loop(t));
     if (settings.fpsCap > 0 && now - this.lastFrame < 1000 / settings.fpsCap - 0.5) return;
     this.lastFrame = now;
-    const dt = Math.min(0.1, (now - this.last) / 1000);
+    const dt = Math.max(0, Math.min(0.1, (now - this.last) / 1000));
     this.last = now;
     if (this.session) this.session.frame(dt);
     else this.backdrop.frame(dt);

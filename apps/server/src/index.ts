@@ -101,6 +101,14 @@ wss.on('connection', (ws: WebSocket) => {
         case 'loadout': if (c.room) c.room.sim.setLoadout(c.id, validLoadout(m.l)); break;
         case 'leave': c.room?.leave(c); break;
         case 'ping': send({ t: 'pong', c: m.c }); break;
+        default: {
+          // test-only hook (never enabled in production): teleport the caller
+          const t = m as any;
+          if (process.env.VR_TEST === '1' && t.t === 'tp' && c.room) {
+            const p = c.room.sim.players.get(c.id);
+            if (p) { p.mv.pos.x = +t.x; p.mv.pos.y = +t.y; p.mv.pos.z = +t.z; p.mv.vel.x = p.mv.vel.y = p.mv.vel.z = 0; p.protectT = 0; }
+          }
+        }
         case 'pong': if (typeof m.c === 'number') c.rtt = c.rtt ? c.rtt * 0.8 + (Date.now() - m.c) * 0.2 : Date.now() - m.c; break;
       }
     } catch {

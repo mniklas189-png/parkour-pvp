@@ -19,7 +19,10 @@ export class Input {
   private adsToggled = false;
   private sprintToggled = false;
   /** Touch & virtual controls write here. */
-  touch = { moveX: 0, moveY: 0, buttons: 0, sprint: false };
+  touch = { moveX: 0, moveY: 0, buttons: 0, sprint: false, pulse: 0 };
+  /** Keys/buttons pressed since the last tick (so sub-tick taps are never lost). */
+  private tapped = new Set<string>();
+  private mouseTapped = 0;
   pad = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, buttons: 0, connected: false };
   /** UI-level one-shot actions (pause, scoreboard...) */
   onAction: (a: 'pause' | 'scoreboard-down' | 'scoreboard-up' | 'restart' | 'debug') => void = () => {};
@@ -34,6 +37,7 @@ export class Input {
       if (!this.locked) { this.lock(); return; }
       this.device = 'kbm';
       this.mouseButtons |= 1 << e.button;
+      this.mouseTapped |= 1 << e.button;
       if (e.button === 2 && settings.toggleAds) this.adsToggled = !this.adsToggled;
       e.preventDefault();
     });
@@ -68,7 +72,7 @@ export class Input {
     const k = settings.keys;
     if (this.enabled && (e.code === 'Tab' || e.code === k.jump || e.code === k.scoreboard)) e.preventDefault();
     if (down && e.repeat) return;
-    if (down) { this.keys.add(e.code); this.device = 'kbm'; } else this.keys.delete(e.code);
+    if (down) { this.keys.add(e.code); this.tapped.add(e.code); this.device = 'kbm'; } else this.keys.delete(e.code);
     if (!this.enabled) return;
     if (e.code === k.scoreboard) this.onAction(down ? 'scoreboard-down' : 'scoreboard-up');
     if (down && e.code === k.crouch && settings.toggleCrouch) this.crouchToggled = !this.crouchToggled;
@@ -141,8 +145,11 @@ export class Input {
   buttons(): number {
     const k = settings.keys;
     let b = this.pad.buttons & 0xffff;
-    b |= this.touch.buttons;
-    const has = (c: string) => this.keys.has(c);
+    b |= this.touch.buttons | this.touch.pulse;
+    this.touch.pulse = 0;
+    const has = (c: string) => this.keys.has(c) || this.tapped.has(c);
+    const mouse = this.mouseButtons | this.mouseTapped;
+    this.mouseTapped = 0;
     if (has(k.jump)) b |= BTN.JUMP;
     if (settings.toggleCrouch ? this.crouchToggled : has(k.crouch) || has('KeyC')) b |= BTN.CROUCH;
     if (has(k.reload)) b |= BTN.RELOAD;
@@ -150,13 +157,13 @@ export class Input {
     if (has(k.slot1)) b |= BTN.SLOT1;
     if (has(k.slot2)) b |= BTN.SLOT2;
     if (has(k.use)) b |= BTN.USE;
-    if (this.mouseButtons & 1) b |= BTN.FIRE;
-    if (settings.toggleAds ? this.adsToggled : this.mouseButtons & 4) b |= BTN.ADS;
+    if (mouse & 1) b |= BTN.FIRE;
+    if (settings.toggleAds ? this.adsToggled : mouse & 4) b |= BTN.ADS;
     const sprintKey = settings.toggleSprint ? this.sprintToggled : has(k.sprint);
     const [, fwd] = this.move();
     if (sprintKey || this.touch.sprint || ((settings.autoSprint || this.device !== 'kbm') && fwd > 0.6)) b |= BTN.SPRINT;
     if (settings.toggleSprint && fwd <= 0) this.sprintToggled = false;
-    if (b & BTN.CROUCH && settings.toggleCrouch && (b & BTN.JUMP)) { /* allow slide-jump */ }
+    this.tapped.clear();
     return b;
   }
 

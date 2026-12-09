@@ -281,8 +281,10 @@ export class GameSession {
     this.time += dt;
     const adsMul = 1 + (settings.adsSensitivity * (activeDef(this.ws).adsFov) - 1) * this.ws.ads;
     this.input.frame(dt, adsMul);
-    const [lx, ly] = this.input.consumeLook();
+    let [lx, ly] = this.input.consumeLook();
     if (this.alive && !this.paused) {
+      const assist = this.aimAssist(dt, lx !== 0 || ly !== 0);
+      lx *= assist; ly *= assist;
       this.viewYaw += lx * adsMul;
       this.viewPitch = clamp(this.viewPitch + ly * adsMul, -1.54, 1.54);
     }
@@ -319,6 +321,43 @@ export class GameSession {
         this.ghostMesh.position.set(this.ghost[i] + (this.ghost[i + 3] - this.ghost[i]) * f, this.ghost[i + 1] + (this.ghost[i + 4] - this.ghost[i + 1]) * f + 0.85, this.ghost[i + 2] + (this.ghost[i + 5] - this.ghost[i + 2]) * f);
       } else this.ghostMesh.visible = false;
     } else if (this.ghostMesh) this.ghostMesh.visible = false;
+  }
+
+  /**
+   * Balanced aim assist for touch & controller only (never mouse): slows the crosshair over
+   * visible enemies and gently follows a target while the player is actively aiming or moving.
+   * Returns the look-sensitivity multiplier.
+   */
+  private aimAssist(dt: number, looking: boolean): number {
+    if (!settings.aimAssist || this.input.device === 'kbm') return 1;
+    const cam = this.r.camera;
+    let best: NetPlayer | null = null, bestAng = 0.09;
+    const ex = cam.position.x, ey = cam.position.y, ez = cam.position.z;
+    for (const [id, buf] of this.interp) {
+      if (id === this.t.localId || !buf.length || this.isFriendly(id)) continue;
+      const p = buf[buf.length - 1].p;
+      if (!(p.flags & 1)) continue;
+      const dx = p.x - ex, dy = p.y + 1.25 - ey, dz = p.z - ez;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > 60 || d < 0.5) continue;
+      const yaw = Math.atan2(-dx, -dz), pitch = Math.asin(dy / d);
+      const ang = Math.hypot(wrap(yaw - this.viewYaw), pitch - this.viewPitch);
+      const cone = Math.max(0.035, Math.atan2(0.9, d));
+      if (ang > cone * 2.2 || ang > bestAng) continue;
+      this.world.trace(tr, { x: ex, y: ey, z: ez }, { x: p.x, y: p.y + 1.25, z: p.z }, ZERO, ZERO, MASK_SHOT);
+      if (tr.fraction < 0.98) continue;
+      best = p; bestAng = ang;
+    }
+    if (!best) return 1;
+    const [mx, my] = this.input.move();
+    if (looking || Math.abs(mx) + Math.abs(my) > 0.2) {
+      const dx = best.x - ex, dy = best.y + 1.25 - ey, dz = best.z - ez;
+      const d = Math.hypot(dx, dy, dz);
+      const k = Math.min(1, dt * 3.2);
+      this.viewYaw += wrap(Math.atan2(-dx, -dz) - this.viewYaw) * k * 0.35;
+      this.viewPitch += (Math.asin(dy / d) - this.viewPitch) * k * 0.25;
+    }
+    return 0.6;
   }
 
   private tick() {
@@ -576,5 +615,6 @@ function lerpAngle(a: number, b: number, t: number) {
   while (d < -Math.PI) d += Math.PI * 2;
   return a + d * t;
 }
+function wrap(a: number) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
 function easeInOut(t: number) { return t * t * (3 - 2 * t); }
 export { WEAPON_IDS };

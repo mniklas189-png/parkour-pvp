@@ -14,6 +14,7 @@ export class Renderer {
   readonly vmCamera = new THREE.PerspectiveCamera(58, 1, 0.01, 10);
   readonly sun = new THREE.DirectionalLight(0xffffff, 2);
   readonly hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
+  readonly ambient = new THREE.AmbientLight(0xffffff, 0.3);
   readonly vmSun = new THREE.DirectionalLight(0xffffff, 2);
   readonly vmHemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
   private sunDir = new THREE.Vector3(0.4, 0.8, 0.3).normalize();
@@ -34,7 +35,7 @@ export class Renderer {
     this.gl.autoClear = false;
     this.gl.info.autoReset = false;
     this.camera.rotation.order = 'YXZ';
-    this.scene.add(this.sun, this.sun.target, this.hemi);
+    this.scene.add(this.sun, this.sun.target, this.hemi, this.ambient);
     this.vmScene.add(this.vmSun, this.vmHemi);
     this.applyQuality();
     this.resize();
@@ -69,6 +70,7 @@ export class Renderer {
     this.sunDir.set(...theme.sunDir).normalize();
     this.sun.color.set(theme.sun); this.sun.intensity = theme.sunIntensity;
     this.hemi.color.set(theme.hemiSky); this.hemi.groundColor.set(theme.hemiGround); this.hemi.intensity = theme.hemiIntensity;
+    this.ambient.color.set(theme.hemiSky); this.ambient.intensity = theme.hemiIntensity * 0.75;
     this.vmSun.color.set(theme.sun); this.vmSun.intensity = 3.2;
     this.vmSun.position.copy(this.sunDir).multiplyScalar(5).add(new THREE.Vector3(1, 0, 2));
     this.vmHemi.color.set(theme.hemiSky); this.vmHemi.groundColor.set(theme.hemiGround); this.vmHemi.intensity = 3.4;

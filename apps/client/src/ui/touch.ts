@@ -16,8 +16,8 @@ const DEFAULT_LAYOUT: BtnDef[] = [
   { id: 'jump', label: 'JUMP', btn: BTN.JUMP, x: 0.9, y: 0.8, size: 76 },
   { id: 'crouch', label: 'SLIDE', btn: BTN.CROUCH, x: 0.78, y: 0.86, size: 62 },
   { id: 'ads', label: 'AIM', btn: BTN.ADS, x: 0.75, y: 0.6, size: 58, hold: false, look: true },
-  { id: 'reload', label: 'RLD', btn: BTN.RELOAD, x: 0.95, y: 0.36, size: 48 },
-  { id: 'swap', label: 'SWAP', btn: BTN.SWAP, x: 0.84, y: 0.27, size: 48 },
+  { id: 'reload', label: 'RLD', btn: BTN.RELOAD, x: 0.64, y: 0.5, size: 48 },
+  { id: 'swap', label: 'SWAP', btn: BTN.SWAP, x: 0.68, y: 0.3, size: 48 },
   { id: 'use', label: 'RESET', btn: BTN.USE, x: 0.67, y: 0.88, size: 48 },
 ];
 
@@ -135,7 +135,7 @@ export class TouchControls {
     if (this.editing) return;
     for (const t of Array.from(e.changedTouches)) {
       if (d.id === 'ads') { this.adsLatched = !this.adsLatched; this.held.set(t.identifier, 0); }
-      else this.held.set(t.identifier, d.btn);
+      else { this.held.set(t.identifier, d.btn); this.input.touch.pulse |= d.btn; }
       if (d.look) this.lookTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
     }
     this.updateButtons();
