@@ -24,7 +24,8 @@ import { createSky } from '../render/sky';
 import { FrameProfiler } from '../engine/bench';
 import { preloadWeapons } from '../render/models';
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
+const LINUX_FIREFOX = /firefox/i.test(navigator.userAgent) && /linux/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent);
 type Screen = () => HTMLElement;
 
 const MODE_INFO: Record<string, { name: string; desc: string; icon: string }> = {
@@ -142,13 +143,14 @@ export class App {
     this.ui = uiRoot;
     this.backdrop = new Backdrop(this.renderer);
     this.nav = new MenuNavigator(uiRoot);
+    this.applyUiScale();
     this.nav.onBack = () => { if (this.stack.length > 1) this.back(); else if (this.session && this.stack[0] === this.pauseMenu) this.requestPlay(); };
     const menuMap = MAPS.urban ?? Object.values(MAPS)[0];
     this.backdrop.load(menuMap);
     this.input.onAction = (a) => {
       if (a === 'locked' && this.input.mouseMode === 'os' && !this.mouseHintShown) {
         this.mouseHintShown = true;
-        setTimeout(() => this.hud.notice('Raw mouse input unavailable in this browser — OS pointer speed applies (Settings › Controls)'), 400);
+        setTimeout(() => this.hud.notice(LINUX_FIREFOX ? 'Tip: for precise slow mouse aim on Linux, play in Chrome (Settings › Controls)' : 'Raw mouse input unavailable in this browser (Settings › Controls)'), 400);
       }
       if (a === 'locked' && this.awaitingLock) { this.awaitingLock = false; this.resumeNow(); return; }
       if (a === 'lock-failed' && this.awaitingLock) { this.showClickPrompt(true); return; }
@@ -162,6 +164,8 @@ export class App {
     // Protected browser shortcuts (Ctrl+W, Ctrl+T...) can't be blocked by a page; instead ask before leaving a match.
     window.addEventListener('beforeunload', (e) => { if (this.session) { e.preventDefault(); e.returnValue = ''; } });
     document.addEventListener('fullscreenchange', () => this.applyKeyboardLock());
+    // switching apps / tabs pauses offline matches (and shows the pause menu on touch)
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.session && !this.session.paused && !this.session.ended) this.togglePause(true); });
     this.touch.onPause = () => this.togglePause(true);
     this.touch.onBoard = (v) => this.hud.showBoard(v);
     window.addEventListener('keydown', (e) => {
@@ -257,7 +261,7 @@ export class App {
         h('span', null, 'RUNNER ', h('b', null, settings.playerName.toUpperCase())),
         h('span', null, 'LV ', h('b', null, String(lv.level))),
         h('span', null, IS_TOUCH ? 'TOUCH CONTROLS' : 'WASD · SPACE JUMP · C SLIDE · SHIFT SPRINT'),
-        h('button', { class: 'foot-btn', onclick: () => this.toggleFullscreen() }, document.fullscreenElement ? 'EXIT FULLSCREEN' : 'FULLSCREEN'),
+        document.fullscreenEnabled ? h('button', { class: 'foot-btn', onclick: () => this.toggleFullscreen() }, document.fullscreenElement ? 'EXIT FULLSCREEN' : 'FULLSCREEN') : null,
         h('span', null, 'v' + VERSION),
       ),
     ));
@@ -481,9 +485,11 @@ export class App {
     switch (this.settingsTab) {
       case 'controls': {
         const mm = this.input.mouseMode;
-        body.append(h('div', { class: 'warn-note', style: mm === 'raw' ? 'border-left-color:var(--blue);background:rgba(122,156,192,.08)' : '' },
+        body.append(h('div', { class: 'warn-note mouse-only', style: mm === 'raw' ? 'border-left-color:var(--blue);background:rgba(122,156,192,.08)' : '' },
           mm === 'raw' ? 'Mouse: RAW input active — the browser sends unaccelerated sensor counts, independent of your OS pointer speed.'
-            : mm === 'os' ? 'Mouse: raw input is not available here (Firefox, and Chrome/Edge on Linux), so your operating-system pointer speed applies. If very slow movements don\'t move your aim, your OS pointer speed is below its default: each mouse count becomes less than one pixel and the browser rounds it to zero. Set the OS pointer speed to default (KDE/GNOME: 0, with the flat profile) and lower the in-game sensitivity instead. On Windows/macOS, Chrome and Edge use raw input and are unaffected.'
+            : mm === 'os' ? (LINUX_FIREFOX
+              ? 'Mouse: Firefox on Linux discards sub-pixel mouse motion, so with a reduced system pointer speed very slow movements may not turn your aim. Chrome handles this correctly — play in Chrome for full mouse precision (no system settings needed).'
+              : 'Mouse: raw input is not available in this browser, so your system pointer speed applies. If very slow movements don\'t register, try Chrome, or raise the system pointer speed and lower the in-game sensitivity.')
             : 'Mouse: input mode is detected when you enter a match.'));
         body.append(
           slider('Mouse sensitivity', 'sensitivity', 0.1, 4, 0.01),
@@ -581,6 +587,10 @@ export class App {
         body.append(
           h('div', { class: 'field' }, label('Callsign'), name, h('span')),
           h('div', { class: 'field' }, label('Team colors', 'Colorblind-safe presets for friendlies / enemies'), this.seg([['default', 'Default'], ['deutan', 'Deutan'], ['protan', 'Protan'], ['tritan', 'Tritan']], presetKey, (v) => { settings.teamColors = { ...TEAM_PRESETS[v] }; apply(); }), h('span')),
+          slider('Interface scale', 'uiScale', 0.8, 1.4, 0.05, (v) => `${Math.round(v * 100)}%`, S, () => this.applyUiScale(), 'Menus and HUD text size'),
+          toggle('High-contrast HUD', 'highContrastHud', S, () => this.hud.applyAccessibility(), 'Solid backing behind HUD text'),
+          toggle('Visualize sounds', 'soundCues', S, undefined, 'On-screen direction markers for nearby gunfire & footsteps'),
+          toggle('Haptic feedback', 'haptics', S, undefined, 'Vibration on hits and damage (supported phones)'),
           toggle('Damage numbers', 'damageNumbers'), toggle('Reduce motion', 'reduceMotion', S, undefined, 'Less camera bob, roll and FOV kick'),
           h('div', { class: 'row', style: 'margin-top:20px' }, h('button', { class: 'btn small', onclick: () => { resetSettings(); this.hud.applyCrosshair(); this.render(); } }, 'Reset all settings')),
         );
@@ -606,7 +616,7 @@ export class App {
         navBtn('Loadout', () => this.go(this.loadoutMenu)),
         navBtn('Settings', () => this.go(this.settingsMenu)),
         s.t.kind === 'local' && s.t.cfg.mode !== 'range' ? navBtn(s.t.cfg.mode === 'trial' ? 'Restart run' : 'Restart match', () => { if (s.t.cfg.mode === 'trial') { this.requestPlay(); s.restartTrial(); } else this.restartLocal(); }) : null,
-        navBtn(document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen', () => { this.toggleFullscreen(); this.render(); }),
+        document.fullscreenEnabled ? navBtn(document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen', () => { this.toggleFullscreen(); this.render(); }) : null,
         navBtn('Leave match', () => this.leave()),
       ),
       h('div', { class: 'menu-foot' }, h('span', null, IS_TOUCH ? '' : 'ESC  RESUME')),
@@ -770,10 +780,15 @@ export class App {
     document.body.appendChild(el);
   }
 
+  private applyUiScale() { (this.ui.style as any).zoom = String(settings.uiScale); this.hud.applyAccessibility(); }
+
   private async toggleFullscreen(force?: boolean) {
     const on = force ?? !document.fullscreenElement;
     try {
-      if (on && !document.fullscreenElement) await document.documentElement.requestFullscreen({ navigationUI: 'hide' } as any);
+      if (on && !document.fullscreenElement) {
+        await document.documentElement.requestFullscreen({ navigationUI: 'hide' } as any);
+        if (IS_TOUCH) (screen.orientation as any)?.lock?.('landscape').catch(() => {});
+      }
       if (!on && document.fullscreenElement) await document.exitFullscreen();
     } catch { this.toast('Fullscreen is not available here'); }
     settings.fullscreen = !!document.fullscreenElement; saveSettings();

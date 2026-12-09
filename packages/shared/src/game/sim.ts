@@ -18,6 +18,12 @@ export const DT = 1 / TICK_RATE;
 /** Maximum lag compensation window in ticks (200 ms). */
 export const MAX_REWIND = Math.round(0.2 * TICK_RATE);
 const HIST = 32;
+/** Input queue tuning (see step()). */
+const CREDIT_RATE = 1.03;
+const CREDIT_CAP = 12;
+const JITTER_BUFFER = 2;
+const MAX_PER_TICK = 4;
+const MAX_QUEUE = 24;
 const RESPAWN_TIME = 3;
 const SPAWN_PROTECT = 1.5;
 
@@ -94,7 +100,7 @@ export class GameSim {
       hp: MAX_HEALTH, alive: false, respawnT: 0, lastHurtT: -99, protectT: 0,
       kills: 0, deaths: 0, score: 0, shots: 0, hits: 0, heads: 0, damage: 0, streak: 0,
       queue: [], lastCmd: { fwd: 0, right: 0, buttons: 0, yaw: 0, pitch: 0, seq: 0, viewTick: 0 },
-      credits: 4, ack: 0, seed: (id * 2654435761) >>> 0, ping: 0,
+      credits: 4, cmdsRun: 0, ack: 0, seed: (id * 2654435761) >>> 0, ping: 0,
       hist: new Float32Array(HIST * 5).fill(-1), trial: { active: false, startTick: 0, next: 0, splits: [] }, lastAttacker: -1,
     };
     this.players.set(id, p);
@@ -137,13 +143,24 @@ export class GameSim {
 
   pushInput(id: number, cmd: InputCmd) {
     const p = this.players.get(id);
-    if (!p || cmd.seq <= p.ack || p.queue.length > 30) return;
+    if (!p || cmd.seq <= p.ack) return;
+    if (p.queue.length && cmd.seq <= p.queue[p.queue.length - 1].seq) return; // duplicate / out of order
     // basic sanitation (server-side validation)
     if (!Number.isFinite(cmd.fwd) || !Number.isFinite(cmd.right) || !Number.isFinite(cmd.yaw) || !Number.isFinite(cmd.pitch)) return;
     cmd.fwd = clamp(cmd.fwd, -1, 1); cmd.right = clamp(cmd.right, -1, 1);
     cmd.pitch = clamp(cmd.pitch, -1.56, 1.56);
     cmd.buttons &= 0x7ff;
     p.queue.push(cmd);
+    // bound input latency: keep the freshest commands, drop the oldest backlog
+    while (p.queue.length > MAX_QUEUE) p.queue.shift();
+  }
+
+  /**
+   * Credit simulation time the host could not tick (e.g. a throttled server skipping ahead after a stall),
+   * so clients' queued inputs from that period can still be processed instead of piling up forever.
+   */
+  grantCredits(ticks: number) {
+    for (const p of this.players.values()) p.credits = Math.min(p.credits + ticks, CREDIT_CAP);
   }
 
   /** Advance the simulation by one fixed tick. */
@@ -166,11 +183,15 @@ export class GameSim {
 
     for (const p of this.players.values()) {
       if (p.isDummy) { this.updateDummy(p); continue; }
-      p.credits = Math.min(p.credits + 1, 8);
+      // Token bucket: one command per tick plus 3% tolerance, so a client whose clock runs slightly fast
+      // (or a server that stalled) drains its backlog instead of accumulating input lag. Long-term a
+      // client can never simulate more than 3% faster than real time (speed-hack bound).
+      p.credits = Math.min(p.credits + CREDIT_RATE, CREDIT_CAP);
       let n = 0;
-      while (p.queue.length > 0 && p.credits >= 1 && (n === 0 || p.queue.length > 2)) {
+      while (p.queue.length > 0 && p.credits >= 1 && (n === 0 || (p.queue.length > JITTER_BUFFER && n < MAX_PER_TICK))) {
         const cmd = p.queue.shift()!;
         p.credits--;
+        p.cmdsRun++;
         n++;
         this.runCmd(p, cmd);
       }

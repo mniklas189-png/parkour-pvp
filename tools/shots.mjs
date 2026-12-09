@@ -8,14 +8,15 @@ import fs from 'node:fs';
 const scenario = process.argv[2] ?? 'weapons';
 const out = process.argv[3] ?? 'shots';
 fs.mkdirSync(out, { recursive: true });
-const mobile = scenario === 'mobile';
+const mobile = scenario === 'mobile' || scenario === 'tablet';
+const tablet = scenario === 'tablet';
 const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=gl'] });
-const ctx = await b.newContext(mobile ? { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : { viewport: { width: 1280, height: 720 } });
+const ctx = await b.newContext(tablet ? { viewport: { width: 1180, height: 820 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : mobile ? { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 3 } : { viewport: { width: 1280, height: 720 } });
 const p = await ctx.newPage();
 const errors = [];
 p.on('pageerror', (e) => errors.push(String(e)));
 p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-await p.addInitScript(() => localStorage.setItem('vr.settings.v1', JSON.stringify({ quality: 'high', dynamicResolution: false, tutorialSeen: true, version: 2 })));
+if (!mobile) await p.addInitScript(() => localStorage.setItem('vr.settings.v1', JSON.stringify({ quality: 'high', dynamicResolution: false, tutorialSeen: true, version: 2 })));
 await p.goto('http://localhost:5173/');
 await p.waitForFunction(() => !!window.__vr, null, { timeout: 60000 });
 await p.waitForTimeout(1500);
@@ -70,7 +71,7 @@ if (scenario === 'maps') {
     }
   }
 }
-if (scenario === 'menus' || scenario === 'mobile') {
+if (scenario === 'menus' || scenario === 'mobile' || scenario === 'tablet') {
   await shot('main');
   await p.getByRole('button', { name: /Play/ }).click(); await p.waitForTimeout(400); await shot('play');
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
@@ -79,7 +80,7 @@ if (scenario === 'menus' || scenario === 'mobile') {
   await p.getByRole('button', { name: /Settings/ }).click(); await p.waitForTimeout(400); await shot('settings');
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   await p.getByRole('button', { name: /Profile/ }).click(); await p.waitForTimeout(400); await shot('profile');
-  if (mobile) { await p.keyboard.press('Escape'); await start({ mode: 'ffa', mapId: 'arena', scoreLimit: 99, timeLimit: 999, bots: 3, botSkill: 0 }); await shot('ingame'); }
+  if (mobile) { await p.keyboard.press('Escape'); await start({ mode: 'ffa', mapId: 'arena', scoreLimit: 99, timeLimit: 999, bots: 3, botSkill: 0 }); await p.waitForTimeout(1500); await shot('ingame'); await p.evaluate(() => window.__vr.togglePause(true)); await p.waitForTimeout(500); await shot('pause'); }
 }
 console.log('errors:', JSON.stringify(errors));
 await b.close();

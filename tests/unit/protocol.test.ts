@@ -39,9 +39,30 @@ describe('protocol', () => {
     sim.pushInput(p.id, { seq: 2, viewTick: 0, fwd: 50, right: -50, buttons: 0xffff, yaw: 0, pitch: 9 });
     expect(p.queue.length).toBe(1);
     expect(p.queue[0].fwd).toBe(1); expect(p.queue[0].right).toBe(-1); expect(p.queue[0].pitch).toBeLessThan(1.6); expect(p.queue[0].buttons).toBe(0x7ff);
-    // speed-hack: flooding commands can't advance faster than the tick rate long-term
+    // speed-hack: flooding commands can't simulate faster than real time (+3% drift tolerance + burst cap)
+    const before = p.cmdsRun;
     for (let i = 3; i < 400; i++) sim.pushInput(p.id, { seq: i, viewTick: 0, fwd: 1, right: 0, buttons: 4, yaw: 0, pitch: 0 });
     for (let i = 0; i < 60; i++) sim.step();
-    expect(p.ack).toBeLessThan(2 + 60 + 10);
+    expect(p.cmdsRun - before).toBeLessThanOrEqual(Math.ceil(60 * 1.03) + 12);
+    // sustained 2x send rate for 10 s: still bounded, and the queue (input latency) stays capped
+    let seq = 400;
+    const start = p.cmdsRun;
+    for (let t = 0; t < 600; t++) { sim.pushInput(p.id, { seq: seq++, viewTick: 0, fwd: 1, right: 0, buttons: 4, yaw: 0, pitch: 0 }); sim.pushInput(p.id, { seq: seq++, viewTick: 0, fwd: 1, right: 0, buttons: 4, yaw: 0, pitch: 0 }); sim.step(); }
+    expect(p.cmdsRun - start).toBeLessThanOrEqual(Math.ceil(600 * 1.03) + 12);
+    expect(p.queue.length).toBeLessThanOrEqual(24);
+  });
+
+  it('a slightly fast client clock does not build up input lag', () => {
+    const sim = new GameSim(MAPS.arena, { mode: 'ffa', mapId: 'arena', scoreLimit: 30, timeLimit: 300, bots: 0, botSkill: 1 });
+    const p = sim.addPlayer('X');
+    let seq = 0, acc = 0;
+    // client sends 1% faster than the server ticks, with bursty delivery
+    for (let t = 0; t < 60 * 120; t++) {
+      acc += 1.01;
+      const burst = t % 7 === 0 ? 0 : 1; // occasional late packet then catch-up
+      while (acc >= 1 && burst) { acc -= 1; sim.pushInput(p.id, { seq: ++seq, viewTick: 0, fwd: 0, right: 0, buttons: 0, yaw: 0, pitch: 0 }); }
+      sim.step();
+    }
+    expect(seq - p.ack).toBeLessThanOrEqual(4);
   });
 });

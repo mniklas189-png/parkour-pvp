@@ -68,6 +68,10 @@ export interface Settings {
   damageNumbers: boolean;
   colorblind: 'off' | 'protan' | 'deutan' | 'tritan';
   teamColors: { friend: string; enemy: string };
+  haptics: boolean;
+  uiScale: number;
+  highContrastHud: boolean;
+  soundCues: boolean;
   version: number;
   reduceMotion: boolean;
   tutorialSeen: boolean;
@@ -90,8 +94,9 @@ export const DEFAULT_SETTINGS: Settings = {
   shadows: !isTouch, viewBob: true, speedFov: true, showFps: true, showPing: true, showSpeed: false, renderer: 'webgl', fullscreen: false, ambientOcclusion: !isTouch, bloom: !isTouch,
   masterVolume: 0.8, sfxVolume: 0.9, musicVolume: 0.5, hitSoundVolume: 0.8,
   crosshair: { style: 'cross', color: '#f2f0eb', size: 7, gap: 4, thickness: 2, outline: true, dot: false, dynamic: true, opacity: 1 },
-  playerName: '', loadout: ['kestrel', 'p9'], damageNumbers: true, colorblind: 'off', reduceMotion: false, tutorialSeen: false,
+  playerName: '', loadout: ['kestrel', 'p9'], damageNumbers: true, colorblind: 'off', reduceMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches, tutorialSeen: false,
   teamColors: { friend: '#5b9bd5', enemy: '#e0533f' }, version: 2,
+  haptics: true, uiScale: 1, highContrastHud: false, soundCues: false,
 };
 
 const KEY = 'vr.settings.v1';

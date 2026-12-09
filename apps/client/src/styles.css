@@ -346,8 +346,8 @@ input[type=text]:focus { border-color: var(--blue); }
 .t-btn.on { background: rgba(236,235,230,.28); border-color: var(--fg); }
 .t-btn.fire { border-color: rgba(255,74,61,.7); }
 .t-btn.editing { outline: 1px dashed var(--blue); outline-offset: 4px; }
-.t-top { position: absolute; top: 112px; left: 16px; display: flex; gap: 8px; pointer-events: auto; }
-.t-top button { width: 44px; height: 32px; border: 1px solid var(--line2); background: rgba(14,16,19,.5); font-family: var(--mono); font-size: 10px; }
+.t-top { position: absolute; top: calc(8px + env(safe-area-inset-top)); left: calc(50% + 120px); display: flex; gap: 8px; pointer-events: auto; }
+.t-top button { min-width: 48px; height: 40px; border: 1px solid var(--line2); background: rgba(14,16,19,.55); font-family: var(--mono); font-size: 11px; letter-spacing: .08em; }
 .rotate-hint { position: fixed; inset: 0; z-index: 200; background: var(--bg); display: none; place-items: center; text-align: center; padding: 30px; }
 .rotate-hint b { display: block; font-size: 34px; font-weight: 700; letter-spacing: .06em; margin-bottom: 8px; }
 @media (orientation: portrait) and (pointer: coarse) { body.ingame .rotate-hint { display: grid; } }
@@ -394,3 +394,40 @@ input[type=text]:focus { border-color: var(--blue); }
 .rotate-hint b { display: block; font-size: 34px; font-weight: 700; letter-spacing: .06em; margin-bottom: 8px; }
 @media (orientation: portrait) and (pointer: coarse) { body.ingame .rotate-hint { display: grid; } }
 @media (prefers-reduced-motion: reduce) { .screen, .kf, .notice { animation: none; } }
+
+/* ---------- safe areas (notches, rounded corners, home indicator) ---------- */
+.hud-vitals { margin-left: env(safe-area-inset-left); margin-bottom: env(safe-area-inset-bottom); }
+.hud-weapon { margin-right: env(safe-area-inset-right); margin-bottom: env(safe-area-inset-bottom); }
+.hud-feed { margin-right: env(safe-area-inset-right); }
+.main, .pause { padding-left: calc(64px + env(safe-area-inset-left)); }
+.topbar, .body { padding-left: calc(48px + env(safe-area-inset-left)); padding-right: calc(48px + env(safe-area-inset-right)); }
+
+/* ---------- accessibility ---------- */
+.hud.hc .hp-num, .hud.hc .ammo, .hud.hc .wname, .hud.hc .hud-timer, .hud.hc .kf { background: rgba(0,0,0,.72); padding: 2px 8px; text-shadow: none; }
+.hud.hc .xhair .xl, .hud.hc .xhair .xdot { box-shadow: 0 0 0 2px #000; }
+.snd-cues { position: absolute; left: 50%; top: 50%; pointer-events: none; }
+.snd-cues .cue { position: absolute; width: 180px; height: 180px; left: -90px; top: -90px; }
+.snd-cues .cue::before { content: ''; position: absolute; left: 50%; top: -6px; width: 16px; height: 16px; margin-left: -8px; border-top: 3px solid rgba(236,235,230,.85); border-left: 3px solid rgba(236,235,230,.85); transform: rotate(45deg); filter: drop-shadow(0 0 2px #000); }
+.snd-cues .cue.shot::before { border-color: var(--warn); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (max-width: 1000px), (max-height: 600px) {
+  .loadout { height: auto; gap: 14px; grid-template-columns: minmax(0, 1fr); }
+  .loadout > div { min-width: 0; }
+  .loadout > div:first-child { min-height: auto !important; }
+  .wlist { flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 0 0 6px; scroll-snap-type: x mandatory; }
+  .wcard { min-width: 250px; grid-template-columns: 110px 1fr; scroll-snap-align: start; }
+  .wcard img { width: 110px; height: 52px; }
+  .wpreview { min-height: 150px; }
+  .wd-name { font-size: 30px; }
+  .wstats { grid-template-columns: 1fr; }
+}
+@media (pointer: coarse) {
+  .nav-btn, .tile, .seg button, .stabs button, .btn, .toggle, .keybind { min-height: 44px; }
+  .toggle { width: 52px; height: 30px; }
+  .toggle::after { width: 20px; height: 20px; }
+  .toggle.on::after { transform: translateX(22px); }
+  input[type=range] { height: 36px; }
+  input[type=range]::-webkit-slider-thumb { width: 22px; height: 30px; margin-top: -14px; }
+  .mouse-only { display: none !important; }
+}

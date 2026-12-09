@@ -6,7 +6,7 @@ import {
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
-import { settings } from '../engine/settings';
+import { settings, IS_TOUCH } from '../engine/settings';
 import { buildMapMeshes } from '../render/mapMesh';
 import { createMaterialLib, MaterialLib } from '../render/materials';
 import { createSky } from '../render/sky';
@@ -93,6 +93,7 @@ export class GameSession {
     r.applyTheme(map.theme);
     this.vm = new ViewModel(r.camera);
     this.vm.attachTo(r.vmScene);
+    this.vm.compact = IS_TOUCH;
     this.fx.density = settings.quality === 'low' ? 0.5 : 1;
     this.ws = newWeaponState(settings.loadout[0] as WeaponId, settings.loadout[1] as WeaponId);
     this.vm.preload(WEAPON_IDS);
@@ -177,6 +178,7 @@ export class GameSession {
         }
         this.fx.flash(from, this.r.camera, 0.9);
         audio.gun(e.weapon, false, e.ox, e.oy, e.oz);
+        if (Math.hypot(e.ox - this.mv.pos.x, e.oz - this.mv.pos.z) < 45) this.hud.soundCue(Math.atan2(-(e.ox - this.mv.pos.x), -(e.oz - this.mv.pos.z)) - this.viewYaw, 'shot');
         break;
       }
       case EvType.Hit: {
@@ -184,6 +186,7 @@ export class GameSession {
           this.hits++;
           if (e.zone === HitZone.Head) this.heads++;
           this.hud.hitmarker(e.zone === HitZone.Head, e.killed);
+          haptic(e.killed ? 35 : 8);
           audio.play(e.zone === HitZone.Head ? 'hit_head' : 'hit', 1, 1, 'ui');
           if (settings.damageNumbers) this.hud.damageNumber(e.dmg, e.x, e.y, e.z, e.zone === HitZone.Head, this.r.camera);
           this.players.flashHit(e.victim);
@@ -196,6 +199,7 @@ export class GameSession {
           const att = this.latest?.players.find((p) => p.id === e.attacker);
           if (att) this.hud.damageFrom(Math.atan2(-(att.x - this.mv.pos.x), -(att.z - this.mv.pos.z)) - this.viewYaw);
           audio.play('hurt', 0.8);
+          haptic(20);
           this.dipV -= 0.6;
         }
         break;
@@ -207,7 +211,7 @@ export class GameSession {
         if (e.killer === me && e.victim !== me) {
           this.streak++;
           audio.play('kill', 1, 1, 'ui');
-          if (!dummy) this.hud.killConfirm(victim, e.head, this.streak);
+          if (!dummy) { this.hud.killConfirm(victim, e.head, this.streak); this.hud.announce(`Eliminated ${victim}`); }
           profile.weaponKills[e.weapon] = (profile.weaponKills[e.weapon] ?? 0) + (dummy ? 0 : 1);
         }
         if (e.victim === me) {
@@ -539,7 +543,10 @@ export class GameSession {
     if (!(p.flags & 1) || p.flags & 32) return;
     if (p.state === MoveState.Ground || p.state === MoveState.WallRun) {
       st.d += moved;
-      if (st.d > (p.state === MoveState.WallRun ? 1.6 : 2.3)) { st.d = 0; audio.play3d(`step_${Math.floor(Math.random() * 4)}`, p.x, p.y, p.z, 0.8, 1, 4); }
+      if (st.d > (p.state === MoveState.WallRun ? 1.6 : 2.3)) {
+        st.d = 0; audio.play3d(`step_${Math.floor(Math.random() * 4)}`, p.x, p.y, p.z, 0.8, 1, 4);
+        if (Math.hypot(p.x - this.mv.pos.x, p.z - this.mv.pos.z) < 15 && !this.isFriendly(p.id)) this.hud.soundCue(Math.atan2(-(p.x - this.mv.pos.x), -(p.z - this.mv.pos.z)) - this.viewYaw, 'step');
+      }
     }
     if (st.state !== MoveState.Ground && p.state === MoveState.Ground && st.vy < -5) audio.play3d('land', p.x, p.y, p.z, 0.7, 1, 4);
     if (st.state === MoveState.Ground && p.state === MoveState.Air && p.vy > 4) audio.play3d('jump', p.x, p.y, p.z, 0.6, 1, 4);
@@ -626,6 +633,7 @@ function lerpAngle(a: number, b: number, t: number) {
   while (d < -Math.PI) d += Math.PI * 2;
   return a + d * t;
 }
+function haptic(ms: number) { if (settings.haptics && IS_TOUCH && navigator.vibrate) try { navigator.vibrate(ms); } catch { /* */ } }
 function wrap(a: number) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
 function easeInOut(t: number) { return t * t * (3 - 2 * t); }
 export { WEAPON_IDS };

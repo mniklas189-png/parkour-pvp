@@ -134,7 +134,13 @@ function loop() {
     next += TICK_MS;
     steps++;
   }
-  if (now - next > 250) next = now; // we fell far behind; don't spiral
+  if (now - next > 250) {
+    // we fell far behind (throttled CPU): skip ahead instead of spiralling, but credit the skipped
+    // time so players' queued inputs from the stall are still simulated rather than becoming lag.
+    const skipped = Math.floor((now - next) / TICK_MS);
+    for (const r of rooms.values()) r.sim.grantCredits(skipped);
+    next = now;
+  }
   // refill rate-limit buckets & ping
   const wall = Date.now();
   for (const r of rooms.values()) for (const c of r.clients.values()) {

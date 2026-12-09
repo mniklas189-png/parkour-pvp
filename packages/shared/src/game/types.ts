@@ -61,6 +61,8 @@ export interface PlayerEntity {
   queue: InputCmd[];
   lastCmd: InputCmd;
   credits: number;
+  /** Commands actually simulated (telemetry / anti speed-hack tests). */
+  cmdsRun: number;
   ack: number;
   seed: number;
   ping: number;

@@ -14,6 +14,7 @@ A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and
 - **Modes:** Free for All, Team Deathmatch, Parkour Time Trials (personal records, splits and ghost runs), Practice Range, offline matches vs bots (3 difficulties), and online public and private rooms with codes and invite links.
 - **Netcode:** an authoritative 60 Hz server with client-side prediction and reconciliation, entity interpolation, lag-compensated hitscan, input validation and rate limiting.
 - **Cross-platform:** keyboard and mouse (raw input, rebinding), gamepad, and touch (floating stick, drag-look, editable button layout, gyro, aim assist). Plays in landscape on phones and tablets.
+- **Accessibility:** colorblind team colors, an adjustable interface scale, a high-contrast HUD, on-screen sound cues for gunfire and footsteps, reduced motion (follows the OS setting), full keyboard and controller menu navigation, screen-reader labels, and remappable keys with conflict warnings.
 - **Performance:** merged and chunked static geometry, instanced effects, object pools, LOD, dynamic resolution, and quality presets. There are no texture or audio downloads: everything is generated procedurally at startup.
 
 ## Controls (default)
@@ -35,7 +36,7 @@ Wall-run happens automatically when you jump at a wall with speed while holding 
 
 ## Mouse input notes
 
-The game requests raw (unaccelerated) pointer-lock input. Chrome and Edge on Windows/macOS grant it. Firefox and Chrome on Linux don't, and the operating system's pointer speed then applies. If very slow mouse movements don't turn the camera, your OS pointer speed is below its default. Each sensor count becomes less than one pixel, and the browser rounds it to zero before the game sees it. Set the OS pointer speed to default (KDE/GNOME: 0 with the flat profile) and use the in-game sensitivity instead. Press F3 in a match to see the active mouse mode.
+The game requests raw (unaccelerated) pointer-lock input. Chrome and Edge on Windows/macOS grant it. Firefox and Chrome on Linux don't, and the operating system's pointer speed then applies. **Firefox on Linux (Wayland)** also discards sub-pixel mouse motion. With a reduced system pointer speed, very slow movements may not turn the camera. Chrome handles this correctly, so play in Chrome on Linux for full mouse precision. Press F3 in a match to see the active mouse mode.
 
 ## Repository layout
 

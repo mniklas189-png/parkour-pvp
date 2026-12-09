@@ -49,6 +49,8 @@ export class Hud {
       r('xhair', h('div', { class: 'xhair' }, h('i', { class: 'xl t' }), h('i', { class: 'xl b' }), h('i', { class: 'xl l' }), h('i', { class: 'xl r' }), h('i', { class: 'xdot' }), h('i', { class: 'xcircle' }))),
       r('hit', h('div', { class: 'hitmarker' }, h('i'), h('i'), h('i'), h('i'))),
       r('dmgind', h('div', { class: 'dmg-ind' })),
+      r('cues', h('div', { class: 'snd-cues', 'aria-hidden': 'true' })),
+      r('live', h('div', { class: 'sr-only', role: 'status', 'aria-live': 'polite' })),
       r('kill', h('div', { class: 'kill-confirm' }, r('killName', h('div', { class: 'kc-name' })), r('killSub', h('div', { class: 'kc-sub' })))),
       r('top', h('div', { class: 'hud-top' },
         r('timer', h('div', { class: 'hud-timer mono' }, '0:00')),
@@ -67,7 +69,7 @@ export class Hud {
       r('perf', h('div', { class: 'hud-perf mono' })),
       r('debug', h('div', { class: 'hud-debug mono' })),
       this.feed,
-      r('notices', h('div', { class: 'hud-notices' })),
+      r('notices', h('div', { class: 'hud-notices', role: 'status', 'aria-live': 'polite' })),
       r('vitals', h('div', { class: 'hud-vitals' },
         r('hpNum', h('div', { class: 'hp-num mono' }, '150')),
         h('div', { class: 'hp-bar' }, r('hpFill', h('div', { class: 'hp-fill' })), r('hpGhost', h('div', { class: 'hp-ghost' }))),
@@ -97,7 +99,26 @@ export class Hud {
     this.applyTeamColors();
   }
 
-  show(v: boolean) { this.root.classList.toggle('hidden', !v); }
+  show(v: boolean) { this.root.classList.toggle('hidden', !v); this.applyAccessibility(); }
+
+  /** Interface scale, high-contrast HUD. */
+  applyAccessibility() {
+    this.root.classList.toggle('hc', settings.highContrastHud);
+    (this.root.style as any).zoom = String(settings.uiScale);
+  }
+
+  private cues: { el: HTMLElement; t: number }[] = [];
+  /** Visualised sound: a directional chevron for nearby gunfire/footsteps (accessibility option). */
+  soundCue(angle: number, kind: 'shot' | 'step') {
+    if (!settings.soundCues || this.cues.length > 8) return;
+    const el = h('div', { class: `cue ${kind}` });
+    el.style.transform = `rotate(${-angle}rad)`;
+    this.els.cues.appendChild(el);
+    this.cues.push({ el, t: kind === 'shot' ? 0.9 : 0.5 });
+  }
+
+  /** Short announcement for screen readers (kills, round end). */
+  announce(text: string) { this.els.live.textContent = text; }
 
   /** Team colours are user-configurable (colorblind presets) and drive every friend/enemy cue. */
   applyTeamColors() {
@@ -330,6 +351,11 @@ export class Hud {
     // transient effects
     if (this.hitT > 0) { this.hitT -= dt; if (this.hitT <= 0) this.els.hit.classList.remove('on'); }
     if (this.killT > 0) { this.killT -= dt; if (this.killT <= 0) this.els.kill.classList.remove('on'); }
+    for (let i = this.cues.length - 1; i >= 0; i--) {
+      const c = this.cues[i]; c.t -= dt;
+      c.el.style.opacity = String(Math.min(1, c.t * 2));
+      if (c.t <= 0) { c.el.remove(); this.cues.splice(i, 1); }
+    }
     for (let i = this.indicators.length - 1; i >= 0; i--) {
       const d = this.indicators[i]; d.t -= dt;
       d.el.style.opacity = String(Math.max(0, d.t));

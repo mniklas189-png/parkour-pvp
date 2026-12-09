@@ -44,11 +44,11 @@ export class TouchControls {
     const zoneL = h('div', { class: 't-zone', style: 'left:0;width:42%' });
     const zoneR = h('div', { class: 't-zone', style: 'right:0;width:58%' });
     const top = h('div', { class: 't-top' },
-      h('button', { onclick: () => this.onPause() }, 'II'),
-      h('button', { onpointerdown: () => this.onBoard(true), onpointerup: () => this.onBoard(false), onpointercancel: () => this.onBoard(false) }, 'TAB'));
+      h('button', { onclick: () => this.onPause(), 'aria-label': 'Pause' }, 'II'),
+      h('button', { onpointerdown: () => this.onBoard(true), onpointerup: () => this.onBoard(false), onpointercancel: () => this.onBoard(false), 'aria-label': 'Scoreboard' }, 'TAB'));
     this.root = h('div', { class: 'touch hidden' }, zoneL, zoneR, this.stick, top);
     for (const d of this.defs) {
-      const el = h('div', { class: `t-btn ${d.id === 'fire' || d.id === 'fire2' ? 'fire' : ''}` }, d.label);
+      const el = h('div', { class: `t-btn ${d.id === 'fire' || d.id === 'fire2' ? 'fire' : ''}`, role: 'button', 'aria-label': d.label.toLowerCase() }, d.label);
       this.btnEls.set(d.id, el);
       this.root.appendChild(el);
       el.addEventListener('touchstart', (e) => this.btnStart(e, d), { passive: false });

@@ -94,6 +94,8 @@ export class ViewModel {
   private tmp = new THREE.Vector3();
   muzzleWorld = new THREE.Vector3();
   hiddenForScope = false;
+  /** Touch screens: push the weapon further out/down so it doesn't sit under the action buttons. */
+  compact = false;
   /** Fully aimed down a magnified scope (HUD shows the scope overlay). */
   scoped = false;
 
@@ -229,6 +231,7 @@ export class ViewModel {
 
     // ---- root pose (hip <-> ADS), ADS puts the sight line on the camera axis
     const hip = this.tmp.set(...T.hip);
+    if (this.compact) { hip.x += 0.03; hip.y -= 0.03; hip.z -= 0.08; }
     const sightRot = rig.sight.clone().applyEuler(new THREE.Euler(rig.aimPitch, 0, 0, 'YXZ'));
     const aimPos = new THREE.Vector3(0, 0, -T.eye).sub(sightRot);
     const pos = hip.clone().lerp(aimPos, ads);
