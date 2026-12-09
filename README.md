@@ -1,0 +1,59 @@
+# VECTOR RUSH
+
+A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and double-jump through three hand-built maps, outgun adaptive bots offline, chase time-trial records, or play private matches with friends over an authoritative server.
+
+**Play:** https://mniklas189-png.github.io/parkour-pvp/
+
+![VECTOR RUSH](docs/screenshot.jpg)
+
+## Features
+
+- **Movement:** sprint, slide and slide-jump, wall run and wall jump, double jump, mantle and vault, crouch, Source-style air strafing and bunny hopping (jump buffering + coyote time), jump pads, and momentum that carries between all of them.
+- **Gunplay:** 7 original weapons across 5 classes (AR, burst AR, SMG, shotgun, sniper, 2 pistols). Learnable recoil patterns, ADS, hip-fire and movement-based spread, headshot multipliers, damage falloff, hitmarkers, kill confirms, damage numbers and spatial audio.
+- **Maps:** *Meridian* (urban district), *Kiln Works* (industrial complex), *Halcyon* (futuristic arena), plus the *Proving Grounds* practice range.
+- **Modes:** Free for All, Team Deathmatch, Parkour Time Trials (personal records, splits and ghost runs), Practice Range, offline matches vs bots (3 difficulties), and online public and private rooms with codes and invite links.
+- **Netcode:** an authoritative 60 Hz server with client-side prediction and reconciliation, entity interpolation, lag-compensated hitscan, input validation and rate limiting.
+- **Cross-platform:** keyboard and mouse (raw input, rebinding), gamepad, and touch (floating stick, drag-look, editable button layout, gyro, aim assist). Plays in landscape on phones and tablets.
+- **Performance:** merged and chunked static geometry, instanced effects, object pools, LOD, dynamic resolution, and quality presets. There are no texture or audio downloads: everything is generated procedurally at startup.
+
+## Controls (default)
+
+| Action | Keyboard/Mouse | Gamepad | Touch |
+|---|---|---|---|
+| Move | WASD | Left stick | Left-side floating stick (push past ring = sprint) |
+| Look | Mouse | Right stick | Drag right side / gyro |
+| Jump / double jump / wall jump | Space | A | JUMP |
+| Crouch / slide | Ctrl or C | B | SLIDE |
+| Sprint | Shift (auto-sprint on by default) | L3 | — |
+| Fire / Aim | LMB / RMB | RT / LT | FIRE / AIM |
+| Reload / Swap | R / Q (1, 2) | X / Y | RLD / SWAP |
+| Restart trial | F | R3 | RESET |
+| Scoreboard / Pause | Tab / Esc | Back / Start | TAB / II |
+
+Wall-run happens automatically when you jump at a wall with speed while holding forward. Mantles trigger when you push into a ledge mid-air, and vaults when you jump at waist-high cover while sprinting.
+
+## Repository layout
+
+```
+packages/shared   Pure TypeScript simulation: movement, physics, weapons, maps, bots, game rules, protocol
+apps/client       Vite + Three.js browser client (rendering, input, audio, UI)
+apps/server       Node + ws authoritative game server
+tools/            Map validator
+tests/            Unit, simulation, protocol and Playwright browser tests
+docs/             Development, deployment, architecture, content and Unity-port guides
+```
+
+## Quick start
+
+```bash
+npm install
+npm run dev          # client on http://localhost:5173
+npm run dev:server   # game server on :8787 (for online modes)
+npm test             # unit + simulation + server tests
+```
+
+See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/ADDING_CONTENT.md](docs/ADDING_CONTENT.md) and [docs/UNITY_PORT.md](docs/UNITY_PORT.md).
+
+## License
+
+Code: MIT. Fonts: Barlow Condensed & JetBrains Mono (SIL Open Font License), self-hosted via Fontsource. All game content (maps, weapons, audio and visuals) is original and generated in code.

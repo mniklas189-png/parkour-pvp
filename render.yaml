@@ -1,0 +1,17 @@
+# Render Blueprint for the authoritative multiplayer server.
+# In Render: New + -> Blueprint -> pick this repository. Free plan works (sleeps when idle).
+services:
+  - type: web
+    name: vector-rush-server
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm ci && npm run build:server
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: MAX_ROOMS
+        value: "40"
