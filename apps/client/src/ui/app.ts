@@ -189,9 +189,10 @@ export class App {
     if (this.ui.firstChild) this.nav.poll(dt);
     if (this.session) this.session.frame(dt);
     else this.backdrop.frame(dt);
+    // Resizing clears the WebGL drawing buffer. Draw the new frame before presentation.
+    this.renderer.updateDynamicResolution(dt, now / 1000);
     this.renderer.render();
     this.profiler?.end();
-    this.renderer.updateDynamicResolution(dt, now / 1000);
   }
 
   // ------------------------------------------------------------ navigation

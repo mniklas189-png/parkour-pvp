@@ -5,15 +5,8 @@ import { settings } from '../engine/settings';
  * Device-agnostic input. Keyboard/mouse, gamepad and touch all write into the same
  * action state; gameplay only ever reads `buttons`, `move` and consumes look deltas.
  *
- * Mouse look design notes (root causes of past camera bugs):
- *  - Look deltas are accumulated from raw events and consumed once per rendered frame,
- *    so sensitivity is independent of frame rate.
- *  - The first events after pointer lock is (re)acquired can carry the cursor's jump
- *    across the screen; they are discarded for a short settle window.
- *  - Chrome's non-raw pointer lock occasionally reports huge single-event spikes; events
- *    faster than any human hand can move are rejected.
- *  - A gamepad only takes over the camera after deliberate input (no stick-drift rotation).
- *  - Losing focus/visibility or the pointer lock clears every held key, button and toggle.
+ * Pointer-locked mousemove supplies relative movement, including unadjusted movement
+ * when the browser grants the raw-input lock request.
  */
 export type Device = 'kbm' | 'pad' | 'touch';
 type UiAction = 'pause' | 'scoreboard-down' | 'scoreboard-up' | 'restart' | 'debug' | 'inspect' | 'locked' | 'lock-failed';
@@ -27,7 +20,6 @@ export class Input {
   lookY = 0;
   device: Device = 'kbm';
   locked = false;
-  rawActive = false;
   private keys = new Set<string>();
   private mouseButtons = 0;
   private crouchToggled = false;
@@ -71,17 +63,7 @@ export class Input {
       if (!this.locked && was) { this.releaseAll(); if (this.enabled) this.onAction('pause'); }
     });
     document.addEventListener('pointerlockerror', () => { if (this.wantLock) this.onAction('lock-failed'); this.wantLock = false; });
-    // Prefer pointerrawupdate (high-frequency, lowest latency) and fall back to mousemove.
-    const onMove = (e: MouseEvent) => this.mouseDelta(e.movementX, e.movementY);
-    if ('onpointerrawupdate' in window) {
-      this.rawActive = true;
-      document.addEventListener('pointerrawupdate' as any, (e: PointerEvent) => {
-        if (e.pointerType !== 'mouse') return;
-        const samples = e.getCoalescedEvents?.();
-        if (samples?.length) samples.forEach(onMove);
-        else onMove(e);
-      });
-    } else document.addEventListener('mousemove', onMove);
+    document.addEventListener('mousemove', (e) => this.mouseDelta(e.movementX, e.movementY));
     window.addEventListener('gamepadconnected', () => { this.pad.connected = true; });
     window.addEventListener('gamepaddisconnected', () => { this.pad.connected = false; this.pad.active = false; this.padIndex = -1; if (this.device === 'pad') this.device = 'kbm'; });
   }
@@ -89,14 +71,17 @@ export class Input {
   private mouseDelta(dx: number, dy: number) {
     if (!this.locked) return;
     this.stats.events++;
-    // settle window: browsers may report the pre-lock cursor jump right after locking
-    if (performance.now() - this.lockedAt < 60) { this.stats.dropped++; return; }
-    // reject physically impossible single-event spikes (Chrome pointer-lock bug)
-    // A long pause between events must not let a cursor warp through.
-    const limit = 180;
-    if (Math.abs(dx) > limit || Math.abs(dy) > limit) { this.stats.dropped++; return; }
+    // Lock acquisition can report a cursor warp. Keep small movements responsive
+    // immediately and preserve the direction of large batched movements during play.
+    const magnitude = Math.max(Math.abs(dx), Math.abs(dy));
+    const maxDelta = 180;
+    if (magnitude > maxDelta && performance.now() - this.lockedAt < 60) {
+      this.stats.dropped++;
+      return;
+    }
+    const scale = magnitude > maxDelta ? maxDelta / magnitude : 1;
     this.device = 'kbm';
-    const k = 0.0022 * settings.sensitivity;
+    const k = 0.0022 * settings.sensitivity * scale;
     this.lookX -= dx * k;
     this.lookY -= dy * k * (settings.invertY ? -1 : 1);
   }

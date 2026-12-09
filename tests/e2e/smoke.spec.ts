@@ -77,3 +77,35 @@ test('touch controls appear on mobile', async ({ page }, info) => {
   const y1 = await page.evaluate(() => (window as any).__vr.session.mv.pos.y);
   expect(y1).toBeGreaterThan(y0 + 0.1);
 });
+
+test('desktop mouse turns the camera during ADS and draws after resolution changes', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'desktop pointer lock');
+  await boot(page);
+  await page.getByRole('button', { name: /Play/ }).click();
+  await page.getByRole('button', { name: /Practice Range/ }).click();
+  await page.waitForFunction(() => document.pointerLockElement && (window as any).__vr.session.alive);
+  await page.mouse.down({ button: 'right' });
+  await page.waitForFunction(() => (window as any).__vr.session.ws.ads > 0.99);
+  const yaw = () => page.evaluate(() => (window as any).__vr.session.viewYaw);
+  const initial = await yaw();
+  await page.mouse.move(900, 360);
+  await expect.poll(yaw).not.toBe(initial);
+  const afterSweep = await yaw();
+  await page.mouse.move(906, 360);
+  await expect.poll(yaw).not.toBe(afterSweep);
+  await page.mouse.up({ button: 'right' });
+
+  const order = await page.evaluate(() => new Promise<string[]>((resolve) => {
+    const r = (window as any).__vr.renderer;
+    const calls: string[] = [];
+    const resize = r.applyPixelRatio.bind(r);
+    const render = r.render.bind(r);
+    r.applyPixelRatio = () => { resize(); calls.push('resize'); };
+    r.render = () => { render(); calls.push('draw'); };
+    r.frameEma = 1;
+    r.lastScaleChange = -10;
+    r.dynScale = 1;
+    requestAnimationFrame(() => { r.render = render; r.applyPixelRatio = resize; resolve(calls); });
+  }));
+  expect(order).toEqual(['resize', 'draw']);
+});
