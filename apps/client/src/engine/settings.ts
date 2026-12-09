@@ -41,6 +41,8 @@ export interface Settings {
   fov: number;
   renderScale: number;
   dynamicResolution: boolean;
+  /** Visible bullet streaks. */
+  tracers: 'off' | 'enemy' | 'all';
   targetFps: number;
   fpsCap: number;
   shadows: boolean;
@@ -90,7 +92,7 @@ export const DEFAULT_SETTINGS: Settings = {
   keys: DEFAULT_KEYS,
   padSensitivity: 1.0, padDeadzone: 0.15, aimAssist: true,
   touchSensitivity: 1.0, touchOpacity: 0.55, touchScale: 1.0, gyro: false, gyroSensitivity: 1.0, touchLayout: {},
-  quality: isTouch ? 'low' : 'high', fov: 103, renderScale: isTouch ? 0.8 : 1.0, dynamicResolution: true, targetFps: isTouch ? 60 : 144, fpsCap: 0,
+  quality: isTouch ? 'low' : 'high', fov: 103, renderScale: isTouch ? 0.8 : 1.0, dynamicResolution: true, tracers: 'off', targetFps: isTouch ? 60 : 144, fpsCap: 0,
   shadows: !isTouch, viewBob: true, speedFov: true, showFps: true, showPing: true, showSpeed: false, renderer: 'webgl', fullscreen: false, ambientOcclusion: !isTouch, bloom: !isTouch,
   masterVolume: 0.8, sfxVolume: 0.9, musicVolume: 0.5, hitSoundVolume: 0.8,
   crosshair: { style: 'cross', color: '#f2f0eb', size: 7, gap: 4, thickness: 2, outline: true, dot: false, dynamic: true, opacity: 1 },

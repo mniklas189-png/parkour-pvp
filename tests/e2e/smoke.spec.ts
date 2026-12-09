@@ -105,9 +105,13 @@ test('desktop mouse turns the camera during ADS and draws after resolution chang
     const render = r.render.bind(r);
     r.applyPixelRatio = () => { resize(); calls.push('resize'); };
     r.render = () => { render(); calls.push('draw'); };
-    r.frameEma = 1;
+    // force the controller to see a second consecutive slow 1-second window on the next frame
     r.lastScaleChange = -10;
     r.dynScale = 1;
+    r.refreshDt = 1 / 60;
+    r.dtWindow = [0.09, 0.09, 0.09];
+    r.winTime = 5;
+    r.badWins = 1;
     requestAnimationFrame(() => { r.render = render; r.applyPixelRatio = resize; resolve(calls); });
   }));
   expect(order).toEqual(['resize', 'draw']);

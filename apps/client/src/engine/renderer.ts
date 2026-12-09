@@ -181,27 +181,57 @@ export class Renderer {
   }
 
   private dtWindow: number[] = [];
+  private winTime = 0;
   private refreshDt = 1 / 60;
+  private badWins = 0;
+  private goodWins = 0;
+  /** Seconds of headroom required before scaling back up; doubles whenever an upscale had to be undone. */
+  private upWait = 4;
+  private lastUp = -1e9;
   /**
-   * Dynamic resolution: nudge render scale toward the target frame time.
-   * The target is never faster than the display refresh (measured), so vsync-capped
-   * frame rates are not mistaken for a GPU bottleneck. Throttled/hidden frames are ignored.
+   * Dynamic resolution. Resizing the render targets is expensive (a visible hitch), so the controller
+   * is deliberately slow and stable: it looks at the MEDIAN frame time of 1-second windows (single hitches
+   * don't count), only drops resolution after 2 consecutive slow seconds, only raises it after several
+   * seconds at full refresh rate, and backs off exponentially if it keeps bouncing.
+   * The target is never faster than the measured display refresh, so vsync isn't mistaken for GPU load.
    */
   updateDynamicResolution(dt: number, now: number) {
     if (document.hidden || dt > 0.1 || dt <= 0) return;
-    this.dtWindow.push(dt);
-    if (this.dtWindow.length >= 90) {
-      const sorted = [...this.dtWindow].sort((a, b) => a - b);
-      this.refreshDt = this.refreshDt * 0.5 + sorted[Math.floor(sorted.length * 0.1)] * 0.5;
-      this.dtWindow.length = 0;
-    }
     this.frameEma += (dt - this.frameEma) * 0.05;
-    if (!settings.dynamicResolution || now - this.lastScaleChange < 0.75) return;
+    if (now - this.lastScaleChange < 1) { this.dtWindow.length = 0; this.winTime = 0; return; } // settle after a resize
+    this.dtWindow.push(dt);
+    this.winTime += dt;
+    if (this.winTime < 1) return;
+    const sorted = this.dtWindow.sort((a, b) => a - b);
+    const median = sorted[sorted.length >> 1];
+    // display refresh = the fastest steady frame interval ever seen (slow GPU-bound windows must not raise it)
+    this.refreshDt = Math.min(this.refreshDt, Math.max(1 / 360, sorted[Math.floor(sorted.length * 0.25)]));
+    this.dtWindow.length = 0; this.winTime = 0;
+    if (!settings.dynamicResolution) { if (this.dynScale !== 1) { this.dynScale = 1; this.applyPixelRatio(); } return; }
     const target = Math.max(1 / Math.max(30, settings.targetFps), this.refreshDt);
+    if (median > target * 1.15) { this.badWins++; this.goodWins = 0; }
+    else if (median < target * 1.04) { this.goodWins++; this.badWins = 0; }
+    else { this.badWins = 0; this.goodWins = 0; }
     let next = this.dynScale;
-    if (this.frameEma > target * 1.2) next = Math.max(0.5, this.dynScale - 0.07);
-    else if (this.frameEma < target * 1.05) next = Math.min(1, this.dynScale + 0.04);
-    if (next !== this.dynScale) { this.dynScale = next; this.lastScaleChange = now; this.applyPixelRatio(); }
+    if (this.badWins >= 2 && this.dynScale > 0.5) {
+      next = Math.max(0.5, Math.round((this.dynScale - 0.1) * 10) / 10);
+      if (now - this.lastUp < 10) this.upWait = Math.min(120, this.upWait * 2); // the last upscale didn't hold
+    } else if (this.goodWins >= this.upWait && this.dynScale < 1) {
+      next = Math.min(1, Math.round((this.dynScale + 0.1) * 10) / 10);
+      this.lastUp = now;
+    }
+    if (next !== this.dynScale) { this.dynScale = next; this.lastScaleChange = now; this.badWins = this.goodWins = 0; this.applyPixelRatio(); }
+  }
+
+  /** Compile every shader in both scenes now (hidden objects included) so they don't compile mid-fight. */
+  warm() {
+    const hidden: THREE.Object3D[] = [];
+    const show = (o: THREE.Object3D) => { if (!o.visible) { hidden.push(o); o.visible = true; } };
+    this.scene.traverse(show); this.vmScene.traverse(show);
+    try {
+      void this.gl.compileAsync(this.scene, this.camera).catch(() => {});
+      void this.gl.compileAsync(this.vmScene, this.vmCamera).catch(() => {});
+    } finally { for (const o of hidden) o.visible = false; }
   }
 
   render() {

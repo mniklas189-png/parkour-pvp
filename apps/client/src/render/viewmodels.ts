@@ -78,6 +78,9 @@ export class ViewModel {
   private flashT = 0;
   private reticle: THREE.Mesh;
   private reticleMats = new Map<string, THREE.MeshBasicMaterial>();
+  /** Set when a new weapon model (and its materials) arrived: the renderer pre-compiles its shaders so the first shot/ADS doesn't hitch. */
+  needsWarm = false;
+  private mpos = new THREE.Vector3();
   private bobPhase = 0;
   private swayX = new Spring(90, 14); private swayY = new Spring(90, 14);
   private kickZ = new Spring(220, 20); private kickR = new Spring(200, 18);
@@ -141,9 +144,19 @@ export class ViewModel {
         this.root.add(holder);
         model.traverse((o) => { o.frustumCulled = false; });
         this.rigs.set(id, { id, root: holder, model, parts, base, sight, aimPitch, muzzle: parts.muzzle ?? model });
+        const T = TUNE[id];
+        if (T.reticle !== 'none' && T.reticle !== 'scope') this.reticle.material = this.reticleMat(T.reticle, T.reticleColor);
+        this.needsWarm = true;
       }).catch((e) => console.warn('weapon load failed', id, e));
     }
     return null;
+  }
+
+  private reticleMat(kind: Reticle, color: string) {
+    const key = kind + color;
+    let m = this.reticleMats.get(key);
+    if (!m) { m = new THREE.MeshBasicMaterial({ map: reticleTexture(kind, color), transparent: true, depthTest: false, depthWrite: false, toneMapped: false }); this.reticleMats.set(key, m); }
+    return m;
   }
 
   preload(ids: WeaponId[]) { for (const id of ids) this.ensure(id); }
@@ -309,7 +322,7 @@ export class ViewModel {
     // ---- muzzle flash & world-space muzzle (tracers)
     this.flashT -= dt;
     rig.root.updateMatrixWorld(true);
-    const mpos = new THREE.Vector3();
+    const mpos = this.mpos;
     rig.muzzle.getWorldPosition(mpos);
     // ---- optics
     const scope = T.reticle === 'scope';
@@ -322,9 +335,7 @@ export class ViewModel {
     const showReticle = !scope && T.reticle !== 'none' && ws.ads > 0.82 && !reloading;
     this.reticle.visible = showReticle;
     if (showReticle) {
-      const key = T.reticle + T.reticleColor;
-      let m = this.reticleMats.get(key);
-      if (!m) { m = new THREE.MeshBasicMaterial({ map: reticleTexture(T.reticle, T.reticleColor), transparent: true, depthTest: false, depthWrite: false, toneMapped: false }); this.reticleMats.set(key, m); }
+      const m = this.reticleMat(T.reticle, T.reticleColor);
       this.reticle.material = m;
       const d = T.eye + 0.02;
       this.reticle.position.set(0, 0, -d);

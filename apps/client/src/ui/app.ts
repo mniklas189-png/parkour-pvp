@@ -535,6 +535,7 @@ export class App {
           slider('Field of view', 'fov', 80, 120, 1, (v) => `${v}°`),
           slider('Render scale', 'renderScale', 0.5, 1.5, 0.05, (v) => `${Math.round(v * 100)}%`, S, reQuality),
           toggle('Dynamic resolution', 'dynamicResolution', S, undefined, 'Holds the target frame rate on heavy scenes'),
+          choice('Bullet tracers', 'tracers', [['off', 'Off'], ['enemy', 'Enemies'], ['all', 'All']]),
           choice('Target FPS', 'targetFps', [[60, '60'], [90, '90'], [120, '120'], [144, '144'], [240, '240']]),
           choice('FPS cap', 'fpsCap', [[0, 'Off'], [60, '60'], [144, '144'], [240, '240']]),
           toggle('Shadows', 'shadows', S, reQuality),

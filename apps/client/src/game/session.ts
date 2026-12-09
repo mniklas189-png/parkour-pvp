@@ -173,7 +173,7 @@ export class GameSession {
         if (!this.players.muzzlePos(e.id, from)) from.set(e.ox, e.oy - 0.2, e.oz);
         for (let i = 0; i < e.ends.length; i += 3) {
           v2.set(e.ends[i], e.ends[i + 1], e.ends[i + 2]);
-          if (i === 0 || i % 9 === 0) this.fx.tracer(from, v2, false);
+          if (settings.tracers !== 'off' && (i === 0 || i % 9 === 0)) this.fx.tracer(from, v2, false);
           this.impactAt(from, v2, false);
         }
         this.fx.flash(from, this.r.camera, 0.9);
@@ -323,6 +323,7 @@ export class GameSession {
     this.vm.update(dt, this.mv, this.ws, this.viewYaw, this.viewPitch, this.wallSide());
     this.r.drawViewmodel = this.alive;
     this.fx.update(dt);
+    if (this.vm.needsWarm) { this.vm.needsWarm = false; this.r.warm(); }
     this.r.updateShadowCenter(pos.x, pos.y, pos.z);
     this.updateAudio(dt);
     this.updateHud(dt);
@@ -441,7 +442,7 @@ export class GameSession {
         if (px * px + pz * pz < 0.16 && Math.abs(py) < 0.95) dist = along;
       }
       v2.set(s.origin.x + d.x * dist, s.origin.y + d.y * dist, s.origin.z + d.z * dist);
-      if (i === 0 || i % 3 === 0) this.fx.tracer(muzzle, v2, true);
+      if (settings.tracers === 'all' && (i === 0 || i % 3 === 0)) this.fx.tracer(muzzle, v2, true);
       if (tr.fraction < 1 && Math.abs(dist - tr.fraction * def.range) < 0.01) {
         v3_.set(tr.normal.x, tr.normal.y, tr.normal.z);
         this.fx.impact(v2, v3_, 'world', true);
