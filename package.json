@@ -1,0 +1,32 @@
+{
+  "name": "vector-rush",
+  "private": true,
+  "version": "0.1.0",
+  "description": "VECTOR RUSH — a movement-first browser FPS",
+  "type": "module",
+  "workspaces": ["packages/shared", "apps/client", "apps/server"],
+  "scripts": {
+    "dev": "npm run dev -w @vr/client",
+    "dev:server": "npm run dev -w @vr/server",
+    "build": "npm run build -w @vr/client",
+    "build:server": "npm run build -w @vr/server",
+    "start": "npm run start -w @vr/server",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "validate:maps": "tsx tools/validate-maps.ts",
+    "balance": "tsx tools/balance-report.ts",
+    "smoke": "playwright test",
+    "ci": "npm run typecheck && npm test && npm run validate:maps && npm run build && npm run build:server"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.57.0",
+    "@types/node": "^22.10.0",
+    "@types/three": "^0.187.0",
+    "@types/ws": "^8.5.13",
+    "esbuild": "^0.25.0",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.3",
+    "vite": "^7.1.0",
+    "vitest": "^3.2.0"
+  }
+}

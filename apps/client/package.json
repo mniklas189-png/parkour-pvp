@@ -1,0 +1,17 @@
+{
+  "name": "@vr/client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host"
+  },
+  "dependencies": {
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@vr/shared": "*",
+    "three": "^0.187.0"
+  }
+}

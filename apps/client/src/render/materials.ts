@@ -1,0 +1,252 @@
+import * as THREE from 'three';
+
+/**
+ * Procedural material library. All surface textures are generated at runtime on canvases
+ * (zero download weight) as grayscale detail maps that get tinted per material.
+ */
+type TexKind = 'grid' | 'concrete' | 'panel' | 'brick' | 'metal' | 'corrugated' | 'asphalt' | 'grate' | 'plain' | 'stripes' | 'window' | 'roof' | 'tile' | 'crate' | 'glass';
+
+export interface MatDef {
+  tex: TexKind;
+  color: string;
+  /** Meters per texture repeat. */
+  scale: number;
+  rough?: number;
+  metal?: number;
+  /** Unlit emissive color (neon). */
+  glow?: boolean;
+  emissive?: string;
+  emissiveIntensity?: number;
+  transparent?: number;
+  noShadow?: boolean;
+}
+
+export const MATS: Record<string, MatDef> = {
+  floor_grid: { tex: 'grid', color: '#9aa1a8', scale: 4, rough: 0.85 },
+  panel_dark: { tex: 'panel', color: '#3a3f46', scale: 4, rough: 0.7, metal: 0.1 },
+  panel_grey: { tex: 'panel', color: '#7c838b', scale: 3, rough: 0.7 },
+  panel_white: { tex: 'panel', color: '#d9dde2', scale: 4, rough: 0.55 },
+  concrete: { tex: 'concrete', color: '#9b9993', scale: 4, rough: 0.9 },
+  concrete_dark: { tex: 'concrete', color: '#5d5d5b', scale: 4, rough: 0.92 },
+  concrete_warm: { tex: 'concrete', color: '#a89b8a', scale: 4, rough: 0.9 },
+  brick: { tex: 'brick', color: '#8a4a3a', scale: 2.4, rough: 0.92 },
+  brick_tan: { tex: 'brick', color: '#a88b6a', scale: 2.4, rough: 0.92 },
+  brick_dark: { tex: 'brick', color: '#4c3b36', scale: 2.4, rough: 0.92 },
+  plaster: { tex: 'concrete', color: '#c9bfae', scale: 5, rough: 0.95 },
+  plaster_teal: { tex: 'concrete', color: '#4f7d7a', scale: 5, rough: 0.95 },
+  plaster_rust: { tex: 'concrete', color: '#a5603f', scale: 5, rough: 0.95 },
+  asphalt: { tex: 'asphalt', color: '#3d3f43', scale: 6, rough: 0.96 },
+  sidewalk: { tex: 'tile', color: '#8f8c86', scale: 2, rough: 0.9 },
+  roof: { tex: 'roof', color: '#57585a', scale: 3, rough: 1, noShadow: true },
+  trim: { tex: 'plain', color: '#c9c4ba', scale: 2, rough: 0.7 },
+  trim_dark: { tex: 'plain', color: '#2a2d31', scale: 2, rough: 0.6 },
+  metal: { tex: 'metal', color: '#8c9399', scale: 2, rough: 0.45, metal: 0.6 },
+  metal_dark: { tex: 'metal', color: '#3b3f44', scale: 2, rough: 0.5, metal: 0.5 },
+  metal_yellow: { tex: 'metal', color: '#d6a531', scale: 2, rough: 0.5, metal: 0.3 },
+  hazard: { tex: 'stripes', color: '#e2b23a', scale: 1.5, rough: 0.6 },
+  grate: { tex: 'grate', color: '#6d7277', scale: 1.5, rough: 0.6, metal: 0.5 },
+  rail: { tex: 'plain', color: '#a7adb3', scale: 2, rough: 0.4, metal: 0.7 },
+  crate: { tex: 'crate', color: '#8c6b45', scale: 1.2, rough: 0.85 },
+  crate_green: { tex: 'crate', color: '#56664a', scale: 1.2, rough: 0.85 },
+  container_red: { tex: 'corrugated', color: '#9b3328', scale: 2.6, rough: 0.6, metal: 0.3 },
+  container_blue: { tex: 'corrugated', color: '#2c5a85', scale: 2.6, rough: 0.6, metal: 0.3 },
+  container_green: { tex: 'corrugated', color: '#3b6b46', scale: 2.6, rough: 0.6, metal: 0.3 },
+  container_yellow: { tex: 'corrugated', color: '#c4972c', scale: 2.6, rough: 0.6, metal: 0.3 },
+  container_white: { tex: 'corrugated', color: '#c9ccce', scale: 2.6, rough: 0.6, metal: 0.3 },
+  container_red_roof: { tex: 'metal', color: '#7c2a21', scale: 2, rough: 0.7 },
+  container_blue_roof: { tex: 'metal', color: '#24496b', scale: 2, rough: 0.7 },
+  container_green_roof: { tex: 'metal', color: '#2f5639', scale: 2, rough: 0.7 },
+  container_yellow_roof: { tex: 'metal', color: '#9c7923', scale: 2, rough: 0.7 },
+  container_white_roof: { tex: 'metal', color: '#a1a4a6', scale: 2, rough: 0.7 },
+  glass: { tex: 'glass', color: '#86b7c9', scale: 3, rough: 0.1, metal: 0.2, transparent: 0.35, noShadow: true },
+  window_warm: { tex: 'window', color: '#2a2622', scale: 3.2, rough: 0.3, emissive: '#ffc787', emissiveIntensity: 1.4, noShadow: true },
+  window_cool: { tex: 'window', color: '#1f2630', scale: 3.2, rough: 0.3, emissive: '#9fd4ff', emissiveIntensity: 1.2, noShadow: true },
+  window_dark: { tex: 'window', color: '#1a1d22', scale: 3.2, rough: 0.2, emissive: '#6f8aa0', emissiveIntensity: 0.5, noShadow: true },
+  paint_white: { tex: 'plain', color: '#e8e8e8', scale: 1, rough: 0.8, noShadow: true },
+  paint_lime: { tex: 'plain', color: '#c6ff2e', scale: 1, glow: true, noShadow: true },
+  paint_yellow: { tex: 'plain', color: '#e8c23a', scale: 1, rough: 0.8, noShadow: true },
+  neon_a: { tex: 'plain', color: '#c6ff2e', scale: 1, glow: true, noShadow: true },
+  neon_b: { tex: 'plain', color: '#3fe0ff', scale: 1, glow: true, noShadow: true },
+  neon_c: { tex: 'plain', color: '#ff4f6d', scale: 1, glow: true, noShadow: true },
+  neon_d: { tex: 'plain', color: '#ffb13b', scale: 1, glow: true, noShadow: true },
+  neon_e: { tex: 'plain', color: '#b67bff', scale: 1, glow: true, noShadow: true },
+  neon_pad: { tex: 'plain', color: '#3fe0ff', scale: 1, glow: true, noShadow: true },
+  lamp: { tex: 'plain', color: '#ffe3b0', scale: 1, glow: true, noShadow: true },
+  pad: { tex: 'stripes', color: '#2b3a44', scale: 1.2, rough: 0.5, metal: 0.4 },
+  wood: { tex: 'crate', color: '#6e5036', scale: 2, rough: 0.9 },
+  foliage: { tex: 'concrete', color: '#3f5a36', scale: 2, rough: 1 },
+  car_red: { tex: 'plain', color: '#8e2a2a', scale: 2, rough: 0.35, metal: 0.5 },
+  car_blue: { tex: 'plain', color: '#27476b', scale: 2, rough: 0.35, metal: 0.5 },
+  car_white: { tex: 'plain', color: '#c7c9cc', scale: 2, rough: 0.35, metal: 0.5 },
+  car_dark: { tex: 'plain', color: '#22252a', scale: 2, rough: 0.35, metal: 0.5 },
+  car_glass: { tex: 'plain', color: '#1d2630', scale: 2, rough: 0.1, metal: 0.6 },
+  arena_white: { tex: 'panel', color: '#e4e7ea', scale: 4, rough: 0.35, metal: 0.1 },
+  arena_grey: { tex: 'panel', color: '#8d949c', scale: 4, rough: 0.4, metal: 0.2 },
+  arena_dark: { tex: 'panel', color: '#2b3036', scale: 4, rough: 0.35, metal: 0.3 },
+  arena_floor: { tex: 'grid', color: '#c8ccd0', scale: 4, rough: 0.3, metal: 0.1 },
+  arena_accent: { tex: 'plain', color: '#1a9bb0', scale: 2, rough: 0.3, metal: 0.2 },
+  arena_orange: { tex: 'plain', color: '#e2673a', scale: 2, rough: 0.35, metal: 0.1 },
+  sand: { tex: 'concrete', color: '#b39c76', scale: 3, rough: 1 },
+  tank: { tex: 'metal', color: '#7d8a8e', scale: 3, rough: 0.5, metal: 0.5 },
+};
+
+const TEX_SIZE = 256;
+
+function noise2(w: number, h: number, seed: number, scale: number): Float32Array {
+  // value noise, tileable
+  const out = new Float32Array(w * h);
+  const g = Math.max(2, Math.round(w / scale));
+  const grid = new Float32Array(g * g);
+  let s = seed;
+  for (let i = 0; i < grid.length; i++) { s = (s * 16807) % 2147483647; grid[i] = (s % 10000) / 10000; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const fx = (x / w) * g, fy = (y / h) * g;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy);
+    const tx = fx - x0, ty = fy - y0;
+    const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+    const a = grid[(y0 % g) * g + (x0 % g)], b = grid[(y0 % g) * g + ((x0 + 1) % g)];
+    const c = grid[((y0 + 1) % g) * g + (x0 % g)], d = grid[((y0 + 1) % g) * g + ((x0 + 1) % g)];
+    out[y * w + x] = a + (b - a) * sx + (c - a) * sy + (a - b - c + d) * sx * sy;
+  }
+  return out;
+}
+
+function makeCanvas(kind: TexKind): HTMLCanvasElement {
+  const S = TEX_SIZE;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(S, S);
+  const px = img.data;
+  const n1 = noise2(S, S, 7 + kind.length * 31, 32);
+  const n2 = noise2(S, S, 91 + kind.length * 17, 8);
+  const n3 = noise2(S, S, 13 + kind.length * 5, 3);
+  const put = (i: number, v: number) => { const c8 = Math.max(0, Math.min(255, v * 255)); px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = c8; px[i * 4 + 3] = 255; };
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const i = y * S + x;
+    let v = 1;
+    const grain = (n3[i] - 0.5) * 0.08;
+    switch (kind) {
+      case 'concrete': v = 0.84 + (n1[i] - 0.5) * 0.18 + (n2[i] - 0.5) * 0.1 + grain; if (y % 128 === 0) v *= 0.82; break;
+      case 'asphalt': v = 0.8 + (n2[i] - 0.5) * 0.15 + (n3[i] - 0.5) * 0.25; break;
+      case 'roof': v = 0.75 + (n3[i] - 0.5) * 0.45 + (n1[i] - 0.5) * 0.12; break;
+      case 'grid': {
+        v = 0.9 + (n1[i] - 0.5) * 0.06 + grain * 0.5;
+        const m = S / 4;
+        if (x % m < 2 || y % m < 2) v = 0.72;
+        if (x < 3 || y < 3) v = 0.55;
+        break;
+      }
+      case 'panel': {
+        v = 0.9 + (n1[i] - 0.5) * 0.08 + grain * 0.4;
+        const m = S / 2;
+        if (x % m < 2 || y % (S / 4) < 2) v = 0.62;
+        if ((x % m === 2 || y % (S / 4) === 2)) v = 1.0;
+        break;
+      }
+      case 'brick': {
+        const bh = S / 8, bw = S / 4;
+        const row = Math.floor(y / bh);
+        const off = row % 2 ? bw / 2 : 0;
+        const mortar = y % bh < 3 || (x + off) % bw < 3;
+        v = mortar ? 0.62 : 0.86 + (n2[i] - 0.5) * 0.18 + ((row * 37 + Math.floor((x + off) / bw) * 13) % 7) * 0.012;
+        break;
+      }
+      case 'metal': v = 0.82 + (n1[i] - 0.5) * 0.08 + (Math.sin(y * 0.9 + n2[i] * 3) * 0.02) + grain * 0.5; if (x % 128 < 2) v = 0.6; if ((x % 128 === 8 || x % 128 === 120) && y % 32 === 16) v = 1; break;
+      case 'corrugated': v = 0.78 + Math.sin((x / S) * Math.PI * 2 * 16) * 0.12 + (n1[i] - 0.5) * 0.1 + grain; if (y < 4 || y > S - 5) v = 0.55; break;
+      case 'grate': { const m = 16; const hole = (x % m) > 3 && (y % m) > 3; v = hole ? 0.25 : 0.9 + grain; break; }
+      case 'stripes': { const s2 = ((x + y) % 64) < 32; v = s2 ? 1 : 0.18; v += grain; break; }
+      case 'tile': { const m = S / 4; v = (x % m < 2 || y % m < 2) ? 0.6 : 0.88 + (n2[i] - 0.5) * 0.1 + grain; break; }
+      case 'crate': { const m = S; v = 0.82 + Math.sin(y * 0.35 + n2[i] * 4) * 0.05 + grain; if (x < 10 || x > m - 11 || y < 10 || y > m - 11) v = 0.6; if (Math.abs(x - y) < 6) v = 0.7; break; }
+      case 'glass': v = 0.85 + (n1[i] - 0.5) * 0.1; if (x % 128 < 3 || y % 128 < 3) v = 0.3; break;
+      case 'window': {
+        const cw = S / 4, ch = S / 2;
+        const frame = x % cw < 6 || y % ch < 10;
+        v = frame ? 0.3 : 0.9;
+        break;
+      }
+      default: v = 1;
+    }
+    put(i, v);
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+function makeWindowEmissive(): HTMLCanvasElement {
+  const S = TEX_SIZE;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, S, S);
+  const cw = S / 4, ch = S / 2;
+  let seed = 3;
+  for (let gy = 0; gy < 2; gy++) for (let gx = 0; gx < 4; gx++) {
+    seed = (seed * 16807) % 2147483647;
+    const lit = seed % 10 < 6;
+    if (!lit) continue;
+    const b = 0.55 + (seed % 100) / 220;
+    ctx.fillStyle = `rgba(255,255,255,${b})`;
+    ctx.fillRect(gx * cw + 6, gy * ch + 10, cw - 6, ch - 10);
+    // blinds
+    ctx.fillStyle = 'rgba(0,0,0,0.25)';
+    for (let k = 0; k < 6; k++) ctx.fillRect(gx * cw + 6, gy * ch + 14 + k * 18, cw - 6, 4);
+  }
+  return c;
+}
+
+export interface MaterialLib {
+  get(id: string): THREE.Material;
+  def(id: string): MatDef;
+  dispose(): void;
+}
+
+export function createMaterialLib(quality: 'low' | 'medium' | 'high' | 'ultra', palette?: Record<string, string>, anisotropy = 4): MaterialLib {
+  const texCache = new Map<string, THREE.Texture>();
+  const matCache = new Map<string, THREE.Material>();
+  const tex = (kind: TexKind): THREE.Texture => {
+    let t = texCache.get(kind);
+    if (!t) {
+      t = new THREE.CanvasTexture(makeCanvas(kind));
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = quality === 'low' ? 1 : anisotropy;
+      t.generateMipmaps = true;
+      t.minFilter = THREE.LinearMipmapLinearFilter;
+      texCache.set(kind, t);
+    }
+    return t;
+  };
+  const def = (id: string): MatDef => MATS[id] ?? MATS.concrete;
+  const get = (id: string): THREE.Material => {
+    let m = matCache.get(id);
+    if (m) return m;
+    const d = def(id);
+    const color = new THREE.Color(palette?.[id] ?? d.color);
+    if (d.glow) {
+      m = new THREE.MeshBasicMaterial({ color, fog: true, toneMapped: false });
+    } else if (quality === 'low') {
+      m = new THREE.MeshLambertMaterial({ color, map: d.tex === 'plain' ? null : tex(d.tex), vertexColors: true, transparent: !!d.transparent, opacity: d.transparent ? 1 - d.transparent : 1 });
+      if (d.emissive) { (m as THREE.MeshLambertMaterial).emissive = new THREE.Color(d.emissive); (m as THREE.MeshLambertMaterial).emissiveIntensity = d.emissiveIntensity ?? 1; (m as THREE.MeshLambertMaterial).emissiveMap = windowTex(); }
+    } else {
+      const sm = new THREE.MeshStandardMaterial({
+        color, map: d.tex === 'plain' ? null : tex(d.tex), roughness: d.rough ?? 0.8, metalness: d.metal ?? 0,
+        vertexColors: true, transparent: !!d.transparent, opacity: d.transparent ? 1 - d.transparent : 1,
+      });
+      if (d.emissive) { sm.emissive = new THREE.Color(d.emissive); sm.emissiveIntensity = d.emissiveIntensity ?? 1; sm.emissiveMap = windowTex(); }
+      if (d.transparent) sm.depthWrite = false;
+      m = sm;
+    }
+    matCache.set(id, m);
+    return m;
+  };
+  let wt: THREE.Texture | null = null;
+  const windowTex = () => {
+    if (!wt) { wt = new THREE.CanvasTexture(makeWindowEmissive()); wt.wrapS = wt.wrapT = THREE.RepeatWrapping; wt.colorSpace = THREE.SRGBColorSpace; }
+    return wt;
+  };
+  return {
+    get, def,
+    dispose() { texCache.forEach((t) => t.dispose()); matCache.forEach((m) => m.dispose()); wt?.dispose(); },
+  };
+}

@@ -1,0 +1,149 @@
+/**
+ * Weapon definitions are pure data. To add a weapon: add an entry here,
+ * a viewmodel recipe in apps/client/src/render/viewmodels.ts and a sound
+ * preset in apps/client/src/audio/sfx.ts. See docs/ADDING_CONTENT.md.
+ */
+export type WeaponId = 'kestrel' | 'halberd' | 'wisp' | 'breaker' | 'longbow' | 'p9' | 'rook';
+export type WeaponClass = 'AR' | 'SMG' | 'SHOTGUN' | 'SNIPER' | 'PISTOL';
+export type FireMode = 'auto' | 'semi' | 'burst' | 'pump' | 'bolt';
+
+export interface SpreadDef {
+  /** Cone half-angles in degrees. */
+  hip: number;
+  ads: number;
+  /** Added at full sprint speed (scaled by horizontal speed). Multiplied by adsMoveMul when aiming. */
+  move: number;
+  air: number;
+  slide: number;
+  /** Added per shot, decays at bloomDecay deg/s, capped at bloomMax. */
+  bloom: number;
+  bloomMax: number;
+  bloomDecay: number;
+  adsMoveMul: number;
+}
+
+export interface WeaponDef {
+  id: WeaponId;
+  name: string;
+  cls: WeaponClass;
+  slot: 'primary' | 'secondary';
+  mode: FireMode;
+  /** Seconds between shots (or bursts). */
+  interval: number;
+  burstCount?: number;
+  burstInterval?: number;
+  damage: number;
+  pellets: number;
+  headMul: number;
+  legMul: number;
+  falloffStart: number;
+  falloffEnd: number;
+  falloffMin: number;
+  range: number;
+  mag: number;
+  reload: number;
+  reloadEmpty: number;
+  /** Shotguns reload shell by shell. */
+  perShell?: number;
+  adsTime: number;
+  /** Camera FOV multiplier while fully aimed. */
+  adsFov: number;
+  switchTime: number;
+  spread: SpreadDef;
+  /** Recoil kicks per consecutive shot [pitchUpDeg, yawRightDeg]. Last 4 entries loop. */
+  recoil: [number, number][];
+  recoilRandom: number;
+  /** Fraction of accumulated recoil returned when you stop firing. */
+  recoilRecover: number;
+  adsRecoilMul: number;
+  /** Movement multiplier while ADS (scales input). */
+  adsMoveSpeed: number;
+  /** Short description shown in the loadout screen. */
+  blurb: string;
+}
+
+// Helpers to author recoil patterns compactly.
+const climb = (n: number, up: number, drift: (i: number) => number): [number, number][] =>
+  Array.from({ length: n }, (_, i) => [up * (i < 3 ? 0.8 + i * 0.15 : 1), drift(i)]);
+
+export const WEAPONS: Record<WeaponId, WeaponDef> = {
+  kestrel: {
+    id: 'kestrel', name: 'KESTREL', cls: 'AR', slot: 'primary', mode: 'auto',
+    interval: 0.1, damage: 26, pellets: 1, headMul: 1.75, legMul: 0.85,
+    falloffStart: 28, falloffEnd: 55, falloffMin: 0.72, range: 250,
+    mag: 28, reload: 1.85, reloadEmpty: 2.3, adsTime: 0.2, adsFov: 0.72, switchTime: 0.45,
+    spread: { hip: 2.3, ads: 0.12, move: 1.6, air: 3.2, slide: 1.6, bloom: 0.18, bloomMax: 1.6, bloomDecay: 6, adsMoveMul: 0.35 },
+    recoil: climb(18, 0.62, (i) => (i < 6 ? 0.06 : i < 12 ? 0.32 : -0.38)).concat([[0.42, 0.3], [0.42, -0.34], [0.4, 0.28], [0.42, -0.3]]),
+    recoilRandom: 0.08, recoilRecover: 0.75, adsRecoilMul: 0.8, adsMoveSpeed: 0.72,
+    blurb: 'Full-auto rifle. Learnable climb that kicks right, then left.',
+  },
+  halberd: {
+    id: 'halberd', name: 'HALBERD', cls: 'AR', slot: 'primary', mode: 'burst',
+    interval: 0.4, burstCount: 3, burstInterval: 0.062, damage: 31, pellets: 1, headMul: 1.9, legMul: 0.85,
+    falloffStart: 40, falloffEnd: 80, falloffMin: 0.8, range: 300,
+    mag: 24, reload: 2.0, reloadEmpty: 2.4, adsTime: 0.24, adsFov: 0.6, switchTime: 0.5,
+    spread: { hip: 2.6, ads: 0.05, move: 2.0, air: 3.5, slide: 2.0, bloom: 0.1, bloomMax: 0.6, bloomDecay: 5, adsMoveMul: 0.4 },
+    recoil: [[0.7, 0.05], [0.8, 0.1], [0.85, 0.12]],
+    recoilRandom: 0.05, recoilRecover: 0.95, adsRecoilMul: 0.7, adsMoveSpeed: 0.68,
+    blurb: 'Three-round burst. Two clean bursts win mid-range duels.',
+  },
+  wisp: {
+    id: 'wisp', name: 'WISP', cls: 'SMG', slot: 'primary', mode: 'auto',
+    interval: 0.065, damage: 17, pellets: 1, headMul: 1.5, legMul: 0.9,
+    falloffStart: 12, falloffEnd: 26, falloffMin: 0.6, range: 120,
+    mag: 34, reload: 1.55, reloadEmpty: 1.9, adsTime: 0.15, adsFov: 0.82, switchTime: 0.38,
+    spread: { hip: 1.55, ads: 0.5, move: 0.55, air: 1.1, slide: 0.0, bloom: 0.12, bloomMax: 1.1, bloomDecay: 7, adsMoveMul: 0.5 },
+    recoil: climb(14, 0.36, (i) => Math.sin(i * 0.9) * 0.28).concat([[0.3, 0.24], [0.3, -0.26], [0.28, 0.2], [0.3, -0.22]]),
+    recoilRandom: 0.14, recoilRecover: 0.8, adsRecoilMul: 0.85, adsMoveSpeed: 0.82,
+    blurb: 'Fast SMG built for slide hip-fire. Accurate on the move.',
+  },
+  breaker: {
+    id: 'breaker', name: 'BREAKER', cls: 'SHOTGUN', slot: 'primary', mode: 'pump',
+    interval: 0.82, damage: 17, pellets: 9, headMul: 1.4, legMul: 0.9,
+    falloffStart: 5, falloffEnd: 16, falloffMin: 0.25, range: 60,
+    mag: 6, reload: 0.5, reloadEmpty: 0.75, perShell: 0.46, adsTime: 0.18, adsFov: 0.85, switchTime: 0.5,
+    spread: { hip: 4.6, ads: 3.4, move: 0.5, air: 0.6, slide: 0.0, bloom: 0, bloomMax: 0, bloomDecay: 1, adsMoveMul: 1 },
+    recoil: [[3.2, 0.3]],
+    recoilRandom: 0.6, recoilRecover: 0.9, adsRecoilMul: 0.85, adsMoveSpeed: 0.8,
+    blurb: 'Pump shotgun. A slide-in point-blank shot ends fights.',
+  },
+  longbow: {
+    id: 'longbow', name: 'LONGBOW', cls: 'SNIPER', slot: 'primary', mode: 'bolt',
+    interval: 1.25, damage: 118, pellets: 1, headMul: 2.6, legMul: 0.8,
+    falloffStart: 200, falloffEnd: 300, falloffMin: 1, range: 400,
+    mag: 5, reload: 2.6, reloadEmpty: 3.0, adsTime: 0.32, adsFov: 0.28, switchTime: 0.6,
+    spread: { hip: 6.5, ads: 0.0, move: 4.0, air: 9.0, slide: 6.0, bloom: 0, bloomMax: 0, bloomDecay: 1, adsMoveMul: 0.45 },
+    recoil: [[4.2, 0.4]],
+    recoilRandom: 0.4, recoilRecover: 0.92, adsRecoilMul: 0.8, adsMoveSpeed: 0.55,
+    blurb: 'Bolt-action. One-shot headshot at any range. Punishing on the move.',
+  },
+  p9: {
+    id: 'p9', name: 'P9 SIDEARM', cls: 'PISTOL', slot: 'secondary', mode: 'semi',
+    interval: 0.12, damage: 24, pellets: 1, headMul: 1.9, legMul: 0.85,
+    falloffStart: 18, falloffEnd: 40, falloffMin: 0.7, range: 150,
+    mag: 15, reload: 1.25, reloadEmpty: 1.5, adsTime: 0.14, adsFov: 0.85, switchTime: 0.28,
+    spread: { hip: 1.1, ads: 0.15, move: 0.8, air: 1.8, slide: 0.8, bloom: 0.55, bloomMax: 2.4, bloomDecay: 5, adsMoveMul: 0.5 },
+    recoil: [[1.0, 0.1], [1.05, -0.12]],
+    recoilRandom: 0.2, recoilRecover: 0.9, adsRecoilMul: 0.8, adsMoveSpeed: 0.9,
+    blurb: 'Reliable semi-auto. Rewards tapping over spamming.',
+  },
+  rook: {
+    id: 'rook', name: 'ROOK', cls: 'PISTOL', slot: 'secondary', mode: 'semi',
+    interval: 0.46, damage: 58, pellets: 1, headMul: 1.85, legMul: 0.85,
+    falloffStart: 25, falloffEnd: 55, falloffMin: 0.75, range: 200,
+    mag: 6, reload: 2.1, reloadEmpty: 2.1, adsTime: 0.18, adsFov: 0.75, switchTime: 0.35,
+    spread: { hip: 1.4, ads: 0.0, move: 1.2, air: 2.6, slide: 1.4, bloom: 1.2, bloomMax: 2.4, bloomDecay: 4, adsMoveMul: 0.5 },
+    recoil: [[3.0, 0.2]],
+    recoilRandom: 0.4, recoilRecover: 0.9, adsRecoilMul: 0.85, adsMoveSpeed: 0.85,
+    blurb: 'Heavy revolver. Three body shots or a head and a body.',
+  },
+};
+
+export const WEAPON_IDS = Object.keys(WEAPONS) as WeaponId[];
+export const PRIMARIES = WEAPON_IDS.filter((w) => WEAPONS[w].slot === 'primary');
+export const SECONDARIES = WEAPON_IDS.filter((w) => WEAPONS[w].slot === 'secondary');
+export const weaponIndex = (id: WeaponId) => WEAPON_IDS.indexOf(id);
+
+export const MAX_HEALTH = 150;
+export const REGEN_DELAY = 4.0;
+export const REGEN_RATE = 38;

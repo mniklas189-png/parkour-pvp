@@ -1,0 +1,341 @@
+import * as THREE from 'three';
+import { MapDef, ModeId, RosterEntry, WEAPONS, WeaponId, MAX_HEALTH, MoveState } from '@vr/shared';
+import { h, clear, fmtTime } from './dom';
+import { settings } from '../engine/settings';
+import { ICONS } from './icons';
+
+export interface HudState {
+  hp: number; alive: boolean; respawnT: number;
+  weapon: string; cls: string; mag: number; magSize: number; reload: boolean; reloadK: number; secondary: string;
+  spreadPx: number; ads: number; scope: boolean;
+  speed: number; state: MoveState;
+  timeLeft: number; teamScores: [number, number]; phase: string;
+  ping: number; fps: number; drawCalls: number; tris: number; scale: number;
+  trialTime: number; trialCp: number; trialTotal: number;
+  dps: number; debug: string;
+  weaponSlots: [WeaponId, WeaponId]; active: number;
+  wallrun: number; airJumps: number;
+}
+
+const proj = new THREE.Vector3();
+
+/** In-game HUD. Built once; per-frame updates only touch text/transform of existing nodes. */
+export class Hud {
+  readonly root: HTMLElement;
+  private els: Record<string, HTMLElement> = {};
+  private feed: HTMLElement;
+  private board: HTMLElement;
+  private mode: ModeId = 'ffa';
+  private localId = -1;
+  private roster: RosterEntry[] = [];
+  private hitT = 0;
+  private killT = 0;
+  private fpsAcc = 0; private fpsFrames = 0; private fps = 0;
+  private lastState: Partial<Record<string, string>> = {};
+  private dmgNums: { el: HTMLElement; pos: THREE.Vector3; t: number }[] = [];
+  private indicators: { el: HTMLElement; t: number }[] = [];
+  private trialRows: HTMLElement;
+
+  constructor(parent: HTMLElement) {
+    const E = this.els;
+    const r = (k: string, el: HTMLElement) => (E[k] = el);
+    this.feed = h('div', { class: 'hud-feed' });
+    this.board = h('div', { class: 'scoreboard hidden' });
+    this.trialRows = h('div', { class: 'trial-splits' });
+    this.root = h('div', { class: 'hud hidden' },
+      r('vignette', h('div', { class: 'hud-vignette' })),
+      r('speedlines', h('div', { class: 'hud-speedlines' })),
+      r('scope', h('div', { class: 'hud-scope hidden' }, h('div', { class: 'scope-ring' }), h('div', { class: 'scope-h' }), h('div', { class: 'scope-v' }))),
+      r('xhair', h('div', { class: 'xhair' }, h('i', { class: 'xl t' }), h('i', { class: 'xl b' }), h('i', { class: 'xl l' }), h('i', { class: 'xl r' }), h('i', { class: 'xdot' }), h('i', { class: 'xcircle' }))),
+      r('hit', h('div', { class: 'hitmarker' }, h('i'), h('i'), h('i'), h('i'))),
+      r('dmgind', h('div', { class: 'dmg-ind' })),
+      r('kill', h('div', { class: 'kill-confirm' }, r('killName', h('div', { class: 'kc-name' })), r('killSub', h('div', { class: 'kc-sub' })))),
+      r('top', h('div', { class: 'hud-top' },
+        r('timer', h('div', { class: 'hud-timer mono' }, '0:00')),
+        r('scores', h('div', { class: 'hud-scores' })),
+      )),
+      r('trial', h('div', { class: 'hud-trial hidden' },
+        r('trialTime', h('div', { class: 'trial-time mono' }, '0:00.000')),
+        r('trialSub', h('div', { class: 'trial-sub' }, 'Move to start')),
+        this.trialRows,
+      )),
+      r('range', h('div', { class: 'hud-range hidden' },
+        h('div', { class: 'stat' }, h('label', null, 'DPS'), r('dps', h('b', { class: 'mono' }, '0'))),
+        h('div', { class: 'stat' }, h('label', null, 'Last hit'), r('lastHit', h('b', { class: 'mono' }, '—'))),
+        h('div', { class: 'stat' }, h('label', null, 'Distance'), r('lastDist', h('b', { class: 'mono' }, '—'))),
+      )),
+      r('perf', h('div', { class: 'hud-perf mono' })),
+      r('debug', h('div', { class: 'hud-debug mono' })),
+      this.feed,
+      r('notices', h('div', { class: 'hud-notices' })),
+      r('vitals', h('div', { class: 'hud-vitals' },
+        r('hpNum', h('div', { class: 'hp-num mono' }, '150')),
+        h('div', { class: 'hp-bar' }, r('hpFill', h('div', { class: 'hp-fill' })), r('hpGhost', h('div', { class: 'hp-ghost' }))),
+        h('div', { class: 'move-row' },
+          r('jumpPips', h('div', { class: 'pips' }, h('i'))),
+          r('wallBar', h('div', { class: 'wall-bar' }, h('div'))),
+          r('speed', h('div', { class: 'speed mono' }, '')),
+        ),
+      )),
+      r('weapon', h('div', { class: 'hud-weapon' },
+        h('div', { class: 'ammo' }, r('mag', h('span', { class: 'mag mono' }, '28')), r('magSize', h('span', { class: 'mag-size mono' }, '/28'))),
+        r('wname', h('div', { class: 'wname' }, 'KESTREL')),
+        r('reload', h('div', { class: 'reload-bar' }, h('div'))),
+        r('wslots', h('div', { class: 'wslots' })),
+      )),
+      r('waypoint', h('div', { class: 'waypoint hidden' }, r('wpLabel', h('b')), r('wpDist', h('span', { class: 'mono' })))),
+      r('death', h('div', { class: 'death hidden' },
+        h('div', { class: 'death-title' }, 'ELIMINATED'),
+        r('deathBy', h('div', { class: 'death-by' })),
+        r('deathT', h('div', { class: 'death-t mono' })),
+      )),
+      r('banner', h('div', { class: 'hud-banner hidden' })),
+      this.board,
+    );
+    parent.appendChild(this.root);
+    this.applyCrosshair();
+  }
+
+  show(v: boolean) { this.root.classList.toggle('hidden', !v); }
+
+  applyCrosshair() {
+    const c = settings.crosshair;
+    const x = this.els.xhair;
+    x.style.setProperty('--xc', c.color);
+    x.style.setProperty('--xlen', `${c.size}px`);
+    x.style.setProperty('--xth', `${c.thickness}px`);
+    x.style.setProperty('--xo', c.outline ? '1' : '0');
+    x.style.opacity = String(c.opacity);
+    x.dataset.style = c.style;
+    x.classList.toggle('with-dot', c.dot || c.style === 'dot');
+  }
+
+  setMode(mode: ModeId, map: MapDef) {
+    this.mode = mode;
+    this.els.trial.classList.toggle('hidden', mode !== 'trial');
+    this.els.range.classList.toggle('hidden', mode !== 'range');
+    this.els.top.classList.toggle('hidden', mode === 'trial' || mode === 'range');
+    clear(this.trialRows);
+    if (mode === 'trial' && map.trial) {
+      map.trial.checkpoints.forEach((_, i) => this.trialRows.appendChild(h('div', { class: 'split' }, h('span', null, i === map.trial!.checkpoints.length - 1 ? 'FINISH' : `CP ${i + 1}`), h('b', { class: 'mono' }, '—'), h('i', { class: 'mono' }, ''))));
+    }
+    clear(this.feed);
+  }
+
+  setRoster(list: RosterEntry[], localId: number, mode: ModeId) {
+    this.roster = list; this.localId = localId; this.mode = mode;
+    if (!this.board.classList.contains('hidden')) this.renderBoard();
+  }
+
+  showBoard(v: boolean) { this.board.classList.toggle('hidden', !v); if (v) this.renderBoard(); }
+
+  private renderBoard() {
+    clear(this.board);
+    const row = (e: RosterEntry, i: number) => h('div', { class: `sb-row${e.id === this.localId ? ' me' : ''}${this.mode === 'tdm' ? ' t' + e.team : ''}` },
+      h('span', { class: 'mono rank' }, String(i + 1)), h('span', { class: 'sb-name' }, e.name, e.bot ? h('em', null, 'BOT') : null),
+      h('span', { class: 'mono' }, String(e.kills)), h('span', { class: 'mono' }, String(e.deaths)), h('span', { class: 'mono' }, String(e.score)), h('span', { class: 'mono dim' }, e.bot ? '—' : String(e.ping)));
+    const head = h('div', { class: 'sb-row head' }, h('span', null, '#'), h('span', null, 'PLAYER'), h('span', null, 'K'), h('span', null, 'D'), h('span', null, 'SCORE'), h('span', null, 'PING'));
+    if (this.mode === 'tdm') {
+      for (const t of [0, 1]) {
+        const ls = this.roster.filter((e) => e.team === t);
+        this.board.appendChild(h('div', { class: `sb-team t${t}` }, h('div', { class: 'sb-title' }, t === 0 ? 'TEAM VOLT' : 'TEAM EMBER'), head.cloneNode(true), ...ls.map(row)));
+      }
+    } else this.board.appendChild(h('div', { class: 'sb-team' }, h('div', { class: 'sb-title' }, 'FREE FOR ALL'), head, ...this.roster.map(row)));
+  }
+
+  hitmarker(head: boolean, killed: boolean) {
+    const el = this.els.hit;
+    el.classList.remove('on'); void el.offsetWidth;
+    el.classList.toggle('head', head); el.classList.toggle('killed', killed);
+    el.classList.add('on');
+    this.hitT = 0.25;
+  }
+
+  killConfirm(name: string, head: boolean, streak: number) {
+    this.els.killName.textContent = name;
+    this.els.killSub.textContent = (head ? 'HEADSHOT' : 'ELIMINATED') + (streak >= 2 ? `  ·  ${streak} STREAK` : '');
+    const el = this.els.kill;
+    el.classList.remove('on'); void el.offsetWidth; el.classList.add('on');
+    this.killT = 1.6;
+  }
+
+  killfeed(killer: string, victim: string, weapon: WeaponId, head: boolean, meKiller: boolean, meVictim: boolean, fK: boolean, fV: boolean, suicide: boolean) {
+    const row = h('div', { class: `kf${meKiller ? ' me' : ''}${meVictim ? ' dead' : ''}` },
+      suicide ? null : h('span', { class: fK ? 'f' : 'e' }, killer),
+      h('span', { class: 'kf-w' }, suicide ? 'FELL' : WEAPONS[weapon].name, head ? h('i', { class: 'hs' }, '◆') : null),
+      h('span', { class: fV ? 'f' : 'e' }, victim));
+    this.feed.prepend(row);
+    while (this.feed.children.length > 5) this.feed.lastChild!.remove();
+    setTimeout(() => row.classList.add('out'), 5000);
+    setTimeout(() => row.remove(), 5400);
+  }
+
+  notice(text: string) {
+    const n = h('div', { class: 'notice' }, text);
+    this.els.notices.appendChild(n);
+    setTimeout(() => n.remove(), 3500);
+  }
+
+  banner(text: string, ms = 2000) {
+    const b = this.els.banner;
+    b.textContent = text;
+    b.classList.remove('hidden');
+    clearTimeout((b as any)._t);
+    (b as any)._t = setTimeout(() => b.classList.add('hidden'), ms);
+  }
+
+  damageFrom(angle: number) {
+    const el = h('div', { class: 'ind' });
+    el.style.transform = `rotate(${-angle}rad)`;
+    this.els.dmgind.appendChild(el);
+    this.indicators.push({ el, t: 1.2 });
+  }
+
+  damageNumber(dmg: number, x: number, y: number, z: number, head: boolean, cam: THREE.Camera) {
+    const el = h('div', { class: `dmgnum mono${head ? ' head' : ''}` }, String(dmg));
+    this.root.appendChild(el);
+    this.dmgNums.push({ el, pos: new THREE.Vector3(x, y + 0.3, z), t: 0.8 });
+    void cam;
+  }
+
+  rangeHit(dmg: number, dist: number, head: boolean) {
+    this.els.lastHit.textContent = `${dmg}${head ? ' HS' : ''}`;
+    this.els.lastDist.textContent = `${dist.toFixed(1)}m`;
+  }
+
+  showDeath(by: string, weapon: string, head: boolean, self: boolean) {
+    this.els.deathBy.textContent = self ? by : `by ${by} · ${weapon}${head ? ' · headshot' : ''}`;
+    this.els.death.classList.remove('hidden');
+  }
+  hideDeath() { this.els.death.classList.add('hidden'); }
+  hideEnd() { /* end screen lives in menus */ }
+
+  trialEvent(kind: 'start' | 'cp' | 'finish' | 'reset', index: number, time: number, pr?: number, isPR?: boolean) {
+    const rows = this.trialRows.children;
+    if (kind === 'reset' || kind === 'start') {
+      for (const r of Array.from(rows)) { (r.children[1] as HTMLElement).textContent = '—'; (r.children[2] as HTMLElement).textContent = ''; r.className = 'split'; }
+      this.els.trialSub.textContent = kind === 'start' ? 'GO' : 'Move to start';
+      return;
+    }
+    const row = rows[index] as HTMLElement | undefined;
+    if (row) {
+      (row.children[1] as HTMLElement).textContent = fmtTime(time);
+      if (pr !== undefined) {
+        const d = time - pr;
+        (row.children[2] as HTMLElement).textContent = `${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(3)}`;
+        row.className = 'split ' + (d <= 0 ? 'ahead' : 'behind');
+      } else row.className = 'split done';
+    }
+    if (kind === 'finish') {
+      this.els.trialSub.textContent = isPR ? 'NEW PERSONAL RECORD' : pr !== undefined ? `PR ${fmtTime(pr)}` : 'FINISHED';
+      this.banner(isPR ? `NEW RECORD  ${fmtTime(time)}` : `FINISH  ${fmtTime(time)}`, 3000);
+    }
+  }
+
+  waypoint(pos: THREE.Vector3 | null, cam: THREE.Camera, label: string, dist: number) {
+    const el = this.els.waypoint;
+    if (!pos) { el.classList.add('hidden'); return; }
+    proj.copy(pos).project(cam);
+    const behind = proj.z > 1;
+    let x = (proj.x * 0.5 + 0.5) * window.innerWidth, y = (-proj.y * 0.5 + 0.5) * window.innerHeight;
+    if (behind) { x = window.innerWidth - x; y = window.innerHeight - 40; }
+    x = Math.max(40, Math.min(window.innerWidth - 40, x)); y = Math.max(60, Math.min(window.innerHeight - 60, y));
+    el.classList.remove('hidden');
+    el.style.transform = `translate(${x}px, ${y}px)`;
+    this.els.wpLabel.textContent = label;
+    this.els.wpDist.textContent = `${Math.round(dist)}m`;
+  }
+
+  private set(key: string, text: string) {
+    if (this.lastState[key] === text) return;
+    this.lastState[key] = text;
+    this.els[key].textContent = text;
+  }
+
+  update(dt: number, s: HudState, cam?: THREE.Camera) {
+    // fps counter
+    this.fpsAcc += dt; this.fpsFrames++;
+    if (this.fpsAcc >= 0.5) { this.fps = Math.round(this.fpsFrames / this.fpsAcc); this.fpsAcc = 0; this.fpsFrames = 0; }
+    const perf: string[] = [];
+    if (settings.showFps) perf.push(`${this.fps} FPS`);
+    if (settings.showPing && s.ping > 0) perf.push(`${Math.round(s.ping)} MS`);
+    if (s.debug) perf.push(`${s.drawCalls} DC · ${(s.tris / 1000).toFixed(0)}K TRI · ${Math.round(s.scale * 100)}%`);
+    this.set('perf', perf.join('   '));
+    this.set('debug', s.debug);
+    // vitals
+    const hp = Math.max(0, Math.round(s.hp));
+    this.set('hpNum', String(hp));
+    this.els.hpFill.style.transform = `scaleX(${hp / MAX_HEALTH})`;
+    this.els.vitals.classList.toggle('low', hp < 50 && s.alive);
+    this.els.vignette.style.opacity = String(s.alive ? Math.max(0, (70 - hp) / 70) * 0.9 : 0);
+    this.set('speed', settings.showSpeed ? `${s.speed.toFixed(1)} m/s` : '');
+    this.els.jumpPips.classList.toggle('spent', s.airJumps <= 0);
+    this.els.wallBar.classList.toggle('on', s.wallrun >= 0);
+    if (s.wallrun >= 0) (this.els.wallBar.firstChild as HTMLElement).style.transform = `scaleX(${s.wallrun})`;
+    // speed lines at high speed
+    this.els.speedlines.style.opacity = String(settings.reduceMotion ? 0 : Math.max(0, Math.min(1, (s.speed - 11) / 8)) * 0.8);
+    // weapon
+    this.set('mag', String(s.mag));
+    this.set('magSize', `/${s.magSize}`);
+    this.set('wname', s.weapon);
+    this.els.weapon.classList.toggle('empty', s.mag === 0);
+    this.els.weapon.classList.toggle('low', s.mag > 0 && s.mag <= Math.ceil(s.magSize * 0.25));
+    this.els.reload.classList.toggle('on', s.reload);
+    if (s.reload) (this.els.reload.firstChild as HTMLElement).style.transform = `scaleX(${s.reloadK})`;
+    const slotKey = s.weaponSlots.join(',') + s.active;
+    if (this.lastState.slots !== slotKey) {
+      this.lastState.slots = slotKey;
+      clear(this.els.wslots);
+      s.weaponSlots.forEach((w, i) => this.els.wslots.appendChild(h('span', { class: i === s.active ? 'on' : '' }, h('kbd', null, String(i + 1)), WEAPONS[w].name)));
+    }
+    // crosshair
+    const c = settings.crosshair;
+    const gap = c.gap + (c.dynamic ? Math.min(60, s.spreadPx) : 0);
+    this.els.xhair.style.setProperty('--xgap', `${gap}px`);
+    this.els.xhair.style.opacity = s.alive ? String(c.opacity * (1 - Math.min(1, s.ads * 1.6) * (s.cls === 'SHOTGUN' ? 0.3 : 0.85))) : '0';
+    this.els.scope.classList.toggle('hidden', !s.scope);
+    // top: timer & scores
+    if (this.mode === 'ffa' || this.mode === 'tdm') {
+      this.set('timer', fmtTime(s.timeLeft, false));
+      let sc = '';
+      if (this.mode === 'tdm') sc = `${s.teamScores[0]}|${s.teamScores[1]}`;
+      else {
+        const me = this.roster.find((e) => e.id === this.localId);
+        const lead = this.roster.find((e) => e.id !== this.localId);
+        sc = `${me?.kills ?? 0}|${lead?.kills ?? 0}`;
+      }
+      if (this.lastState.scores !== sc) {
+        this.lastState.scores = sc;
+        const [a, b] = sc.split('|');
+        clear(this.els.scores);
+        if (this.mode === 'tdm') {
+          const myTeam = this.roster.find((e) => e.id === this.localId)?.team ?? 0;
+          const mine = myTeam === 0 ? a : b, theirs = myTeam === 0 ? b : a;
+          this.els.scores.append(h('span', { class: 'sc f mono' }, mine), h('span', { class: 'sc e mono' }, theirs));
+        } else this.els.scores.append(h('span', { class: 'sc f mono' }, a), h('span', { class: 'sc-l' }, 'YOU · LEAD'), h('span', { class: 'sc e mono' }, b));
+      }
+    }
+    if (this.mode === 'trial') this.set('trialTime', s.trialTime >= 0 ? fmtTime(s.trialTime) : '0:00.000');
+    if (this.mode === 'range') this.set('dps', String(Math.round(s.dps)));
+    if (!s.alive) this.set('deathT', s.respawnT > 0 ? `RESPAWN ${s.respawnT.toFixed(1)}` : '');
+    // transient effects
+    if (this.hitT > 0) { this.hitT -= dt; if (this.hitT <= 0) this.els.hit.classList.remove('on'); }
+    if (this.killT > 0) { this.killT -= dt; if (this.killT <= 0) this.els.kill.classList.remove('on'); }
+    for (let i = this.indicators.length - 1; i >= 0; i--) {
+      const d = this.indicators[i]; d.t -= dt;
+      d.el.style.opacity = String(Math.max(0, d.t));
+      if (d.t <= 0) { d.el.remove(); this.indicators.splice(i, 1); }
+    }
+    for (let i = this.dmgNums.length - 1; i >= 0; i--) {
+      const d = this.dmgNums[i]; d.t -= dt;
+      d.pos.y += dt * 0.8;
+      if (cam) {
+        proj.copy(d.pos).project(cam);
+        if (proj.z < 1) d.el.style.transform = `translate(${(proj.x * 0.5 + 0.5) * window.innerWidth}px, ${(-proj.y * 0.5 + 0.5) * window.innerHeight}px)`;
+      }
+      d.el.style.opacity = String(Math.min(1, d.t * 3));
+      if (d.t <= 0) { d.el.remove(); this.dmgNums.splice(i, 1); }
+    }
+  }
+}
+void ICONS;

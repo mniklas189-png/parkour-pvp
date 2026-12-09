@@ -1,0 +1,580 @@
+import * as THREE from 'three';
+import {
+  World, PlayerMove, WeaponState, InputCmd, Snapshot, NetPlayer, RosterEntry, EvType, SimEvent, Shot,
+  newPlayerMove, newWeaponState, copyPlayerMove, copyWeaponState, simulateCmd, eyeHeight, WEAPONS, WEAPON_IDS,
+  MoveState, MEV, BTN, DEG, clamp, lenXZ, MOVE, MAX_HEALTH, newTrace, MASK_SHOT, currentSpread, activeDef, HitZone, WeaponId,
+} from '@vr/shared';
+import { Renderer } from '../engine/renderer';
+import { Input } from '../input/input';
+import { settings } from '../engine/settings';
+import { buildMapMeshes } from '../render/mapMesh';
+import { createMaterialLib, MaterialLib } from '../render/materials';
+import { createSky } from '../render/sky';
+import { Effects } from '../render/fx';
+import { PlayerViews } from '../render/players';
+import { ViewModel } from '../render/viewmodels';
+import { audio } from '../audio/audio';
+import { Transport } from '../net/transport';
+import type { Hud } from '../ui/hud';
+import { profile, recordMatch, recordTrial, trialPR, saveGhost, loadGhost } from './profile';
+import { QUALITY_PRESETS } from '../engine/settings';
+
+const DT = 1 / MOVE.tickRate;
+const tr = newTrace();
+const ZERO = { x: 0, y: 0, z: 0 };
+const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3_ = new THREE.Vector3();
+
+export interface MatchResult {
+  mode: string; mapName: string; won: boolean; placement: number; kills: number; deaths: number; score: number;
+  accuracy: number; headshots: number; roster: RosterEntry[]; winnerName: string; teamScores: [number, number]; myTeam: number;
+}
+
+interface InterpSample { tick: number; p: NetPlayer }
+
+export class GameSession {
+  readonly world: World;
+  private mats: MaterialLib;
+  private mapGroup: THREE.Group;
+  private sky: THREE.Mesh;
+  readonly fx = new Effects();
+  private players = new PlayerViews();
+  readonly vm: ViewModel;
+  // prediction
+  mv: PlayerMove = newPlayerMove();
+  ws: WeaponState;
+  private pending: InputCmd[] = [];
+  private seq = 0;
+  private acc = 0;
+  private prevPos = new THREE.Vector3();
+  private curPos = new THREE.Vector3();
+  private smooth = new THREE.Vector3();
+  viewYaw = 0;
+  viewPitch = 0;
+  private recoilP = 0; private recoilY = 0; private recoverTarget = -1;
+  private seed = 0;
+  // server state
+  private clockTick = 0;
+  private latestTick = 0;
+  private interp = new Map<number, InterpSample[]>();
+  latest: Snapshot | null = null;
+  roster = new Map<number, RosterEntry>();
+  hp = MAX_HEALTH;
+  alive = false;
+  respawnT = 0;
+  private killerId = -1;
+  // camera feel
+  private eyeH: number = MOVE.standEye;
+  private dip = 0; private dipV = 0;
+  private roll = 0;
+  private fovK = 0;
+  private stepDist = 0;
+  private remoteStep = new Map<number, { d: number; x: number; z: number; state: number; vy: number }>();
+  // trial
+  trialStart = -1; trialSplits: number[] = []; trialDone = -1; private ghostRec: number[] = []; private ghost: number[] | null = null;
+  private ghostMesh: THREE.Mesh | null = null;
+  // range
+  private dmgWindow: { t: number; d: number }[] = [];
+  paused = false;
+  ended = false;
+  private time = 0;
+  private hits = 0; private shotsFired = 0; private heads = 0;
+  private streak = 0;
+  onEnd: (r: MatchResult) => void = () => {};
+  debug = false;
+
+  constructor(private r: Renderer, private input: Input, private hud: Hud, readonly t: Transport) {
+    const map = t.map;
+    this.world = t.sim?.world ?? new World(map.brushes);
+    this.mats = createMaterialLib(settings.quality, map.theme.palette, QUALITY_PRESETS[settings.quality].anisotropy);
+    const shadows = r.gl.shadowMap.enabled;
+    this.mapGroup = buildMapMeshes(map, this.world, this.mats, shadows);
+    this.sky = createSky(map.theme);
+    r.scene.add(this.mapGroup, this.sky, this.fx.group, this.players.group);
+    r.applyTheme(map.theme);
+    this.vm = new ViewModel(r.camera);
+    r.vmScene.add(this.vm.root);
+    this.fx.density = settings.quality === 'low' ? 0.5 : 1;
+    this.ws = newWeaponState(settings.loadout[0] as WeaponId, settings.loadout[1] as WeaponId);
+    t.onSnapshot = (s) => this.onSnapshot(s);
+    t.onRoster = (list) => { for (const e of list) this.roster.set(e.id, e); for (const id of [...this.roster.keys()]) if (!list.find((e) => e.id === id)) this.roster.delete(id); hud.setRoster(list, t.localId, t.cfg.mode); };
+    if (t.cfg.mode === 'trial') {
+      this.ghost = loadGhost(map.id);
+      if (this.ghost) {
+        this.ghostMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.0, 4, 8), new THREE.MeshBasicMaterial({ color: '#c6ff2e', transparent: true, opacity: 0.22, depthWrite: false }));
+        this.ghostMesh.visible = false;
+        r.scene.add(this.ghostMesh);
+      }
+    }
+    this.seed = (t.localId * 2654435761) >>> 0;
+    hud.setMode(t.cfg.mode, map);
+    input.enabled = true;
+  }
+
+  private nameOf(id: number) { return this.roster.get(id)?.name ?? (id === this.t.localId ? settings.playerName : `#${id}`); }
+  private teamOf(id: number) { return this.roster.get(id)?.team ?? this.latest?.players.find((p) => p.id === id)?.team ?? 0; }
+  private isFriendly(id: number) { return this.t.cfg.mode === 'tdm' && this.teamOf(id) === this.teamOf(this.t.localId); }
+
+  // ---------------------------------------------------------------- snapshots
+  private onSnapshot(s: Snapshot) {
+    this.latest = s;
+    if (s.tick > this.latestTick) this.latestTick = s.tick;
+    if (Math.abs(this.clockTick - s.tick) > 12) this.clockTick = s.tick;
+    else this.clockTick += (s.tick - this.clockTick) * 0.08;
+    for (const p of s.players) {
+      let buf = this.interp.get(p.id);
+      if (!buf) this.interp.set(p.id, (buf = []));
+      if (buf.length && buf[buf.length - 1].tick >= s.tick) continue;
+      buf.push({ tick: s.tick, p });
+      if (buf.length > 40) buf.shift();
+    }
+    for (const id of [...this.interp.keys()]) if (!s.players.find((p) => p.id === id)) this.interp.delete(id);
+    if (s.you) this.reconcile(s.you);
+    for (const e of s.events) this.onEvent(e);
+  }
+
+  private reconcile(you: NonNullable<Snapshot['you']>) {
+    const wasAlive = this.alive;
+    this.hp = you.hp; this.alive = you.alive; this.respawnT = you.respawnT;
+    if (!you.alive) { this.pending.length = 0; copyPlayerMove(this.mv, you.mv); copyWeaponState(this.ws, you.ws); return; }
+    if (!wasAlive) {
+      // fresh spawn: hard reset
+      copyPlayerMove(this.mv, you.mv); copyWeaponState(this.ws, you.ws);
+      this.viewYaw = you.mv.yaw; this.viewPitch = 0; this.pending.length = 0;
+      this.curPos.set(this.mv.pos.x, this.mv.pos.y, this.mv.pos.z); this.prevPos.copy(this.curPos); this.smooth.set(0, 0, 0);
+      this.recoilP = this.recoilY = 0;
+      this.hud.hideDeath();
+      return;
+    }
+    while (this.pending.length && this.pending[0].seq <= you.ack) this.pending.shift();
+    const ox = this.mv.pos.x, oy = this.mv.pos.y, oz = this.mv.pos.z;
+    copyPlayerMove(this.mv, you.mv);
+    copyWeaponState(this.ws, you.ws);
+    const shots: Shot[] = [];
+    for (const cmd of this.pending) simulateCmd(this.world, this.mv, this.ws, cmd, this.seed, !!this.t.cfg.infiniteAmmo || this.t.cfg.mode === 'range', this.latest?.phase === 'ended', shots);
+    const ex = ox - this.mv.pos.x, ey = oy - this.mv.pos.y, ez = oz - this.mv.pos.z;
+    const err = Math.hypot(ex, ey, ez);
+    if (err > 0.0001) {
+      if (err < 2.5) { this.smooth.x += ex; this.smooth.y += ey; this.smooth.z += ez; }
+      this.curPos.set(this.mv.pos.x, this.mv.pos.y, this.mv.pos.z);
+    }
+  }
+
+  private onEvent(e: SimEvent) {
+    const me = this.t.localId;
+    switch (e.t) {
+      case EvType.Shot: {
+        if (e.id === me) break;
+        // remote tracer + flash + spatial sound
+        const from = v1;
+        if (!this.players.muzzlePos(e.id, from)) from.set(e.ox, e.oy - 0.2, e.oz);
+        for (let i = 0; i < e.ends.length; i += 3) {
+          v2.set(e.ends[i], e.ends[i + 1], e.ends[i + 2]);
+          if (i === 0 || i % 9 === 0) this.fx.tracer(from, v2, false);
+          this.impactAt(from, v2, false);
+        }
+        this.fx.flash(from, this.r.camera, 0.9);
+        audio.gun(e.weapon, false, e.ox, e.oy, e.oz);
+        break;
+      }
+      case EvType.Hit: {
+        if (e.attacker === me) {
+          this.hits++;
+          if (e.zone === HitZone.Head) this.heads++;
+          this.hud.hitmarker(e.zone === HitZone.Head, e.killed);
+          audio.play(e.zone === HitZone.Head ? 'hit_head' : 'hit', 1, 1, 'ui');
+          if (settings.damageNumbers) this.hud.damageNumber(e.dmg, e.x, e.y, e.z, e.zone === HitZone.Head, this.r.camera);
+          this.players.flashHit(e.victim);
+          if (this.t.cfg.mode === 'range') { this.dmgWindow.push({ t: this.time, d: e.dmg }); this.hud.rangeHit(e.dmg, Math.hypot(e.x - this.mv.pos.x, e.z - this.mv.pos.z), e.zone === HitZone.Head); }
+          v2.set(e.x, e.y, e.z);
+          v3_.set(this.mv.pos.x - e.x, 0, this.mv.pos.z - e.z).normalize();
+          this.fx.impact(v2, v3_, e.zone === HitZone.Head ? 'head' : 'player', false);
+        }
+        if (e.victim === me) {
+          const att = this.latest?.players.find((p) => p.id === e.attacker);
+          if (att) this.hud.damageFrom(Math.atan2(-(att.x - this.mv.pos.x), -(att.z - this.mv.pos.z)) - this.viewYaw);
+          audio.play('hurt', 0.8);
+          this.dipV -= 0.6;
+        }
+        break;
+      }
+      case EvType.Kill: {
+        const killer = this.nameOf(e.killer), victim = this.nameOf(e.victim);
+        const dummy = this.latest?.players.find((p) => p.id === e.victim && (p.flags & 32));
+        if (!dummy) this.hud.killfeed(killer, victim, e.weapon, e.head, e.killer === me, e.victim === me, this.isFriendly(e.killer), this.isFriendly(e.victim), e.killer === e.victim);
+        if (e.killer === me && e.victim !== me) {
+          this.streak++;
+          audio.play('kill', 1, 1, 'ui');
+          if (!dummy) this.hud.killConfirm(victim, e.head, this.streak);
+          profile.weaponKills[e.weapon] = (profile.weaponKills[e.weapon] ?? 0) + (dummy ? 0 : 1);
+        }
+        if (e.victim === me) {
+          this.streak = 0;
+          this.killerId = e.killer;
+          this.hud.showDeath(e.killer === me ? 'You eliminated yourself' : killer, WEAPONS[e.weapon].name, e.head, e.killer === me);
+          audio.stopLoops();
+        }
+        break;
+      }
+      case EvType.Spawn:
+        if (e.id === me) audio.play('spawn', 0.6);
+        break;
+      case EvType.Trial:
+        if (e.id !== me) break;
+        if (e.kind === 'start') { this.trialStart = this.time; this.trialSplits = []; this.trialDone = -1; this.ghostRec = []; this.hud.trialEvent('start', 0, 0); }
+        else if (e.kind === 'cp') { this.trialSplits.push(e.time); audio.play('cp', 0.8, 1, 'ui'); this.hud.trialEvent('cp', e.index, e.time, trialPR(this.t.map.id)?.splits[e.index]); }
+        else if (e.kind === 'finish') {
+          this.trialSplits.push(e.time);
+          this.trialDone = e.time;
+          const prev = trialPR(this.t.map.id);
+          const isPR = !prev || e.time < prev.time;
+          if (isPR) { recordTrial(this.t.map.id, e.time, this.trialSplits); saveGhost(this.t.map.id, this.ghostRec); this.ghost = this.ghostRec.slice(); }
+          audio.play('kill', 1, 1.2, 'ui');
+          this.hud.trialEvent('finish', e.index, e.time, prev?.time, isPR);
+        } else if (e.kind === 'reset') { this.trialStart = -1; this.trialDone = -1; this.trialSplits = []; this.hud.trialEvent('reset', 0, 0); }
+        break;
+      case EvType.Phase:
+        if (e.phase === 'ended') this.finish(e.winner, e.winnerTeam);
+        else { this.ended = false; this.hud.hideEnd(); }
+        break;
+      case EvType.Join:
+        if (e.id !== me) this.hud.notice(`${e.name} joined`);
+        break;
+      case EvType.Leave:
+        this.hud.notice(`${e.name} left`);
+        break;
+    }
+  }
+
+  private finish(winner: number, winnerTeam: number) {
+    if (this.ended) return;
+    this.ended = true;
+    const list = [...this.roster.values()].sort((a, b) => b.score - a.score || b.kills - a.kills);
+    const meE = this.roster.get(this.t.localId);
+    const myTeam = meE?.team ?? 0;
+    const won = this.t.cfg.mode === 'tdm' ? winnerTeam === myTeam : winner === this.t.localId;
+    const res: MatchResult = {
+      mode: this.t.cfg.mode, mapName: this.t.map.name, won, placement: list.findIndex((e) => e.id === this.t.localId) + 1,
+      kills: meE?.kills ?? 0, deaths: meE?.deaths ?? 0, score: meE?.score ?? 0,
+      accuracy: this.shotsFired ? this.hits / this.shotsFired : 0, headshots: this.heads, roster: list,
+      winnerName: this.nameOf(winner), teamScores: this.latest?.teamScores ?? [0, 0], myTeam,
+    };
+    recordMatch(res, this.shotsFired, this.hits);
+    audio.stopLoops();
+    this.onEnd(res);
+  }
+
+  private impactAt(from: THREE.Vector3, to: THREE.Vector3, decal: boolean) {
+    // find surface normal at the impact point with a short ray
+    v3_.copy(to).sub(from).normalize();
+    const a = { x: to.x - v3_.x * 0.2, y: to.y - v3_.y * 0.2, z: to.z - v3_.z * 0.2 };
+    const b = { x: to.x + v3_.x * 0.2, y: to.y + v3_.y * 0.2, z: to.z + v3_.z * 0.2 };
+    this.world.trace(tr, a, b, ZERO, ZERO, MASK_SHOT);
+    if (tr.fraction < 1) {
+      v2.set(tr.normal.x, tr.normal.y, tr.normal.z);
+      this.fx.impact(to, v2, 'world', decal);
+      if (Math.random() < 0.3) audio.play3d('impact', to.x, to.y, to.z, 0.35, 0.9 + Math.random() * 0.3, 3);
+    }
+  }
+
+  // ---------------------------------------------------------------- per-frame
+  frame(dt: number) {
+    this.time += dt;
+    const adsMul = 1 + (settings.adsSensitivity * (activeDef(this.ws).adsFov) - 1) * this.ws.ads;
+    this.input.frame(dt, adsMul);
+    const [lx, ly] = this.input.consumeLook();
+    if (this.alive && !this.paused) {
+      this.viewYaw += lx * adsMul;
+      this.viewPitch = clamp(this.viewPitch + ly * adsMul, -1.54, 1.54);
+    }
+    this.recoverRecoil(dt);
+
+    // fixed-step simulation
+    this.acc += dt;
+    if (this.acc > 0.25) this.acc = 0.25;
+    if (this.paused && this.t.kind === 'local') this.acc = 0;
+    while (this.acc >= DT) { this.acc -= DT; this.tick(); }
+    const alpha = this.acc / DT;
+    this.clockTick += dt * MOVE.tickRate;
+    this.t.update(dt);
+
+    // smoothing decay
+    const k = Math.exp(-dt * 12);
+    this.smooth.multiplyScalar(k);
+
+    const pos = v1.copy(this.prevPos).lerp(this.curPos, alpha).add(this.smooth);
+    this.updateCamera(dt, pos);
+    this.updateRemote(dt);
+    this.vm.update(dt, this.mv, this.ws, this.viewYaw, this.viewPitch, this.wallSide());
+    this.r.drawViewmodel = this.alive;
+    this.fx.update(dt);
+    this.r.updateShadowCenter(pos.x, pos.y, pos.z);
+    this.updateAudio(dt);
+    this.updateHud(dt);
+    if (this.ghostMesh && this.ghost && this.trialStart >= 0 && this.trialDone < 0) {
+      const t = (this.time - this.trialStart) * 20;
+      const i = Math.floor(t) * 3;
+      if (i + 5 < this.ghost.length) {
+        const f = t - Math.floor(t);
+        this.ghostMesh.visible = true;
+        this.ghostMesh.position.set(this.ghost[i] + (this.ghost[i + 3] - this.ghost[i]) * f, this.ghost[i + 1] + (this.ghost[i + 4] - this.ghost[i + 1]) * f + 0.85, this.ghost[i + 2] + (this.ghost[i + 5] - this.ghost[i + 2]) * f);
+      } else this.ghostMesh.visible = false;
+    } else if (this.ghostMesh) this.ghostMesh.visible = false;
+  }
+
+  private tick() {
+    const [mx, my] = this.paused || !this.alive ? [0, 0] : this.input.move();
+    const buttons = this.paused || !this.alive ? 0 : this.input.buttons();
+    const renderTick = this.clockTick - this.interpDelay();
+    const cmd: InputCmd = { fwd: my, right: mx, buttons, yaw: this.viewYaw, pitch: this.viewPitch, seq: ++this.seq, viewTick: renderTick };
+    this.prevPos.copy(this.curPos);
+    if (this.alive && !this.ended) {
+      const shots: Shot[] = [];
+      const prevState = this.mv.state;
+      simulateCmd(this.world, this.mv, this.ws, cmd, this.seed, !!this.t.cfg.infiniteAmmo || this.t.cfg.mode === 'range', this.latest?.phase === 'ended', shots);
+      this.onLocalMoveEvents(prevState);
+      for (const s of shots) this.onLocalShot(s);
+      this.pending.push(cmd);
+      if (this.pending.length > 120) this.pending.shift();
+      if (this.trialStart >= 0 && this.trialDone < 0 && this.seq % 3 === 0) this.ghostRec.push(+this.mv.pos.x.toFixed(2), +this.mv.pos.y.toFixed(2), +this.mv.pos.z.toFixed(2));
+    }
+    this.curPos.set(this.mv.pos.x, this.mv.pos.y, this.mv.pos.z);
+    this.t.sendInput(cmd);
+  }
+
+  private interpDelay() { return this.t.kind === 'local' ? 1 : Math.max(4, Math.min(12, 5 + (this.t.ping / 1000) * 20)); }
+
+  private onLocalMoveEvents(prevState: MoveState) {
+    const e = this.mv.events;
+    if (!e) return;
+    if (e & MEV.JUMP) audio.play('jump', 0.5, 1 + Math.random() * 0.1);
+    if (e & MEV.DOUBLE_JUMP) audio.play('djump', 0.6);
+    if (e & MEV.WALLJUMP) audio.play('djump', 0.55, 1.2);
+    if (e & MEV.LAND && this.mv.landSpeed > 3) { audio.play('land', clamp(this.mv.landSpeed / 14, 0.25, 1)); this.dipV -= Math.min(this.mv.landSpeed, 16) * 0.035; this.vm.onLand(this.mv.landSpeed); }
+    if (e & (MEV.MANTLE | MEV.VAULT)) { audio.play('mantle', 0.6); this.dipV -= 0.15; }
+    if (e & MEV.PAD) audio.play('pad', 0.8);
+    if (e & MEV.WALLRUN_START) audio.play('step_1', 0.6, 1.2);
+    void prevState;
+  }
+
+  private onLocalShot(s: Shot) {
+    const def = WEAPONS[s.weapon];
+    this.shotsFired++;
+    audio.gun(s.weapon, true);
+    this.vm.onFire(s.weapon);
+    // recoil kicks the view (player compensates by pulling down)
+    this.viewPitch = clamp(this.viewPitch + s.kickPitch * DEG, -1.54, 1.54);
+    this.viewYaw -= s.kickYaw * DEG;
+    this.recoilP += s.kickPitch * DEG; this.recoilY += s.kickYaw * DEG;
+    this.recoverTarget = -1;
+    // effects
+    this.r.camera.updateMatrixWorld();
+    const muzzle = this.vm.muzzleWorld;
+    this.fx.localFlash(muzzle);
+    for (let i = 0; i < s.dirs.length; i++) {
+      const d = s.dirs[i];
+      const end = { x: s.origin.x + d.x * def.range, y: s.origin.y + d.y * def.range, z: s.origin.z + d.z * def.range };
+      this.world.trace(tr, s.origin, end, ZERO, ZERO, MASK_SHOT);
+      let dist = tr.fraction * def.range;
+      // stop at remote players (visual only; damage is authoritative)
+      for (const [id, buf] of this.interp) {
+        if (id === this.t.localId || !buf.length) continue;
+        const p = buf[buf.length - 1].p;
+        if (!(p.flags & 1)) continue;
+        const dx = p.x - s.origin.x, dy = p.y + 1 - s.origin.y, dz = p.z - s.origin.z;
+        const along = dx * d.x + dy * d.y + dz * d.z;
+        if (along < 0 || along > dist) continue;
+        const px = dx - d.x * along, py = dy - d.y * along, pz = dz - d.z * along;
+        if (px * px + pz * pz < 0.16 && Math.abs(py) < 0.95) dist = along;
+      }
+      v2.set(s.origin.x + d.x * dist, s.origin.y + d.y * dist, s.origin.z + d.z * dist);
+      if (i === 0 || i % 3 === 0) this.fx.tracer(muzzle, v2, true);
+      if (tr.fraction < 1 && Math.abs(dist - tr.fraction * def.range) < 0.01) {
+        v3_.set(tr.normal.x, tr.normal.y, tr.normal.z);
+        this.fx.impact(v2, v3_, 'world', true);
+      }
+    }
+    if (def.mode === 'pump') setTimeout(() => audio.play('rack', 0.5), 280);
+    if (def.mode === 'bolt') setTimeout(() => audio.play('rack', 0.6, 0.8), 350);
+  }
+
+  private recoverRecoil(dt: number) {
+    const def = activeDef(this.ws);
+    if (this.ws.sinceShot > def.interval + 0.06 && (this.recoilP !== 0 || this.recoilY !== 0)) {
+      if (this.recoverTarget < 0) this.recoverTarget = this.recoilP * (1 - def.recoilRecover);
+      const rate = 9 * dt;
+      const dp = Math.max(0, this.recoilP - this.recoverTarget) * Math.min(1, rate);
+      this.viewPitch -= dp; this.recoilP -= dp;
+      const dy = this.recoilY * Math.min(1, rate) * def.recoilRecover;
+      this.viewYaw += dy; this.recoilY -= dy;
+      if (Math.abs(this.recoilP - this.recoverTarget) < 1e-4) { this.recoilP = 0; this.recoilY = 0; this.recoverTarget = -1; }
+    }
+  }
+
+  private wallSide(): number {
+    if (this.mv.state !== MoveState.WallRun) return 0;
+    const rx = Math.cos(this.viewYaw), rz = -Math.sin(this.viewYaw);
+    return this.mv.wallNormal.x * rx + this.mv.wallNormal.z * rz > 0 ? -1 : 1;
+  }
+
+  private updateCamera(dt: number, pos: THREE.Vector3) {
+    const cam = this.r.camera;
+    const mv = this.mv;
+    let targetEye = eyeHeight(mv);
+    if (mv.state === MoveState.Slide) targetEye -= 0.12;
+    this.eyeH += (targetEye - this.eyeH) * Math.min(1, dt * 14);
+    // landing dip spring
+    this.dipV += (-this.dip * 140 - this.dipV * 16) * dt;
+    this.dip += this.dipV * dt;
+    const motion = settings.reduceMotion ? 0.3 : 1;
+    let bob = 0;
+    const hs = lenXZ(mv.vel);
+    if (settings.viewBob && mv.state === MoveState.Ground && hs > 1) bob = Math.sin(this.time * hs * 1.35) * 0.018 * Math.min(1, hs / 8) * motion;
+    if (!this.alive) {
+      // death cam: rise and look toward the killer
+      cam.position.set(pos.x, pos.y + 2.2, pos.z);
+      const k = this.latest?.players.find((p) => p.id === this.killerId);
+      if (k && this.killerId !== this.t.localId) { v2.set(k.x, k.y + 1.2, k.z); cam.lookAt(v2); }
+      this.r.setFov(settings.fov);
+      return;
+    }
+    cam.position.set(pos.x, pos.y + this.eyeH + this.dip * motion + bob, pos.z);
+    // roll: wall-run lean & slide
+    const side = this.wallSide();
+    const targetRoll = (mv.state === MoveState.WallRun ? side * 0.12 : mv.state === MoveState.Slide ? 0.035 : 0) * motion;
+    this.roll += (targetRoll - this.roll) * Math.min(1, dt * 8);
+    cam.rotation.set(this.viewPitch, this.viewYaw, this.roll, 'YXZ');
+    // FOV: speed kick + ADS zoom
+    const speedK = settings.speedFov ? clamp((hs - MOVE.sprintSpeed) / 10, 0, 1) : 0;
+    this.fovK += (speedK - this.fovK) * Math.min(1, dt * 4);
+    const def = activeDef(this.ws);
+    const adsMul = 1 + (def.adsFov - 1) * easeInOut(this.ws.ads);
+    this.r.setFov(settings.fov + this.fovK * 9 * motion, adsMul);
+    cam.updateMatrixWorld();
+    const f = v2.set(0, 0, -1).applyQuaternion(cam.quaternion);
+    audio.setListener(cam.position.x, cam.position.y, cam.position.z, f.x, f.y, f.z);
+  }
+
+  private updateRemote(dt: number) {
+    const renderTick = this.clockTick - this.interpDelay();
+    const list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean }[] = [];
+    for (const [id, buf] of this.interp) {
+      if (!buf.length) continue;
+      let p: NetPlayer;
+      if (id === this.t.localId) p = buf[buf.length - 1].p;
+      else {
+        let i = buf.length - 1;
+        while (i > 0 && buf[i - 1].tick > renderTick) i--;
+        const b = buf[i], a = buf[Math.max(0, i - 1)];
+        if (a === b || b.tick <= renderTick) {
+          // extrapolate a little if we're starved
+          const over = Math.min(6, renderTick - b.tick) * DT;
+          p = { ...b.p, x: b.p.x + b.p.vx * over, y: b.p.y + Math.max(-3, b.p.vy) * over * 0.5, z: b.p.z + b.p.vz * over };
+        } else {
+          const f = clamp((renderTick - a.tick) / (b.tick - a.tick), 0, 1);
+          p = { ...b.p, x: a.p.x + (b.p.x - a.p.x) * f, y: a.p.y + (b.p.y - a.p.y) * f, z: a.p.z + (b.p.z - a.p.z) * f, yaw: lerpAngle(a.p.yaw, b.p.yaw, f), pitch: a.p.pitch + (b.p.pitch - a.p.pitch) * f };
+          if (Math.hypot(b.p.x - a.p.x, b.p.z - a.p.z) > 6) p = { ...b.p };
+        }
+        this.remoteFootsteps(p, dt);
+      }
+      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: id === this.t.localId });
+    }
+    this.players.sync(list, dt, this.r.camera);
+  }
+
+  private remoteFootsteps(p: NetPlayer, dt: number) {
+    let st = this.remoteStep.get(p.id);
+    if (!st) this.remoteStep.set(p.id, (st = { d: 0, x: p.x, z: p.z, state: p.state, vy: p.vy }));
+    const moved = Math.hypot(p.x - st.x, p.z - st.z);
+    st.x = p.x; st.z = p.z;
+    if (!(p.flags & 1) || p.flags & 32) return;
+    if (p.state === MoveState.Ground || p.state === MoveState.WallRun) {
+      st.d += moved;
+      if (st.d > (p.state === MoveState.WallRun ? 1.6 : 2.3)) { st.d = 0; audio.play3d(`step_${Math.floor(Math.random() * 4)}`, p.x, p.y, p.z, 0.8, 1, 4); }
+    }
+    if (st.state !== MoveState.Ground && p.state === MoveState.Ground && st.vy < -5) audio.play3d('land', p.x, p.y, p.z, 0.7, 1, 4);
+    if (st.state === MoveState.Ground && p.state === MoveState.Air && p.vy > 4) audio.play3d('jump', p.x, p.y, p.z, 0.6, 1, 4);
+    st.state = p.state; st.vy = p.vy;
+    void dt;
+  }
+
+  private updateAudio(dt: number) {
+    const mv = this.mv;
+    const hs = lenXZ(mv.vel);
+    if (this.alive && (mv.state === MoveState.Ground || mv.state === MoveState.WallRun)) {
+      this.stepDist += hs * dt;
+      const stride = mv.state === MoveState.WallRun ? 1.5 : mv.sprinting ? 2.4 : 2.0;
+      if (this.stepDist > stride && hs > 1.5 && !mv.crouched) { this.stepDist = 0; audio.play(`step_${Math.floor(Math.random() * 4)}`, mv.sprinting ? 0.35 : 0.22, 0.95 + Math.random() * 0.1); }
+    }
+    audio.loop('slide', this.alive && mv.state === MoveState.Slide ? clamp(hs / 12, 0.15, 0.6) : 0, clamp(hs / 15, 0.2, 1));
+    const speed = Math.hypot(mv.vel.x, mv.vel.y, mv.vel.z);
+    audio.loop('wind', this.alive ? clamp((speed - 7) / 16, 0, 0.5) : 0, clamp(speed / 20, 0.1, 1));
+  }
+
+  private updateHud(dt: number) {
+    const def = activeDef(this.ws);
+    const s = this.latest;
+    if (this.t.cfg.mode === 'range') {
+      while (this.dmgWindow.length && this.time - this.dmgWindow[0].t > 3) this.dmgWindow.shift();
+    }
+    const spread = currentSpread(this.ws, this.mv);
+    const pxPerDeg = window.innerHeight / this.r.camera.fov;
+    this.hud.update(dt, {
+      hp: this.hp, alive: this.alive, respawnT: this.respawnT,
+      weapon: def.name, cls: def.cls, mag: this.ws.mags[this.ws.active], magSize: def.mag, reload: this.ws.reload > 0,
+      reloadK: this.ws.reload > 0 ? 1 - this.ws.reload / (def.perShell ?? (this.ws.mags[this.ws.active] === 0 ? def.reloadEmpty : def.reload)) : 0,
+      secondary: WEAPONS[this.ws.slots[this.ws.active === 0 ? 1 : 0]].name,
+      spreadPx: spread * pxPerDeg, ads: this.ws.ads, scope: !!(def.cls === 'SNIPER' && this.ws.ads > 0.85),
+      speed: lenXZ(this.mv.vel), state: this.mv.state,
+      timeLeft: s?.timeLeft ?? 0, teamScores: s?.teamScores ?? [0, 0], phase: s?.phase ?? 'live',
+      ping: this.t.ping, fps: 0, drawCalls: this.r.info.calls, tris: this.r.info.tris, scale: this.r.info.scale,
+      trialTime: this.trialDone >= 0 ? this.trialDone : this.trialStart >= 0 ? this.time - this.trialStart : -1,
+      trialCp: this.trialSplits.length, trialTotal: this.t.map.trial?.checkpoints.length ?? 0,
+      dps: this.dmgWindow.reduce((a, b) => a + b.d, 0) / 3,
+      debug: this.debug ? `state ${['GROUND', 'AIR', 'SLIDE', 'WALLRUN', 'MANTLE'][this.mv.state]} | v ${lenXZ(this.mv.vel).toFixed(1)} m/s | y ${this.mv.pos.y.toFixed(2)} | pending ${this.pending.length} | tick ${this.latestTick}` : '',
+      weaponSlots: [this.ws.slots[0], this.ws.slots[1]], active: this.ws.active,
+      wallrun: this.mv.state === MoveState.WallRun ? 1 - this.mv.wallTime / MOVE.wallRunMaxTime : -1,
+      airJumps: this.mv.airJumps,
+    }, this.r.camera);
+    // trial checkpoint markers are projected by the hud
+    if (this.t.map.trial && this.t.cfg.mode === 'trial') {
+      const cp = this.t.map.trial.checkpoints[this.trialSplits.length];
+      if (cp && this.trialDone < 0) { v2.set(cp.p[0], cp.p[1] + cp.s[1] / 2, cp.p[2]); this.hud.waypoint(v2, this.r.camera, this.trialSplits.length === this.t.map.trial.checkpoints.length - 1 ? 'FINISH' : `CP ${this.trialSplits.length + 1}`, v2.distanceTo(this.r.camera.position)); }
+      else this.hud.waypoint(null, this.r.camera, '', 0);
+    }
+  }
+
+  setPaused(p: boolean) {
+    this.paused = p;
+    if (p) audio.stopLoops();
+  }
+
+  /** Change loadout (applies on next respawn). */
+  setLoadout(l: [WeaponId, WeaponId]) { this.t.setLoadout(l); }
+
+  restartTrial() {
+    if (this.t.cfg.mode !== 'trial') return;
+    // inject a USE press next tick
+    const cmd: InputCmd = { fwd: 0, right: 0, buttons: BTN.USE, yaw: this.viewYaw, pitch: this.viewPitch, seq: ++this.seq, viewTick: this.clockTick };
+    this.t.sendInput(cmd);
+  }
+
+  dispose() {
+    this.input.enabled = false;
+    audio.stopLoops();
+    this.r.scene.remove(this.mapGroup, this.sky, this.fx.group, this.players.group);
+    if (this.ghostMesh) this.r.scene.remove(this.ghostMesh);
+    this.r.vmScene.remove(this.vm.root);
+    this.mapGroup.traverse((o) => { if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose(); });
+    this.mats.dispose();
+    this.t.close();
+  }
+}
+
+function lerpAngle(a: number, b: number, t: number) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
+function easeInOut(t: number) { return t * t * (3 - 2 * t); }
+export { WEAPON_IDS };

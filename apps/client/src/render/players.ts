@@ -1,0 +1,209 @@
+import * as THREE from 'three';
+import { NetPlayer, MoveState, MOVE, WEAPON_IDS } from '@vr/shared';
+
+/**
+ * Remote player avatars: a procedural, low-poly armored runner rig (shared geometries & materials),
+ * animated from network state (run cycle, crouch, slide, air, wall-run lean, aim pitch).
+ * Two LOD levels keep distant players cheap.
+ */
+const geo = {
+  torso: new THREE.BoxGeometry(0.5, 0.62, 0.3),
+  chest: new THREE.BoxGeometry(0.54, 0.26, 0.34),
+  pelvis: new THREE.BoxGeometry(0.42, 0.2, 0.26),
+  head: new THREE.BoxGeometry(0.28, 0.3, 0.3),
+  visor: new THREE.BoxGeometry(0.24, 0.07, 0.02),
+  thigh: new THREE.BoxGeometry(0.17, 0.44, 0.19).translate(0, -0.22, 0),
+  shin: new THREE.BoxGeometry(0.15, 0.46, 0.17).translate(0, -0.23, 0),
+  boot: new THREE.BoxGeometry(0.16, 0.1, 0.27).translate(0, -0.05, -0.04),
+  upperArm: new THREE.BoxGeometry(0.13, 0.32, 0.14).translate(0, -0.16, 0),
+  foreArm: new THREE.BoxGeometry(0.12, 0.3, 0.12).translate(0, -0.15, 0),
+  gun: new THREE.BoxGeometry(0.07, 0.1, 0.62).translate(0, 0, -0.2),
+  pack: new THREE.BoxGeometry(0.36, 0.4, 0.14),
+  shoulder: new THREE.BoxGeometry(0.18, 0.08, 0.2),
+  lod: new THREE.BoxGeometry(0.55, 1.75, 0.35).translate(0, 0.875, 0),
+  dummyPost: new THREE.CylinderGeometry(0.04, 0.04, 0.3, 6),
+};
+
+export const TEAM_COLORS = { enemy: '#ff4a3d', friend: '#3fe0ff', neutral: '#ffb13b' };
+
+const armor = new THREE.MeshStandardMaterial({ color: '#2b2f35', roughness: 0.6, metalness: 0.3 });
+const cloth = new THREE.MeshStandardMaterial({ color: '#4b5058', roughness: 0.9 });
+const gunMat = new THREE.MeshStandardMaterial({ color: '#16181b', roughness: 0.5, metalness: 0.5 });
+const dummyMat = new THREE.MeshStandardMaterial({ color: '#c9b48a', roughness: 0.9 });
+const dummyHead = new THREE.MeshStandardMaterial({ color: '#d5c39b', roughness: 0.9 });
+
+interface Avatar {
+  root: THREE.Group;
+  lod: THREE.LOD;
+  parts: Record<string, THREE.Object3D>;
+  accent: THREE.MeshBasicMaterial;
+  phase: number;
+  deadT: number;
+  hitT: number;
+  bodyMats: THREE.Material[];
+  dummy: boolean;
+  label?: THREE.Sprite;
+}
+
+function nameSprite(name: string, color: string): THREE.Sprite {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 64;
+  const x = c.getContext('2d')!;
+  x.font = '600 34px "Barlow Condensed", sans-serif';
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.lineWidth = 6; x.strokeStyle = 'rgba(0,0,0,0.7)';
+  x.strokeText(name.toUpperCase(), 128, 32);
+  x.fillStyle = color; x.fillText(name.toUpperCase(), 128, 32);
+  const t = new THREE.CanvasTexture(c);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, transparent: true }));
+  s.scale.set(1.4, 0.35, 1);
+  s.position.y = 2.15;
+  s.renderOrder = 10;
+  return s;
+}
+
+export class PlayerViews {
+  readonly group = new THREE.Group();
+  private avatars = new Map<number, Avatar>();
+
+  constructor() { this.group.name = 'players'; }
+
+  private create(id: number, dummy: boolean): Avatar {
+    const root = new THREE.Group();
+    const accent = new THREE.MeshBasicMaterial({ color: TEAM_COLORS.enemy, toneMapped: false });
+    const parts: Record<string, THREE.Object3D> = {};
+    const full = new THREE.Group();
+    const add = (name: string, g: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D, x = 0, y = 0, z = 0) => {
+      const mesh = new THREE.Mesh(g, m);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      parent.add(mesh);
+      parts[name] = mesh;
+      return mesh;
+    };
+    const body = dummy ? dummyMat : armor;
+    const hips = new THREE.Group(); hips.position.y = 0.92; full.add(hips); parts.hips = hips;
+    add('pelvis', geo.pelvis, dummy ? dummyMat : cloth, hips, 0, 0, 0);
+    const spine = new THREE.Group(); spine.position.y = 0.08; hips.add(spine); parts.spine = spine;
+    add('torso', geo.torso, body, spine, 0, 0.32, 0);
+    add('chest', geo.chest, body, spine, 0, 0.5, -0.01);
+    if (!dummy) {
+      add('pack', geo.pack, cloth, spine, 0, 0.38, 0.2);
+      const stripe = add('stripe', new THREE.BoxGeometry(0.55, 0.04, 0.35), accent, spine, 0, 0.42, -0.005);
+      stripe.castShadow = false;
+    }
+    const neck = new THREE.Group(); neck.position.y = 0.66; spine.add(neck); parts.neck = neck;
+    add('head', geo.head, dummy ? dummyHead : armor, neck, 0, 0.17, 0);
+    if (!dummy) { const v = add('visor', geo.visor, accent, neck, 0, 0.2, -0.155); v.castShadow = false; }
+    for (const side of [-1, 1]) {
+      const s = side < 0 ? 'L' : 'R';
+      const hip = new THREE.Group(); hip.position.set(side * 0.12, -0.05, 0); hips.add(hip); parts['hip' + s] = hip;
+      add('thigh' + s, geo.thigh, dummy ? dummyMat : cloth, hip);
+      const knee = new THREE.Group(); knee.position.y = -0.44; hip.add(knee); parts['knee' + s] = knee;
+      add('shin' + s, geo.shin, body, knee);
+      add('boot' + s, geo.boot, armor, knee, 0, -0.44, 0);
+      const sh = new THREE.Group(); sh.position.set(side * 0.33, 0.6, 0); spine.add(sh); parts['sh' + s] = sh;
+      if (!dummy) add('pad' + s, geo.shoulder, body, sh, 0, 0.03, 0);
+      add('upper' + s, geo.upperArm, dummy ? dummyMat : cloth, sh);
+      const el = new THREE.Group(); el.position.y = -0.3; sh.add(el); parts['el' + s] = el;
+      add('fore' + s, geo.foreArm, body, el);
+    }
+    if (!dummy) {
+      const gun = add('gun', geo.gun, gunMat, spine, 0.12, 0.42, -0.35);
+      parts.gun = gun;
+      const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -0.52); gun.add(muzzle); parts.muzzle = muzzle;
+      // arms reach the gun
+      parts.shR.rotation.set(-1.25, 0, -0.2); parts.elR.rotation.set(-0.3, 0, 0);
+      parts.shL.rotation.set(-1.35, 0, 0.55); parts.elL.rotation.set(-0.35, 0, 0);
+    } else {
+      parts.shR.rotation.z = -0.15; parts.shL.rotation.z = 0.15;
+      const post = new THREE.Mesh(geo.dummyPost, gunMat); post.position.y = 0.15; full.add(post);
+    }
+    const low = new THREE.Mesh(geo.lod, dummy ? dummyMat : armor);
+    const lod = new THREE.LOD();
+    lod.addLevel(full, 0);
+    lod.addLevel(low, 70);
+    root.add(lod);
+    const bodyMats: THREE.Material[] = [];
+    this.group.add(root);
+    return { root, lod, parts, accent, phase: Math.random() * 10, deadT: 0, hitT: 0, bodyMats, dummy };
+  }
+
+  /** Mark a player as recently hit (white flash). */
+  flashHit(id: number) { const a = this.avatars.get(id); if (a) a.hitT = 0.08; }
+
+  muzzlePos(id: number, out: THREE.Vector3): boolean {
+    const a = this.avatars.get(id);
+    if (!a || !a.root.visible) return false;
+    a.parts.muzzle?.getWorldPosition(out) ?? a.root.getWorldPosition(out);
+    return !!a.parts.muzzle;
+  }
+
+  sync(list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean }[], dt: number, camera: THREE.Camera) {
+    const seen = new Set<number>();
+    for (const { p, name, friendly, isLocal } of list) {
+      seen.add(p.id);
+      const dummy = (p.flags & 32) !== 0;
+      let a = this.avatars.get(p.id);
+      if (!a) { a = this.create(p.id, dummy); this.avatars.set(p.id, a); }
+      if (isLocal) { a.root.visible = false; continue; }
+      const alive = (p.flags & 1) !== 0;
+      if (!alive) {
+        a.deadT += dt;
+        a.root.visible = a.deadT < 0.6;
+        if (a.root.visible) { a.root.rotation.x = -Math.min(1.4, a.deadT * 4); a.root.position.y -= dt * 0.5; }
+        continue;
+      }
+      a.deadT = 0;
+      a.root.visible = true;
+      a.root.rotation.x = 0;
+      const col = dummy ? '#ffffff' : friendly ? TEAM_COLORS.friend : TEAM_COLORS.enemy;
+      a.accent.color.set(col);
+      if (friendly && !a.label && !dummy) { a.label = nameSprite(name, TEAM_COLORS.friend); a.root.add(a.label); }
+      a.root.position.set(p.x, p.y, p.z);
+      a.root.rotation.y = p.yaw;
+      this.animate(a, p, dt);
+      a.lod.update(camera);
+      // hit flash
+      if (a.hitT > 0) { a.hitT -= dt; a.accent.color.set('#ffffff'); }
+      if (a.parts.gun) a.parts.gun.scale.setScalar(WEAPON_IDS[p.weapon] === 'p9' || WEAPON_IDS[p.weapon] === 'rook' ? 0.55 : 1);
+    }
+    for (const [id, a] of this.avatars) {
+      if (!seen.has(id)) { this.group.remove(a.root); this.avatars.delete(id); }
+    }
+  }
+
+  private animate(a: Avatar, p: NetPlayer, dt: number) {
+    const P = a.parts;
+    const hs = Math.hypot(p.vx, p.vz);
+    const crouched = (p.flags & 2) !== 0;
+    const state = p.state as MoveState;
+    // local velocity relative to facing for directional running
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
+    const fwdSpeed = p.vx * fx + p.vz * fz;
+    const dir = fwdSpeed >= -0.5 ? 1 : -1;
+    a.phase += dt * (hs * 1.6 + 0.5) * dir;
+    const run = Math.min(1, hs / MOVE.sprintSpeed);
+    let hipsY = 0.92, lean = 0, legSwing = Math.sin(a.phase) * 0.9 * run, kneeBend = 0.25 + Math.max(0, Math.sin(a.phase + 1.2)) * 1.0 * run;
+    let tuck = 0, roll = 0;
+    if (state === MoveState.Slide) { hipsY = 0.42; lean = 0.55; legSwing = 0; kneeBend = 0.2; tuck = -1.25; }
+    else if (state === MoveState.Air) { legSwing = 0.25; kneeBend = 0.9; tuck = 0.5; }
+    else if (state === MoveState.WallRun) { legSwing = Math.sin(a.phase * 1.3) * 1.0; kneeBend = 0.6 + Math.max(0, Math.sin(a.phase * 1.3 + 1)) * 0.9; roll = 0.35; }
+    else if (state === MoveState.Mantle) { tuck = 0.9; kneeBend = 1.4; }
+    else if (crouched) { hipsY = 0.62; kneeBend = 1.3; tuck = 0.65; legSwing *= 0.5; }
+    else lean = -run * 0.18;
+    P.hips.position.y += (hipsY - P.hips.position.y) * Math.min(1, dt * 14);
+    P.hips.rotation.x = -lean * 0.5;
+    P.hips.rotation.z = roll;
+    P.spine.rotation.x = -lean * 0.4 + (crouched ? -0.2 : 0);
+    P.neck.rotation.x = p.pitch * 0.5;
+    if (P.gun) { P.spine.rotation.x += p.pitch * 0.45; }
+    P.hipL.rotation.x = legSwing + tuck; P.hipR.rotation.x = -legSwing + tuck;
+    if (state === MoveState.Slide) { P.hipL.rotation.x = -1.3; P.hipR.rotation.x = -1.1; }
+    P.kneeL.rotation.x = kneeBend * (state === MoveState.Air ? 1 : Math.max(0.2, Math.sin(a.phase + 1.2) + 0.6));
+    P.kneeR.rotation.x = kneeBend * (state === MoveState.Air ? 1 : Math.max(0.2, Math.sin(a.phase + 1.2 + Math.PI) + 0.6));
+    if (a.dummy) { P.hipL.rotation.x = 0; P.hipR.rotation.x = 0; P.kneeL.rotation.x = 0; P.kneeR.rotation.x = 0; }
+  }
+
+  clear() { for (const a of this.avatars.values()) this.group.remove(a.root); this.avatars.clear(); }
+}

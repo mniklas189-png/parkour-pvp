@@ -1,0 +1,119 @@
+import { WebSocket } from 'ws';
+import {
+  GameSim, getMap, MatchConfig, DEFAULT_MATCH, Writer, encodeSnapshot, SimEvent, ServerMsg, RoomInfo, WeaponId, MAPS, BotSkill,
+} from '@vr/shared';
+
+export const MAX_PLAYERS = 12;
+const SNAPSHOT_EVERY = 2; // 30 Hz snapshots at 60 Hz simulation
+
+export interface Client {
+  ws: WebSocket;
+  id: number;
+  name: string;
+  room: Room | null;
+  /** Token bucket for message rate limiting. */
+  tokens: number;
+  lastPingSent: number;
+  rtt: number;
+  strikes: number;
+}
+
+export function sanitizeCfg(c: Partial<MatchConfig>): MatchConfig {
+  const mapId = typeof c.mapId === 'string' && MAPS[c.mapId] && MAPS[c.mapId].modes.includes((c.mode as any) ?? 'ffa') ? c.mapId : DEFAULT_MATCH.mapId;
+  const mode = c.mode === 'tdm' ? 'tdm' : 'ffa';
+  return {
+    mode, mapId,
+    scoreLimit: Math.max(5, Math.min(100, Math.round(Number(c.scoreLimit) || (mode === 'tdm' ? 50 : 25)))),
+    timeLimit: Math.max(120, Math.min(1800, Math.round(Number(c.timeLimit) || 600))),
+    bots: Math.max(0, Math.min(MAX_PLAYERS - 1, Math.round(Number(c.bots) || 0))),
+    botSkill: (Math.max(0, Math.min(2, Math.round(Number(c.botSkill) || 1))) as BotSkill),
+    intermission: 12,
+  };
+}
+
+/** One authoritative match: owns a GameSim, ticks at 60 Hz, streams snapshots. */
+export class Room {
+  sim: GameSim;
+  clients = new Map<number, Client>();
+  private writer = new Writer(8192);
+  private pendingEvents: SimEvent[] = [];
+  private rosterT = 0;
+  emptySince = 0;
+  createdAt = Date.now();
+
+  constructor(readonly code: string, public cfg: MatchConfig, readonly isPublic: boolean) {
+    this.sim = new GameSim(getMap(cfg.mapId), cfg);
+    this.balanceBots();
+  }
+
+  info(): RoomInfo {
+    let humans = 0;
+    for (const p of this.sim.players.values()) if (!p.isBot && !p.isDummy) humans++;
+    return { code: this.code, mode: this.cfg.mode, mapId: this.cfg.mapId, players: this.sim.players.size, humans, max: MAX_PLAYERS, phase: this.sim.phase };
+  }
+
+  get humanCount() { return this.clients.size; }
+
+  join(c: Client, loadout: [WeaponId, WeaponId]): boolean {
+    if (this.clients.size >= MAX_PLAYERS) return false;
+    // make room by removing a bot if full
+    if (this.sim.players.size >= MAX_PLAYERS) {
+      const bot = [...this.sim.players.values()].find((p) => p.isBot);
+      if (bot) this.sim.removePlayer(bot.id); else return false;
+    }
+    const p = this.sim.addPlayer(c.name, { loadout });
+    c.id = p.id;
+    c.room = this;
+    this.clients.set(p.id, c);
+    this.send(c, { t: 'welcome', id: p.id, code: this.code, cfg: this.cfg, public: this.isPublic });
+    this.balanceBots();
+    this.broadcastRoster();
+    return true;
+  }
+
+  leave(c: Client) {
+    if (!this.clients.has(c.id)) return;
+    this.clients.delete(c.id);
+    this.sim.removePlayer(c.id);
+    c.room = null;
+    if (this.clients.size === 0) this.emptySince = Date.now();
+    this.balanceBots();
+    this.broadcastRoster();
+  }
+
+  /** Keep the lobby at least `cfg.bots` strong by filling with bots. */
+  private balanceBots() {
+    const target = this.cfg.bots;
+    const players = [...this.sim.players.values()].filter((p) => !p.isDummy);
+    const bots = players.filter((p) => p.isBot);
+    if (players.length < target && players.length < MAX_PLAYERS) for (let i = players.length; i < target; i++) this.sim.addBot();
+    else if (players.length > target && bots.length) {
+      let extra = players.length - target;
+      for (const b of bots) { if (extra-- <= 0) break; this.sim.removePlayer(b.id); }
+    }
+  }
+
+  tick() {
+    this.sim.step();
+    for (const e of this.sim.events) this.pendingEvents.push(e);
+    if (this.sim.tick % SNAPSHOT_EVERY === 0) {
+      for (const c of this.clients.values()) {
+        const p = this.sim.players.get(c.id);
+        if (p) p.ping = Math.round(c.rtt);
+        const snap = this.sim.snapshotFor(c.id, this.pendingEvents);
+        const bytes = encodeSnapshot(this.writer, snap);
+        if (c.ws.readyState === WebSocket.OPEN && c.ws.bufferedAmount < 256 * 1024) c.ws.send(bytes);
+      }
+      this.pendingEvents.length = 0;
+    }
+    if (++this.rosterT >= 60) { this.rosterT = 0; this.broadcastRoster(); }
+  }
+
+  broadcastRoster() {
+    const msg: ServerMsg = { t: 'roster', list: this.sim.roster() };
+    const s = JSON.stringify(msg);
+    for (const c of this.clients.values()) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(s);
+  }
+
+  send(c: Client, m: ServerMsg) { if (c.ws.readyState === WebSocket.OPEN) c.ws.send(JSON.stringify(m)); }
+}

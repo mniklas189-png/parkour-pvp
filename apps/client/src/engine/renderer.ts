@@ -1,0 +1,153 @@
+import * as THREE from 'three';
+import { ThemeDef } from '@vr/shared';
+import { settings, QUALITY_PRESETS } from './settings';
+
+/**
+ * Owns the WebGL renderer, main scene/camera, the first-person viewmodel layer,
+ * lighting, shadows and dynamic resolution scaling.
+ */
+export class Renderer {
+  readonly gl: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(75, 1, 0.05, 1200);
+  readonly vmScene = new THREE.Scene();
+  readonly vmCamera = new THREE.PerspectiveCamera(58, 1, 0.01, 10);
+  readonly sun = new THREE.DirectionalLight(0xffffff, 2);
+  readonly hemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
+  readonly vmSun = new THREE.DirectionalLight(0xffffff, 2);
+  readonly vmHemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
+  private sunDir = new THREE.Vector3(0.4, 0.8, 0.3).normalize();
+  private dynScale = 1;
+  private frameEma = 1 / 60;
+  private lastScaleChange = 0;
+  private width = 1;
+  private height = 1;
+  drawViewmodel = true;
+  info = { calls: 0, tris: 0, scale: 1 };
+
+  constructor(readonly canvas: HTMLCanvasElement) {
+    const q = QUALITY_PRESETS[settings.quality];
+    this.gl = new THREE.WebGLRenderer({ canvas, antialias: q.aa, powerPreference: 'high-performance', stencil: false, alpha: false });
+    this.gl.outputColorSpace = THREE.SRGBColorSpace;
+    this.gl.toneMapping = THREE.ACESFilmicToneMapping;
+    this.gl.toneMappingExposure = 1;
+    this.gl.autoClear = false;
+    this.gl.info.autoReset = false;
+    this.camera.rotation.order = 'YXZ';
+    this.scene.add(this.sun, this.sun.target, this.hemi);
+    this.vmScene.add(this.vmSun, this.vmHemi);
+    this.applyQuality();
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+  }
+
+  applyQuality() {
+    const q = QUALITY_PRESETS[settings.quality];
+    const shadows = settings.shadows && q.shadowMap > 0;
+    this.gl.shadowMap.enabled = shadows;
+    this.gl.shadowMap.type = THREE.PCFShadowMap;
+    this.sun.castShadow = shadows;
+    if (shadows) {
+      this.sun.shadow.mapSize.set(q.shadowMap, q.shadowMap);
+      const cam = this.sun.shadow.camera;
+      const ext = settings.quality === 'ultra' ? 70 : 50;
+      cam.left = -ext; cam.right = ext; cam.top = ext; cam.bottom = -ext; cam.near = 1; cam.far = 400;
+      cam.updateProjectionMatrix();
+      this.sun.shadow.bias = -0.0004;
+      this.sun.shadow.normalBias = 0.04;
+      this.sun.shadow.map?.dispose();
+      (this.sun.shadow as any).map = null;
+    }
+    this.dynScale = 1;
+    this.resize();
+  }
+
+  applyTheme(theme: ThemeDef) {
+    const q = QUALITY_PRESETS[settings.quality];
+    this.scene.fog = new THREE.Fog(theme.fog, theme.fogNear * q.fogScale, theme.fogFar * q.fogScale);
+    this.scene.background = new THREE.Color(theme.fog);
+    this.sunDir.set(...theme.sunDir).normalize();
+    this.sun.color.set(theme.sun); this.sun.intensity = theme.sunIntensity;
+    this.hemi.color.set(theme.hemiSky); this.hemi.groundColor.set(theme.hemiGround); this.hemi.intensity = theme.hemiIntensity;
+    this.vmSun.color.set(theme.sun); this.vmSun.intensity = 3.2;
+    this.vmSun.position.copy(this.sunDir).multiplyScalar(5).add(new THREE.Vector3(1, 0, 2));
+    this.vmHemi.color.set(theme.hemiSky); this.vmHemi.groundColor.set(theme.hemiGround); this.vmHemi.intensity = 3.4;
+    this.gl.toneMappingExposure = theme.exposure;
+  }
+
+  resize() {
+    this.width = window.innerWidth; this.height = window.innerHeight;
+    this.gl.setSize(this.width, this.height, false);
+    this.canvas.style.width = this.width + 'px';
+    this.canvas.style.height = this.height + 'px';
+    this.applyPixelRatio();
+    this.camera.aspect = this.width / this.height;
+    this.vmCamera.aspect = this.width / this.height;
+    this.setFov(settings.fov);
+  }
+
+  private applyPixelRatio() {
+    const q = QUALITY_PRESETS[settings.quality];
+    const pr = Math.min(window.devicePixelRatio || 1, q.pixelRatio) * settings.renderScale * this.dynScale;
+    this.gl.setPixelRatio(Math.max(0.35, pr));
+    this.info.scale = this.dynScale * settings.renderScale;
+  }
+
+  /** Horizontal FOV in degrees -> vertical camera FOV. */
+  setFov(hfovDeg: number, mul = 1) {
+    const aspect = this.width / this.height;
+    const h = (Math.min(hfovDeg, 150) * Math.PI) / 180;
+    const v = 2 * Math.atan(Math.tan(h / 2) / Math.max(aspect, 0.5)) * mul;
+    const deg = (v * 180) / Math.PI;
+    if (Math.abs(this.camera.fov - deg) > 0.01) { this.camera.fov = deg; this.camera.updateProjectionMatrix(); }
+    const vm = Math.min(70, 2 * Math.atan(Math.tan((78 * Math.PI) / 360) / Math.max(aspect, 0.5)) * 180 / Math.PI);
+    if (Math.abs(this.vmCamera.fov - vm) > 0.01) { this.vmCamera.fov = vm; this.vmCamera.updateProjectionMatrix(); }
+  }
+
+  /** Keep the shadow frustum centred on the player, snapped to texels to avoid shimmering. */
+  updateShadowCenter(x: number, y: number, z: number) {
+    if (!this.sun.castShadow) { this.sun.position.copy(this.sunDir).multiplyScalar(100); this.sun.target.position.set(0, 0, 0); return; }
+    const ext = this.sun.shadow.camera.right * 2;
+    const texel = ext / this.sun.shadow.mapSize.x;
+    const sx = Math.round(x / texel) * texel, sz = Math.round(z / texel) * texel, sy = Math.round(y / texel) * texel;
+    this.sun.target.position.set(sx, sy, sz);
+    this.sun.position.set(sx + this.sunDir.x * 150, sy + this.sunDir.y * 150, sz + this.sunDir.z * 150);
+    this.sun.target.updateMatrixWorld();
+  }
+
+  private dtWindow: number[] = [];
+  private refreshDt = 1 / 60;
+  /**
+   * Dynamic resolution: nudge render scale toward the target frame time.
+   * The target is never faster than the display refresh (measured), so vsync-capped
+   * frame rates are not mistaken for a GPU bottleneck. Throttled/hidden frames are ignored.
+   */
+  updateDynamicResolution(dt: number, now: number) {
+    if (document.hidden || dt > 0.1 || dt <= 0) return;
+    this.dtWindow.push(dt);
+    if (this.dtWindow.length >= 90) {
+      const sorted = [...this.dtWindow].sort((a, b) => a - b);
+      this.refreshDt = this.refreshDt * 0.5 + sorted[Math.floor(sorted.length * 0.1)] * 0.5;
+      this.dtWindow.length = 0;
+    }
+    this.frameEma += (dt - this.frameEma) * 0.05;
+    if (!settings.dynamicResolution || now - this.lastScaleChange < 0.75) return;
+    const target = Math.max(1 / Math.max(30, settings.targetFps), this.refreshDt);
+    let next = this.dynScale;
+    if (this.frameEma > target * 1.2) next = Math.max(0.5, this.dynScale - 0.07);
+    else if (this.frameEma < target * 1.05) next = Math.min(1, this.dynScale + 0.04);
+    if (next !== this.dynScale) { this.dynScale = next; this.lastScaleChange = now; this.applyPixelRatio(); }
+  }
+
+  render() {
+    this.gl.info.reset();
+    this.gl.clear();
+    this.gl.render(this.scene, this.camera);
+    if (this.drawViewmodel) {
+      this.gl.clearDepth();
+      this.gl.render(this.vmScene, this.vmCamera);
+    }
+    this.info.calls = this.gl.info.render.calls;
+    this.info.tris = this.gl.info.render.triangles;
+  }
+}

@@ -1,0 +1,58 @@
+import { BrushDef } from '../physics/brush';
+
+export interface SpawnDef { p: [number, number, number]; yaw: number; team?: 0 | 1 }
+
+export interface CheckpointDef { p: [number, number, number]; s: [number, number, number] }
+
+export interface TrialDef {
+  start: SpawnDef;
+  /** Ordered volumes; the last one is the finish line. */
+  checkpoints: CheckpointDef[];
+  /** Medal times in seconds. */
+  gold: number;
+  silver: number;
+  bronze: number;
+}
+
+export interface TargetDef {
+  p: [number, number, number];
+  yaw: number;
+  /** Optional back-and-forth movement along a local axis (meters / m/s). */
+  strafe?: { dist: number; speed: number };
+  label?: string;
+}
+
+export interface ThemeDef {
+  skyTop: string;
+  skyHorizon: string;
+  skyBottom: string;
+  fog: string;
+  fogNear: number;
+  fogFar: number;
+  sun: string;
+  sunIntensity: number;
+  /** Direction the light comes FROM (normalized by renderer). */
+  sunDir: [number, number, number];
+  hemiSky: string;
+  hemiGround: string;
+  hemiIntensity: number;
+  exposure: number;
+  /** Material palette overrides: material id -> hex color. */
+  palette?: Record<string, string>;
+}
+
+export interface MapDef {
+  id: string;
+  name: string;
+  tagline: string;
+  theme: ThemeDef;
+  brushes: BrushDef[];
+  spawns: SpawnDef[];
+  trial?: TrialDef;
+  targets?: TargetDef[];
+  killY: number;
+  /** Modes this map supports. */
+  modes: ('ffa' | 'tdm' | 'trial' | 'range')[];
+  /** Camera path for the animated main-menu background: [x,y,z, lookX,lookY,lookZ]. */
+  menuCam?: [number, number, number, number, number, number][];
+}
