@@ -19,8 +19,11 @@ jobs:
       - run: npm run validate:maps
       - run: npm run build
       - run: npm run build:server
-      - run: npx playwright install --with-deps chromium
+      # Use the runner's Google Chrome (real input pipeline for pointer-lock tests)
+      - run: npx playwright install-deps chromium
       - run: npm run smoke
+        env:
+          PW_CHANNEL: chrome
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
