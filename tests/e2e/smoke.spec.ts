@@ -6,7 +6,8 @@ async function boot(page: Page) {
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   // CI runners have no GPU (software rendering): use the Low preset there so frames stay fast.
   // Smoke tests check logic, not visuals: use the Low preset so software-rendered CI stays fast.
-  await page.addInitScript(() => { if (!localStorage.getItem('vr.settings.v1')) localStorage.setItem('vr.settings.v1', JSON.stringify({ quality: 'low', shadows: false, renderScale: 0.6, version: 2 })); });
+  // Synthetic (CDP) mouse moves carry no raw sensor counts, so raw pointer lock would see zero movement.
+  await page.addInitScript(() => { if (!localStorage.getItem('vr.settings.v1')) localStorage.setItem('vr.settings.v1', JSON.stringify({ quality: 'low', shadows: false, renderScale: 0.6, version: 2, rawInput: false })); });
   await page.goto('/');
   await page.waitForFunction(() => !!(window as any).__vr, null, { timeout: 30_000 });
   await expect(page.getByRole('button', { name: /Play/ })).toBeVisible();
@@ -128,11 +129,11 @@ test('weapon models load and ADS aligns the sight with the camera axis', async (
   test.skip(info.project.name !== 'desktop', 'desktop only');
   const errors = await boot(page);
   await page.evaluate(() => { const a = (window as any).__vr; a.startLocal({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true }); a.resumeNow(); });
-  await page.waitForTimeout(3000);
+  await page.waitForFunction(() => { const vm = (window as any).__vr.session?.vm; return vm && [...vm.rigs.values()].some((r: any) => r.root.visible); }, null, { timeout: 60_000 });
   const res = await page.evaluate(async () => {
     const s = (window as any).__vr.session;
     s.input.mouseButtons = 4; // aim
-    await new Promise((r) => setTimeout(r, 900));
+    for (let i = 0; i < 100 && s.ws.ads < 0.999; i++) await new Promise((r) => setTimeout(r, 50));
     const vm = s.vm;
     const rig = [...vm.rigs.values()].find((r: any) => r.root.visible);
     const sight = rig.parts.sight; const p = sight.getWorldPosition(sight.position.clone());
