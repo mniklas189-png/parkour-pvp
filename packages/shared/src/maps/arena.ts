@@ -101,7 +101,7 @@ export const ARENA: MapDef = {
   tagline: 'Futuristic arena. Symmetric lanes, pads and sky bridges.',
   theme: {
     skyTop: '#5d8fc4', skyHorizon: '#d9e8f2', skyBottom: '#9fb3c2', fog: '#c6d6e2', fogNear: 70, fogFar: 300,
-    sun: '#fff6e8', sunIntensity: 3.0, sunDir: [0.3, 0.85, 0.42], hemiSky: '#d9ecff', hemiGround: '#6d7480', hemiIntensity: 1.3, exposure: 0.92,
+    sun: '#fff6e8', sunIntensity: 3.0, sunDir: [0.3, 0.85, 0.42], hemiSky: '#d9ecff', hemiGround: '#6d7480', hemiIntensity: 1.0, exposure: 0.95, clouds: 0.35, cloudTint: '#ffffff', envIntensity: 0.65,
   },
   brushes: b,
   spawns,

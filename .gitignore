@@ -8,3 +8,6 @@ playwright-report/
 .env.*
 .DS_Store
 .claude/settings.local.json
+*.blend1
+art/renders/
+__pycache__/

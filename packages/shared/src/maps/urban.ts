@@ -271,7 +271,7 @@ export const URBAN: MapDef = {
   tagline: 'Urban district at dusk. Rooftops, ramps and a rail viaduct.',
   theme: {
     skyTop: '#232647', skyHorizon: '#e48a5c', skyBottom: '#2b2430', fog: '#8f6a66', fogNear: 45, fogFar: 230,
-    sun: '#ffbd8a', sunIntensity: 2.8, sunDir: [-0.62, 0.34, 0.42], hemiSky: '#8f97c6', hemiGround: '#6a5448', hemiIntensity: 1.6, exposure: 1.15,
+    sun: '#ffbd8a', sunIntensity: 2.8, sunDir: [-0.62, 0.34, 0.42], hemiSky: '#8f97c6', hemiGround: '#6a5448', hemiIntensity: 1.25, exposure: 1.1, clouds: 0.5, cloudTint: '#b57a6a', envIntensity: 0.6,
   },
   brushes: b,
   spawns,

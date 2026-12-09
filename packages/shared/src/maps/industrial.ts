@@ -11,13 +11,13 @@ import { B, box, ramp, decor, clip, pad, stairs, wall, strip, crate, catwalk, co
 const b: B = [];
 
 // ------------------------------------------------------------ ground & boundary
-b.push(box(0, -1, 0, 160, 1, 140, 'concrete_dark', BF.NO_WALLRUN));
+b.push(box(0, -1, 0, 160, 1, 140, 'yard', BF.NO_WALLRUN));
 for (let x = -56; x <= 56; x += 8) b.push(decor(x, 0.005, 0, 0.15, 0.01, 54, 'paint_yellow'));
 b.push(decor(0, 0.006, -31.5, 112, 0.01, 0.3, 'hazard'), decor(0, 0.006, 31.5, 112, 0.01, 0.3, 'hazard'));
 // perimeter: factory walls & stacks
 for (const [x, z, w, d, h, m] of [
-  [-68, 0, 12, 130, 18, 'metal_dark'], [68, 0, 12, 130, 18, 'metal_dark'], [0, -62, 124, 12, 16, 'concrete'], [0, 62, 124, 12, 14, 'concrete'],
-] as [number, number, number, number, number, string][]) b.push(box(x, 0, z, w, h, d, m));
+  [-68, 0, 12, 130, 18, 'cladding'], [68, 0, 12, 130, 18, 'cladding'], [0, -62, 124, 12, 16, 'concrete'], [0, 62, 124, 12, 14, 'concrete'],
+] as [number, number, number, number, number, string][]) b.push(...tower(x, z, w, d, h, m, { windows: 'window_dark', parapet: 0, bands: 2 }));
 for (const [x, z] of [[-50, -62], [-20, -62], [30, -62], [62, -40], [62, 30], [-62, 40]]) b.push(box(x, 16, z, 3, 20, 3, 'brick_dark'), strip(x, 34, z, 3.1, 0.4, 3.1, 'neon_c'));
 b.push(clip(0, 0, -56, 124, 60, 1), clip(0, 0, 56, 124, 60, 1), clip(-62, 0, 0, 1, 60, 112), clip(62, 0, 0, 1, 60, 112));
 // sodium lamps on the perimeter walls
@@ -26,10 +26,10 @@ for (let x = -48; x <= 48; x += 16) { b.push(decor(x, 9, -55.9, 1.2, 0.3, 0.2, '
 // ------------------------------------------------------------ WEST WAREHOUSE (x -50..-14, z -30..10, h 12)
 {
   const H = 12, T = 0.6;
-  b.push(...wall('x', -50, -14, -29.7, 0, H, T, 'metal', [{ at: -40, w: 4, y1: 4 }, { at: -24, w: 3, y0: 6.5, y1: 8 }, { at: -32, w: 3, y0: 6.5, y1: 8 }]));
-  b.push(...wall('x', -50, -14, 9.7, 0, H, T, 'metal', [{ at: -20, w: 6, y1: 5 }, { at: -38, w: 3, y0: 6.5, y1: 8 }]));
-  b.push(...wall('z', -29.4, 9.4, -49.7, 0, H, T, 'metal'));
-  b.push(...wall('z', -29.4, 9.4, -14.3, 0, H, T, 'metal', [{ at: -10, w: 8, y1: 6 }, { at: 4, w: 4, y1: 4 }, { at: -22, w: 3, y0: 6.5, y1: 8 }]));
+  b.push(...wall('x', -50, -14, -29.7, 0, H, T, 'cladding_blue', [{ at: -40, w: 4, y1: 4 }, { at: -24, w: 3, y0: 6.5, y1: 8 }, { at: -32, w: 3, y0: 6.5, y1: 8 }]));
+  b.push(...wall('x', -50, -14, 9.7, 0, H, T, 'cladding_blue', [{ at: -20, w: 6, y1: 5 }, { at: -38, w: 3, y0: 6.5, y1: 8 }]));
+  b.push(...wall('z', -29.4, 9.4, -49.7, 0, H, T, 'cladding_blue'));
+  b.push(...wall('z', -29.4, 9.4, -14.3, 0, H, T, 'cladding_blue', [{ at: -10, w: 8, y1: 6 }, { at: 4, w: 4, y1: 4 }, { at: -22, w: 3, y0: 6.5, y1: 8 }]));
   // roof with a skylight slot you can drop through
   b.push(box(-44, H, -10, 12, 0.5, 40, 'panel_grey'), box(-21, H, -10, 14, 0.5, 40, 'panel_grey'));
   b.push(box(-32, H, -27, 10, 0.5, 6, 'metal_dark'), box(-32, H, 7, 10, 0.5, 6, 'metal_dark'));
@@ -60,10 +60,10 @@ for (let x = -48; x <= 48; x += 16) { b.push(decor(x, 9, -55.9, 1.2, 0.3, 0.2, '
 // ------------------------------------------------------------ EAST WAREHOUSE (x 14..50, z -10..30, h 10)
 {
   const H = 10, T = 0.6;
-  b.push(...wall('z', -9.4, 29.4, 14.3, 0, H, T, 'container_white', [{ at: 0, w: 8, y1: 6 }, { at: 20, w: 4, y1: 4 }, { at: 12, w: 3, y0: 5.5, y1: 7 }]));
-  b.push(...wall('z', -9.4, 29.4, 49.7, 0, H, T, 'container_white'));
-  b.push(...wall('x', 14, 50, -9.7, 0, H, T, 'container_white', [{ at: 24, w: 4, y1: 4 }, { at: 40, w: 6, y1: 5 }]));
-  b.push(...wall('x', 14, 50, 29.7, 0, H, T, 'container_white', [{ at: 32, w: 8, y1: 6 }, { at: 20, w: 3, y0: 5.5, y1: 7 }]));
+  b.push(...wall('z', -9.4, 29.4, 14.3, 0, H, T, 'cladding', [{ at: 0, w: 8, y1: 6 }, { at: 20, w: 4, y1: 4 }, { at: 12, w: 3, y0: 5.5, y1: 7 }]));
+  b.push(...wall('z', -9.4, 29.4, 49.7, 0, H, T, 'cladding'));
+  b.push(...wall('x', 14, 50, -9.7, 0, H, T, 'cladding', [{ at: 24, w: 4, y1: 4 }, { at: 40, w: 6, y1: 5 }]));
+  b.push(...wall('x', 14, 50, 29.7, 0, H, T, 'cladding', [{ at: 32, w: 8, y1: 6 }, { at: 20, w: 3, y0: 5.5, y1: 7 }]));
   b.push(box(32, H, 10, 36, 0.5, 40, 'panel_grey'));
   b.push(box(32, H + 0.5, 10, 35.4, 0.05, 39.4, 'roof', BF.NO_WALLRUN));
   b.push(...acUnit(22, H + 0.55, -4), ...acUnit(40, H + 0.55, 24, 90), box(44, H + 0.55, 2, 3, 2.6, 3, 'metal'));
@@ -186,9 +186,10 @@ export const INDUSTRIAL: MapDef = {
   name: 'Kiln Works',
   tagline: 'Industrial complex. Warehouses, vents, containers and a gantry.',
   theme: {
-    skyTop: '#0e1a24', skyHorizon: '#3d5560', skyBottom: '#141c22', fog: '#33444b', fogNear: 35, fogFar: 190,
-    sun: '#ffc27a', sunIntensity: 2.0, sunDir: [0.45, 0.55, -0.5], hemiSky: '#6fa2ad', hemiGround: '#3b2f26', hemiIntensity: 1.35, exposure: 1.1,
-    palette: { metal: '#7b8a8f', concrete: '#8a8a84' },
+    skyTop: '#3a5a72', skyHorizon: '#b7c3c4', skyBottom: '#4a5258', fog: '#8d9a9e', fogNear: 45, fogFar: 230,
+    sun: '#ffd6a0', sunIntensity: 2.9, sunDir: [0.45, 0.68, -0.5], hemiSky: '#a9c2cc', hemiGround: '#5a4b3c', hemiIntensity: 1.1, exposure: 1.1,
+    clouds: 0.6, cloudTint: '#c9cfd0', envIntensity: 0.7,
+    palette: { metal: '#7b8a8f', concrete: '#9a9890', concrete_dark: '#6d6b66' },
   },
   brushes: b,
   spawns,

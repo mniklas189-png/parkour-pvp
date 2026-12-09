@@ -1,189 +1,83 @@
 import * as THREE from 'three';
 import { WeaponId, WEAPONS, MoveState, PlayerMove, WeaponState, lenXZ, MOVE } from '@vr/shared';
+import { loadWeapon } from './models';
 
 /**
- * Procedural first-person weapons. Each weapon is assembled from simple primitives
- * (original designs) and animated procedurally: sway, bob, sprint pose, slide tilt,
- * recoil spring, multi-stage reloads, equip and ADS alignment.
+ * First-person weapons built from the Blender GLBs (art/blender/weapons.py).
  *
- * Coordinates: X right, Y up, -Z forward (barrel points to -Z). Units are meters.
+ * ADS: the model's "sight" and "reticle" nodes define its sight line. At full ADS the root is
+ * placed (and pitched) so that line lies exactly on the camera's forward axis, so shots, which
+ * always travel along the camera axis, land where the sight points. Reflex/holo/prism optics get
+ * a projected reticle; iron sights align rear and front sights; the sniper switches to a scope view.
+ *
+ * Coordinates: camera at origin looking -Z (separate viewmodel scene, so the weapon never clips).
  */
-type Part = { k: 'box' | 'cyl'; s: [number, number, number]; p: [number, number, number]; r?: [number, number, number]; c: string; tag?: 'mag' | 'pump' | 'bolt' | 'slide' | 'glow' | 'drum' | 'lens' };
-
-interface Recipe {
-  parts: Part[];
-  muzzle: [number, number, number];
-  /** Height of the sight line above the weapon origin. */
-  sightY: number;
-  /** Z of the sight (for ADS distance). */
-  sightZ: number;
-  leftHand: [number, number, number];
+type Reticle = 'holo' | 'dot' | 'chevron' | 'none' | 'scope';
+interface Tune {
+  hip: [number, number, number];
+  /** Distance from the eye to the optic at full ADS. */
+  eye: number;
+  reticle: Reticle;
+  reticleColor: string;
   kick: number;
   kickRot: number;
-  scope?: boolean;
+  reload: 'mag' | 'shell' | 'revolver' | 'boltmag';
+  cycle?: 'pump' | 'bolt' | 'slide' | 'hammer';
 }
 
-const BODY = '#4a515b', DARK = '#2a2e34', MID = '#6b737d', ACC = '#c6ff2e', TAN = '#8a7a62', STEEL = '#8c939a';
-
-export const RECIPES: Record<WeaponId, Recipe> = {
-  kestrel: {
-    parts: [
-      { k: 'box', s: [0.06, 0.085, 0.34], p: [0, 0, -0.05], c: BODY },
-      { k: 'box', s: [0.055, 0.03, 0.3], p: [0, 0.055, -0.06], c: DARK },
-      { k: 'box', s: [0.058, 0.065, 0.24], p: [0, -0.005, -0.33], c: MID },
-      { k: 'box', s: [0.062, 0.01, 0.2], p: [0, 0.03, -0.33], c: ACC, tag: 'glow' },
-      { k: 'cyl', s: [0.012, 0.012, 0.18], p: [0, 0.005, -0.52], r: [Math.PI / 2, 0, 0], c: DARK },
-      { k: 'cyl', s: [0.02, 0.02, 0.05], p: [0, 0.005, -0.61], r: [Math.PI / 2, 0, 0], c: BODY },
-      { k: 'box', s: [0.045, 0.11, 0.07], p: [0, -0.08, 0.03], r: [0.35, 0, 0], c: DARK },
-      { k: 'box', s: [0.04, 0.14, 0.06], p: [0, -0.1, -0.12], r: [-0.25, 0, 0], c: BODY, tag: 'mag' },
-      { k: 'box', s: [0.05, 0.07, 0.18], p: [0, -0.01, 0.2], c: DARK },
-      { k: 'box', s: [0.05, 0.03, 0.08], p: [0, 0.04, 0.27], c: MID },
-      { k: 'box', s: [0.045, 0.045, 0.07], p: [0, 0.095, -0.06], c: DARK },
-      { k: 'box', s: [0.03, 0.03, 0.005], p: [0, 0.1, -0.024], c: ACC, tag: 'lens' },
-    ],
-    muzzle: [0, 0.005, -0.65], sightY: 0.1, sightZ: -0.05, leftHand: [0, -0.04, -0.32], kick: 0.035, kickRot: 0.06,
-  },
-  halberd: {
-    parts: [
-      { k: 'box', s: [0.065, 0.09, 0.5], p: [0, 0, -0.08], c: '#3a3f37' },
-      { k: 'box', s: [0.07, 0.03, 0.44], p: [0, 0.058, -0.1], c: DARK },
-      { k: 'cyl', s: [0.022, 0.022, 0.2], p: [0, 0.1, -0.08], r: [Math.PI / 2, 0, 0], c: DARK },
-      { k: 'cyl', s: [0.028, 0.028, 0.03], p: [0, 0.1, -0.19], r: [Math.PI / 2, 0, 0], c: BODY },
-      { k: 'cyl', s: [0.026, 0.026, 0.02], p: [0, 0.1, 0.03], r: [Math.PI / 2, 0, 0], c: ACC, tag: 'lens' },
-      { k: 'cyl', s: [0.013, 0.013, 0.25], p: [0, 0.005, -0.45], r: [Math.PI / 2, 0, 0], c: DARK },
-      { k: 'box', s: [0.045, 0.1, 0.06], p: [0, -0.085, -0.12], r: [0.3, 0, 0], c: DARK },
-      { k: 'box', s: [0.045, 0.12, 0.07], p: [0, -0.09, 0.08], r: [-0.12, 0, 0], c: '#3a3f37', tag: 'mag' },
-      { k: 'box', s: [0.06, 0.08, 0.12], p: [0, -0.005, 0.22], c: DARK },
-      { k: 'box', s: [0.072, 0.008, 0.08], p: [0, 0.03, -0.28], c: ACC, tag: 'glow' },
-    ],
-    muzzle: [0, 0.005, -0.58], sightY: 0.1, sightZ: 0.02, leftHand: [0, -0.04, -0.3], kick: 0.03, kickRot: 0.05, scope: false,
-  },
-  wisp: {
-    parts: [
-      { k: 'box', s: [0.055, 0.08, 0.26], p: [0, 0, -0.04], c: '#33363d' },
-      { k: 'box', s: [0.05, 0.02, 0.24], p: [0, 0.05, -0.05], c: DARK },
-      { k: 'cyl', s: [0.026, 0.026, 0.16], p: [0, 0.005, -0.25], r: [Math.PI / 2, 0, 0], c: DARK },
-      { k: 'box', s: [0.06, 0.006, 0.12], p: [0, 0.03, -0.25], c: ACC, tag: 'glow' },
-      { k: 'box', s: [0.04, 0.1, 0.055], p: [0, -0.075, 0.03], r: [0.3, 0, 0], c: DARK },
-      { k: 'box', s: [0.035, 0.18, 0.045], p: [0, -0.12, -0.09], c: '#33363d', tag: 'mag' },
-      { k: 'box', s: [0.03, 0.08, 0.03], p: [0, -0.06, -0.21], c: DARK },
-      { k: 'box', s: [0.02, 0.02, 0.18], p: [0, 0.0, 0.16], c: STEEL },
-      { k: 'box', s: [0.05, 0.05, 0.02], p: [0, -0.01, 0.25], c: DARK },
-      { k: 'box', s: [0.035, 0.035, 0.05], p: [0, 0.08, -0.04], c: DARK },
-      { k: 'box', s: [0.022, 0.022, 0.004], p: [0, 0.085, -0.014], c: '#3fe0ff', tag: 'lens' },
-    ],
-    muzzle: [0, 0.005, -0.34], sightY: 0.087, sightZ: -0.04, leftHand: [0, -0.07, -0.21], kick: 0.022, kickRot: 0.035,
-  },
-  breaker: {
-    parts: [
-      { k: 'box', s: [0.07, 0.09, 0.3], p: [0, 0, -0.02], c: '#3b3530' },
-      { k: 'cyl', s: [0.017, 0.017, 0.5], p: [0, 0.02, -0.38], r: [Math.PI / 2, 0, 0], c: DARK },
-      { k: 'cyl', s: [0.017, 0.017, 0.42], p: [0, -0.025, -0.34], r: [Math.PI / 2, 0, 0], c: STEEL },
-      { k: 'box', s: [0.065, 0.06, 0.16], p: [0, -0.025, -0.32], c: TAN, tag: 'pump' },
-      { k: 'box', s: [0.045, 0.1, 0.07], p: [0, -0.08, 0.06], r: [0.4, 0, 0], c: DARK },
-      { k: 'box', s: [0.055, 0.08, 0.22], p: [0, -0.02, 0.24], r: [-0.06, 0, 0], c: TAN },
-      { k: 'box', s: [0.012, 0.02, 0.012], p: [0, 0.065, -0.6], c: ACC, tag: 'glow' },
-      { k: 'box', s: [0.072, 0.012, 0.1], p: [0, 0.05, -0.02], c: ACC, tag: 'glow' },
-    ],
-    muzzle: [0, 0.02, -0.64], sightY: 0.072, sightZ: -0.1, leftHand: [0, -0.06, -0.32], kick: 0.09, kickRot: 0.18,
-  },
-  longbow: {
-    parts: [
-      { k: 'box', s: [0.065, 0.08, 0.36], p: [0, 0, -0.02], c: '#2e3631' },
-      { k: 'cyl', s: [0.016, 0.016, 0.55], p: [0, 0.01, -0.45], r: [Math.PI / 2, 0, 0], c: DARK },
-      { k: 'cyl', s: [0.026, 0.026, 0.07], p: [0, 0.01, -0.74], r: [Math.PI / 2, 0, 0], c: BODY },
-      { k: 'cyl', s: [0.03, 0.03, 0.26], p: [0, 0.1, -0.02], r: [Math.PI / 2, 0, 0], c: DARK },
-      { k: 'cyl', s: [0.038, 0.038, 0.06], p: [0, 0.1, -0.16], r: [Math.PI / 2, 0, 0], c: DARK },
-      { k: 'cyl', s: [0.034, 0.034, 0.005], p: [0, 0.1, 0.11], r: [Math.PI / 2, 0, 0], c: '#3fe0ff', tag: 'lens' },
-      { k: 'box', s: [0.02, 0.05, 0.03], p: [0, 0.055, -0.02], c: DARK },
-      { k: 'box', s: [0.06, 0.015, 0.015], p: [0.045, 0.03, 0.08], c: STEEL, tag: 'bolt' },
-      { k: 'box', s: [0.045, 0.1, 0.07], p: [0, -0.08, 0.08], r: [0.35, 0, 0], c: DARK },
-      { k: 'box', s: [0.04, 0.08, 0.08], p: [0, -0.07, -0.08], c: '#2e3631', tag: 'mag' },
-      { k: 'box', s: [0.055, 0.1, 0.24], p: [0, -0.02, 0.28], c: '#2e3631' },
-      { k: 'box', s: [0.068, 0.008, 0.12], p: [0, -0.04, -0.2], c: ACC, tag: 'glow' },
-    ],
-    muzzle: [0, 0.01, -0.78], sightY: 0.1, sightZ: 0.1, leftHand: [0, -0.04, -0.26], kick: 0.11, kickRot: 0.16, scope: true,
-  },
-  p9: {
-    parts: [
-      { k: 'box', s: [0.035, 0.035, 0.19], p: [0, 0.035, -0.08], c: '#2a2d33', tag: 'slide' },
-      { k: 'box', s: [0.032, 0.03, 0.16], p: [0, 0.0, -0.07], c: DARK },
-      { k: 'box', s: [0.03, 0.11, 0.05], p: [0, -0.06, 0.0], r: [0.22, 0, 0], c: DARK },
-      { k: 'box', s: [0.026, 0.09, 0.04], p: [0, -0.07, 0.005], r: [0.22, 0, 0], c: '#2a2d33', tag: 'mag' },
-      { k: 'box', s: [0.006, 0.01, 0.006], p: [0, 0.057, -0.17], c: ACC, tag: 'glow' },
-      { k: 'box', s: [0.036, 0.006, 0.05], p: [0, 0.013, -0.12], c: ACC, tag: 'glow' },
-    ],
-    muzzle: [0, 0.035, -0.19], sightY: 0.06, sightZ: -0.08, leftHand: [0, -0.07, 0.01], kick: 0.04, kickRot: 0.12,
-  },
-  rook: {
-    parts: [
-      { k: 'box', s: [0.035, 0.05, 0.12], p: [0, 0.02, -0.03], c: STEEL },
-      { k: 'cyl', s: [0.032, 0.032, 0.06], p: [0, 0.015, -0.05], r: [Math.PI / 2, 0, 0], c: '#565c63', tag: 'drum' },
-      { k: 'box', s: [0.024, 0.03, 0.2], p: [0, 0.035, -0.18], c: STEEL },
-      { k: 'box', s: [0.012, 0.015, 0.2], p: [0, 0.052, -0.18], c: DARK },
-      { k: 'box', s: [0.034, 0.11, 0.05], p: [0, -0.06, 0.03], r: [0.35, 0, 0], c: '#5a3d2b' },
-      { k: 'box', s: [0.006, 0.012, 0.006], p: [0, 0.066, -0.27], c: ACC, tag: 'glow' },
-    ],
-    muzzle: [0, 0.035, -0.29], sightY: 0.068, sightZ: -0.05, leftHand: [0, -0.07, 0.03], kick: 0.06, kickRot: 0.22,
-  },
+const TUNE: Record<WeaponId, Tune> = {
+  kestrel: { hip: [0.15, -0.16, -0.36], eye: 0.2, reticle: 'holo', reticleColor: '#ff5a3c', kick: 0.03, kickRot: 0.05, reload: 'mag' },
+  halberd: { hip: [0.15, -0.155, -0.34], eye: 0.13, reticle: 'chevron', reticleColor: '#ffb347', kick: 0.028, kickRot: 0.045, reload: 'mag' },
+  wisp: { hip: [0.15, -0.155, -0.36], eye: 0.2, reticle: 'dot', reticleColor: '#ff5a3c', kick: 0.02, kickRot: 0.032, reload: 'mag' },
+  breaker: { hip: [0.15, -0.16, -0.34], eye: 0.16, reticle: 'none', reticleColor: '#ffffff', kick: 0.085, kickRot: 0.16, reload: 'shell', cycle: 'pump' },
+  longbow: { hip: [0.15, -0.16, -0.32], eye: 0.09, reticle: 'scope', reticleColor: '#111111', kick: 0.1, kickRot: 0.15, reload: 'boltmag', cycle: 'bolt' },
+  p9: { hip: [0.1, -0.12, -0.36], eye: 0.3, reticle: 'none', reticleColor: '#ffffff', kick: 0.035, kickRot: 0.12, reload: 'mag', cycle: 'slide' },
+  rook: { hip: [0.1, -0.12, -0.36], eye: 0.3, reticle: 'none', reticleColor: '#ffffff', kick: 0.055, kickRot: 0.22, reload: 'revolver', cycle: 'hammer' },
 };
 
-const GLOVE = '#1d1f22', SLEEVE = '#30353b', SKIN_BAND = '#c6ff2e';
-
-function buildWeapon(id: WeaponId, matCache: Map<string, THREE.Material>): { root: THREE.Group; tagged: Record<string, THREE.Object3D[]>; muzzle: THREE.Object3D } {
-  const r = RECIPES[id];
-  const root = new THREE.Group();
-  const tagged: Record<string, THREE.Object3D[]> = {};
-  const mat = (c: string, glow = false) => {
-    const k = c + (glow ? 'g' : '');
-    let m = matCache.get(k);
-    if (!m) { m = glow ? new THREE.MeshBasicMaterial({ color: c, toneMapped: false }) : new THREE.MeshStandardMaterial({ color: c, roughness: 0.5, metalness: 0.25 }); matCache.set(k, m); }
-    return m;
-  };
-  for (const part of r.parts) {
-    const geo = part.k === 'box' ? new THREE.BoxGeometry(...part.s) : new THREE.CylinderGeometry(part.s[0], part.s[1], part.s[2], 14);
-    const mesh = new THREE.Mesh(geo, mat(part.c, part.tag === 'glow' || part.tag === 'lens'));
-    mesh.position.set(...part.p);
-    if (part.r) mesh.rotation.set(...part.r);
-    root.add(mesh);
-    if (part.tag) (tagged[part.tag] ??= []).push(mesh);
-  }
-  // hands: right on the grip, left on the handguard
-  const glove = mat(GLOVE), sleeve = mat(SLEEVE), band = mat(SKIN_BAND, true);
-  const arm = (hand: [number, number, number], dir: [number, number, number], side: number) => {
-    const g = new THREE.Group();
-    const h = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.075, 0.09), glove);
-    g.add(h);
-    const fore = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.075, 0.32), sleeve);
-    fore.position.set(0, -0.02, 0.2);
-    g.add(fore);
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.078, 0.012, 0.02), band);
-    b.position.set(0, 0.03, 0.07);
-    g.add(b);
-    g.position.set(...hand);
-    g.rotation.set(...dir);
-    g.position.x += side * 0.0;
-    return g;
-  };
-  root.add(arm([0.0, -0.07, 0.05], [0.5, 0.25, 0], 1));
-  root.add(arm(r.leftHand, [0.25, -0.5, 0.25], -1));
-  const muzzle = new THREE.Object3D();
-  muzzle.position.set(...r.muzzle);
-  root.add(muzzle);
-  root.traverse((o) => { o.frustumCulled = false; });
-  return { root, tagged, muzzle };
+interface Rig {
+  id: WeaponId;
+  root: THREE.Group;
+  model: THREE.Group;
+  parts: Record<string, THREE.Object3D | undefined>;
+  base: Map<THREE.Object3D, { p: THREE.Vector3; r: THREE.Euler }>;
+  sight: THREE.Vector3;
+  aimPitch: number;
+  muzzle: THREE.Object3D;
 }
 
-/** Spring helper (critically damped-ish). */
 class Spring { v = 0; x = 0; constructor(public k = 160, public d = 18) {} step(target: number, dt: number) { const a = (target - this.x) * this.k - this.v * this.d; this.v += a * dt; this.x += this.v * dt; return this.x; } }
+const ease = (t: number) => t * t * (3 - 2 * t);
+const seg = (t: number, a: number, b: number) => Math.max(0, Math.min(1, (t - a) / (b - a)));
+
+function reticleTexture(kind: Reticle, color: string): THREE.Texture {
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const x = c.getContext('2d')!;
+  x.strokeStyle = color; x.fillStyle = color; x.shadowColor = color; x.shadowBlur = 6;
+  if (kind === 'holo') {
+    x.lineWidth = 4; x.beginPath(); x.arc(64, 64, 40, 0, Math.PI * 2); x.stroke();
+    x.beginPath(); x.arc(64, 64, 5, 0, Math.PI * 2); x.fill();
+  } else if (kind === 'dot') {
+    x.beginPath(); x.arc(64, 64, 7, 0, Math.PI * 2); x.fill();
+  } else if (kind === 'chevron') {
+    x.lineWidth = 5; x.beginPath(); x.moveTo(40, 82); x.lineTo(64, 58); x.lineTo(88, 82); x.stroke();
+    x.lineWidth = 3; x.beginPath(); x.moveTo(64, 92); x.lineTo(64, 120); x.stroke();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
 
 export class ViewModel {
   readonly root = new THREE.Group();
-  private weapons = new Map<WeaponId, ReturnType<typeof buildWeapon>>();
+  private rigs = new Map<WeaponId, Rig>();
+  private loading = new Set<WeaponId>();
   private current: WeaponId | null = null;
-  private mats = new Map<string, THREE.Material>();
   private flash: THREE.Mesh;
   private flashT = 0;
+  private reticle: THREE.Mesh;
+  private reticleMats = new Map<string, THREE.MeshBasicMaterial>();
   private bobPhase = 0;
   private swayX = new Spring(90, 14); private swayY = new Spring(90, 14);
   private kickZ = new Spring(220, 20); private kickR = new Spring(200, 18);
@@ -191,116 +85,251 @@ export class ViewModel {
   private tilt = new Spring(60, 12);
   private sprint = new Spring(70, 14);
   private lastYaw = 0; private lastPitch = 0;
-  private pumpT = 0;
+  private cycleT = 0; private cycleDur = 0;
+  private triggerT = 0;
+  private drumAngle = 0;
+  private drumNow = 0;
+  private inspectT = -1;
+  private time = 0;
+  private tmp = new THREE.Vector3();
   muzzleWorld = new THREE.Vector3();
   hiddenForScope = false;
+  /** Fully aimed down a magnified scope (HUD shows the scope overlay). */
+  scoped = false;
 
   constructor(private camera: THREE.PerspectiveCamera) {
-    this.root.scale.setScalar(0.78);
     const fc = document.createElement('canvas'); fc.width = fc.height = 64;
     const c = fc.getContext('2d')!;
     const g = c.createRadialGradient(32, 32, 1, 32, 32, 31);
-    g.addColorStop(0, 'rgba(255,252,230,1)'); g.addColorStop(0.25, 'rgba(255,200,110,0.9)'); g.addColorStop(1, 'rgba(255,120,40,0)');
+    g.addColorStop(0, 'rgba(255,248,225,1)'); g.addColorStop(0.25, 'rgba(255,196,120,0.85)'); g.addColorStop(1, 'rgba(255,120,40,0)');
     c.fillStyle = g; c.fillRect(0, 0, 64, 64);
     const fm = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(fc), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
-    this.flash = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), fm);
+    this.flash = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.16), fm);
     this.flash.visible = false;
+    this.flash.renderOrder = 8;
     this.root.add(this.flash);
+    this.reticle = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false, depthWrite: false, toneMapped: false }));
+    this.reticle.renderOrder = 20;
+    this.reticle.visible = false;
   }
+
+  /** The reticle lives in camera space (not on the weapon) because a reflex dot sits at optical infinity. */
+  attachTo(scene: THREE.Scene) { scene.add(this.root); scene.add(this.reticle); }
+  detach(scene: THREE.Scene) { scene.remove(this.root); scene.remove(this.reticle); }
+
+  private ensure(id: WeaponId): Rig | null {
+    const rig = this.rigs.get(id);
+    if (rig) return rig;
+    if (!this.loading.has(id)) {
+      this.loading.add(id);
+      loadWeapon(id).then((src) => {
+        const model = src.clone(true);
+        const parts: Record<string, THREE.Object3D | undefined> = {};
+        for (const n of ['body', 'mag', 'trigger', 'bolt', 'slide', 'pump', 'drum', 'hammer', 'arm_r', 'arm_l', 'sight', 'reticle', 'muzzle']) parts[n] = model.getObjectByName(n) ?? undefined;
+        const base = new Map<THREE.Object3D, { p: THREE.Vector3; r: THREE.Euler }>();
+        for (const o of Object.values(parts)) if (o) base.set(o, { p: o.position.clone(), r: o.rotation.clone() });
+        const sight = parts.sight?.position.clone() ?? new THREE.Vector3(0, 0.08, 0);
+        const ret = parts.reticle?.position.clone() ?? sight.clone().add(new THREE.Vector3(0, 0, -1));
+        // pitch that puts the rear-sight -> front-sight line on the camera axis (iron sights)
+        const dz = sight.z - ret.z, dy = ret.y - sight.y;
+        const aimPitch = Math.abs(dz) > 0.05 ? -Math.atan2(dy, dz) : 0;
+        const holder = new THREE.Group();
+        holder.add(model);
+        holder.visible = false;
+        this.root.add(holder);
+        model.traverse((o) => { o.frustumCulled = false; });
+        this.rigs.set(id, { id, root: holder, model, parts, base, sight, aimPitch, muzzle: parts.muzzle ?? model });
+      }).catch((e) => console.warn('weapon load failed', id, e));
+    }
+    return null;
+  }
+
+  preload(ids: WeaponId[]) { for (const id of ids) this.ensure(id); }
 
   setWeapon(id: WeaponId) {
     if (this.current === id) return;
-    if (this.current) this.weapons.get(this.current)!.root.visible = false;
-    let w = this.weapons.get(id);
-    if (!w) { w = buildWeapon(id, this.mats); this.weapons.set(id, w); this.root.add(w.root); }
-    w.root.visible = true;
     this.current = id;
+    this.inspectT = -1;
   }
 
   onFire(id: WeaponId) {
-    const r = RECIPES[id];
-    this.kickZ.v += r.kick * 40;
-    this.kickR.v += r.kickRot * 40;
-    this.flashT = 0.045;
+    const t = TUNE[id];
+    this.kickZ.v += t.kick * 40;
+    this.kickR.v += t.kickRot * 40;
+    this.flashT = 0.04;
     this.flash.rotation.z = Math.random() * Math.PI;
     const sc = 0.7 + Math.random() * 0.5;
     this.flash.scale.set(sc, sc, sc);
-    if (WEAPONS[id].mode === 'pump' || WEAPONS[id].mode === 'bolt') this.pumpT = WEAPONS[id].interval * 0.85;
+    this.triggerT = 0.08;
+    this.inspectT = -1;
+    const d = WEAPONS[id];
+    if (t.cycle === 'pump' || t.cycle === 'bolt') { this.cycleDur = d.interval * 0.8; this.cycleT = this.cycleDur; }
+    else if (t.cycle === 'slide') { this.cycleDur = 0.07; this.cycleT = 0.07; }
+    else if (t.cycle === 'hammer') { this.cycleDur = 0.12; this.cycleT = 0.12; this.drumAngle += Math.PI / 3; }
   }
 
   onLand(speed: number) { this.landY.v -= Math.min(speed, 14) * 0.05; }
 
+  inspect() { if (this.inspectT < 0) this.inspectT = 0; }
+  get inspecting() { return this.inspectT >= 0; }
+
+  private reset(r: Rig) { for (const [o, b] of r.base) { o.position.copy(b.p); o.rotation.copy(b.r); o.visible = true; } }
+
   update(dt: number, mv: PlayerMove, ws: WeaponState, viewYaw: number, viewPitch: number, wallSide: number) {
+    this.time += dt;
     const id = ws.slots[ws.active];
     this.setWeapon(id);
+    const rig = this.ensure(id);
+    const T = TUNE[id];
     const def = WEAPONS[id];
-    const r = RECIPES[id];
-    const w = this.weapons.get(id)!;
-    const ads = ws.ads;
-    // sway from look deltas
-    let dyaw = viewYaw - this.lastYaw; let dp = viewPitch - this.lastPitch;
+    const ads = ease(ws.ads);
+    // ---- motion springs
+    let dyaw = viewYaw - this.lastYaw; const dp = viewPitch - this.lastPitch;
     this.lastYaw = viewYaw; this.lastPitch = viewPitch;
     if (Math.abs(dyaw) > 1) dyaw = 0;
-    const swayAmt = 1 - ads * 0.85;
-    this.swayX.v += dyaw * 2.2 * swayAmt; this.swayY.v -= dp * 2.2 * swayAmt;
+    const swayAmt = 1 - ads * 0.92;
+    this.swayX.v += Math.max(-0.4, Math.min(0.4, dyaw)) * 2.0 * swayAmt;
+    this.swayY.v -= Math.max(-0.4, Math.min(0.4, dp)) * 2.0 * swayAmt;
     this.swayX.step(0, dt); this.swayY.step(0, dt);
-    // bob
     const hs = lenXZ(mv.vel);
     const grounded = mv.state === MoveState.Ground;
     if (grounded && hs > 0.5) this.bobPhase += dt * (hs * 1.35 + 2);
-    const bobK = grounded ? Math.min(1, hs / MOVE.sprintSpeed) * (1 - ads * 0.9) : 0;
-    const bobX = Math.sin(this.bobPhase) * 0.012 * bobK;
-    const bobY = -Math.abs(Math.cos(this.bobPhase)) * 0.011 * bobK;
-    // sprint pose
-    const sprinting = mv.sprinting && grounded && hs > MOVE.walkSpeed + 0.5 && ws.sinceShot > 0.2 && ads < 0.1;
+    const bobK = grounded ? Math.min(1, hs / MOVE.sprintSpeed) * (1 - ads * 0.92) : 0;
+    const bobX = Math.sin(this.bobPhase) * 0.01 * bobK;
+    const bobY = -Math.abs(Math.cos(this.bobPhase)) * 0.009 * bobK;
+    const breathe = Math.sin(this.time * 1.6) * 0.0012 * (1 - ads);
+    const reloading = ws.reload > 0;
+    const sprinting = mv.sprinting && grounded && hs > MOVE.walkSpeed + 0.5 && ws.sinceShot > 0.25 && ads < 0.1 && !reloading;
     const sp = this.sprint.step(sprinting ? 1 : 0, dt);
-    // tilt on slide / wallrun
-    const tiltTarget = mv.state === MoveState.Slide ? 0.35 : mv.state === MoveState.WallRun ? -wallSide * 0.25 : 0;
-    const tl = this.tilt.step(tiltTarget * (1 - ads * 0.7), dt);
+    const tiltTarget = mv.state === MoveState.Slide ? 0.3 : mv.state === MoveState.WallRun ? -wallSide * 0.22 : 0;
+    const tl = this.tilt.step(tiltTarget * (1 - ads * 0.8), dt);
     const kz = this.kickZ.step(0, dt), kr = this.kickR.step(0, dt);
     const ly = this.landY.step(0, dt);
-    // equip / reload offsets
-    const sw = def.switchTime > 0 ? ws.switchT / def.switchTime : 0;
-    let reloadK = 0, magDrop = 0;
-    if (ws.reload > 0) {
+    const sw = def.switchTime > 0 ? ease(Math.min(1, ws.switchT / def.switchTime)) : 0;
+    // inspect (cancelled by any action)
+    if (this.inspectT >= 0) {
+      if (ws.ads > 0.05 || reloading || ws.sinceShot < 0.1 || sprinting || ws.switchT > 0) this.inspectT = -1;
+      else { this.inspectT += dt; if (this.inspectT > 3.2) this.inspectT = -1; }
+    }
+    const it = this.inspectT;
+    const insA = it < 0 ? 0 : ease(seg(it, 0, 0.5)) * (1 - ease(seg(it, 1.3, 1.8)));
+    const insB = it < 0 ? 0 : ease(seg(it, 1.3, 1.8)) * (1 - ease(seg(it, 2.6, 3.2)));
+    // reload progress
+    let rt = 0;
+    if (reloading) {
       const total = def.perShell ? def.perShell : ws.mags[ws.active] === 0 ? def.reloadEmpty : def.reload;
-      const t = 1 - ws.reload / total;
-      reloadK = Math.sin(Math.min(1, t) * Math.PI);
-      magDrop = def.perShell ? Math.sin(t * Math.PI) * 0.04 : t < 0.35 ? (t / 0.35) * 0.25 : t < 0.65 ? 0.25 : (1 - (t - 0.65) / 0.35) * 0.25;
+      rt = Math.max(0, Math.min(1, 1 - ws.reload / total));
     }
-    // compose
-    const hip = new THREE.Vector3(0.19, -0.19, -0.42);
-    const sc = this.root.scale.x;
-    const aim = new THREE.Vector3(0, -r.sightY * sc, -0.17 - r.sightZ * sc * 0.4);
-    const pos = hip.lerp(aim, ads);
-    pos.x += this.swayX.x * 0.6 + bobX + sp * -0.06;
-    pos.y += this.swayY.x * 0.6 + bobY + ly + sp * -0.05 - sw * 0.3 - reloadK * 0.04;
-    pos.z += kz * (1 - ads * 0.4);
-    this.root.position.copy(pos);
-    this.root.rotation.set(kr * (1 - ads * 0.5) + sp * -0.25 - reloadK * 0.35 + sw * -0.8, this.swayX.x * 1.4 + sp * 0.7 + reloadK * 0.3 + 0.05 * (1 - ads), tl + sp * 0.25 + reloadK * 0.4, 'YXZ');
-    // parts
-    for (const m of w.tagged.mag ?? []) { m.userData.base ??= m.position.y; m.position.y = m.userData.base - magDrop; m.visible = magDrop < 0.22; }
-    this.pumpT = Math.max(0, this.pumpT - dt);
-    const pumpK = this.pumpT > 0 ? Math.sin((1 - this.pumpT / (def.interval * 0.85)) * Math.PI) : 0;
-    for (const m of w.tagged.pump ?? []) { m.userData.base ??= m.position.z; m.position.z = m.userData.base + pumpK * 0.08; }
-    for (const m of w.tagged.bolt ?? []) { m.userData.base ??= m.position.z; m.position.z = m.userData.base + pumpK * 0.1; }
-    for (const m of w.tagged.slide ?? []) { m.userData.base ??= m.position.z; m.position.z = m.userData.base + Math.max(0, kz) * 0.6; }
-    for (const m of w.tagged.drum ?? []) m.rotation.y += (ws.sinceShot < 0.1 ? 12 : 0) * dt;
-    // muzzle flash
-    w.muzzle.updateWorldMatrix(true, false);
+    const relTilt = reloading ? Math.sin(Math.min(1, rt * 1.15) * Math.PI) : 0;
+
+    if (!rig) { for (const r of this.rigs.values()) r.root.visible = false; return; }
+    for (const r of this.rigs.values()) r.root.visible = r === rig;
+    this.reset(rig);
+    const P = rig.parts;
+
+    // ---- root pose (hip <-> ADS), ADS puts the sight line on the camera axis
+    const hip = this.tmp.set(...T.hip);
+    const sightRot = rig.sight.clone().applyEuler(new THREE.Euler(rig.aimPitch, 0, 0, 'YXZ'));
+    const aimPos = new THREE.Vector3(0, 0, -T.eye).sub(sightRot);
+    const pos = hip.clone().lerp(aimPos, ads);
+    const free = 1 - ads;
+    pos.x += (this.swayX.x * 0.5 + bobX) + (sp * -0.05 + insA * -0.06 + insB * -0.05) * free;
+    pos.y += (this.swayY.x * 0.5 + bobY + breathe + ly) + (sp * -0.045 - relTilt * 0.03 + insA * 0.03 + insB * 0.02) * free - sw * 0.28;
+    pos.z += kz * (1 - ads * 0.5) + (insA * 0.06 + insB * 0.04) * free;
+    rig.root.position.copy(pos);
+    const rx = rig.aimPitch * ads + kr * (1 - ads * 0.55) + (sp * -0.22 - relTilt * 0.25 + insA * 0.25 - insB * 0.15) * free + sw * -0.7;
+    const ry = this.swayX.x * 1.2 * free + (sp * 0.62 + relTilt * 0.22 + 0.04 + insA * 0.95 - insB * 0.75) * free;
+    const rz = tl + (sp * 0.22 + relTilt * 0.55 + insA * 0.3 + insB * -0.5) * free;
+    rig.root.rotation.set(rx, ry, rz, 'YXZ');
+
+    // ---- trigger, slide, bolt, pump, hammer, drum
+    this.triggerT = Math.max(0, this.triggerT - dt);
+    if (P.trigger && this.triggerT > 0) P.trigger.rotation.x += 0.35;
+    this.cycleT = Math.max(0, this.cycleT - dt);
+    const ck = this.cycleDur > 0 ? 1 - this.cycleT / this.cycleDur : 1;
+    if (this.cycleT > 0) {
+      if (T.cycle === 'slide' && P.slide) P.slide.position.z += Math.sin(ck * Math.PI) * 0.028;
+      if (T.cycle === 'pump' && P.pump) {
+        const k = ck < 0.2 ? 0 : Math.sin(seg(ck, 0.2, 1) * Math.PI);
+        P.pump.position.z += k * 0.075;
+        if (P.arm_l) P.arm_l.position.z += k * 0.075;
+      }
+      if (T.cycle === 'bolt' && P.bolt) {
+        const up = ease(seg(ck, 0.1, 0.25)) * (1 - ease(seg(ck, 0.75, 0.9)));
+        const back = Math.sin(seg(ck, 0.25, 0.75) * Math.PI);
+        P.bolt.rotation.z += up * 1.1;
+        P.bolt.position.z += back * 0.07;
+      }
+      if (T.cycle === 'hammer' && P.hammer) P.hammer.rotation.x += (1 - ck) * -0.7;
+    }
+    if (P.drum) { this.drumNow += (this.drumAngle - this.drumNow) * Math.min(1, dt * 25); P.drum.rotation.z += this.drumNow; }
+
+    // ---- reloads
+    if (reloading) {
+      if (T.reload === 'mag' || T.reload === 'boltmag') {
+        // 0.12-0.3 mag out, 0.3-0.55 hand away & back with a new mag, 0.55-0.74 insert, then charge
+        const out = ease(seg(rt, 0.12, 0.3));
+        const back = ease(seg(rt, 0.55, 0.74));
+        const gone = rt > 0.3 && rt < 0.55;
+        if (P.mag) {
+          const drop = out * (1 - back);
+          P.mag.position.y -= drop * 0.16;
+          P.mag.position.z += drop * 0.02;
+          P.mag.rotation.x += drop * 0.4;
+          P.mag.visible = !gone;
+        }
+        if (P.arm_l && P.mag) {
+          const toMag = ease(seg(rt, 0.05, 0.2)) * (1 - ease(seg(rt, 0.78, 0.95)));
+          const away = Math.sin(seg(rt, 0.3, 0.55) * Math.PI);
+          const magPos = rig.base.get(P.mag)!.p;
+          const armBase = rig.base.get(P.arm_l)!.p;
+          P.arm_l.position.z += (magPos.z - armBase.z + 0.04) * toMag;
+          P.arm_l.position.y += -0.06 * toMag - away * 0.16;
+        }
+        if (T.reload === 'boltmag' && P.bolt) {
+          const k = seg(rt, 0.78, 0.95);
+          P.bolt.rotation.z += Math.sin(k * Math.PI) * 1.1;
+          P.bolt.position.z += Math.sin(seg(k, 0.25, 0.75) * Math.PI) * 0.07;
+        }
+        if (T.cycle === 'slide' && P.slide && ws.mags[ws.active] === 0) P.slide.position.z += 0.028 * (1 - ease(seg(rt, 0.8, 0.88)));
+      } else if (T.reload === 'shell') {
+        const k = Math.sin(rt * Math.PI);
+        if (P.arm_l) { P.arm_l.position.y -= k * 0.06; P.arm_l.position.z += k * 0.15; P.arm_l.rotation.z += k * 0.3; }
+      } else if (T.reload === 'revolver' && P.drum) {
+        const open = ease(seg(rt, 0.08, 0.22)) * (1 - ease(seg(rt, 0.82, 0.95)));
+        P.drum.position.x -= open * 0.035;
+        P.drum.rotation.y -= open * 0.25;
+        if (P.arm_l) P.arm_l.position.y -= Math.sin(seg(rt, 0.25, 0.8) * Math.PI) * 0.1;
+      }
+    }
+
+    // ---- muzzle flash & world-space muzzle (tracers)
     this.flashT -= dt;
+    rig.root.updateMatrixWorld(true);
+    const mpos = new THREE.Vector3();
+    rig.muzzle.getWorldPosition(mpos);
+    // ---- optics
+    const scope = T.reticle === 'scope';
+    this.scoped = scope && ws.ads > 0.86;
+    this.hiddenForScope = this.scoped;
+    rig.root.visible = !this.hiddenForScope;
     this.flash.visible = this.flashT > 0 && !this.hiddenForScope;
-    if (this.flash.visible) {
-      const mp = new THREE.Vector3();
-      w.muzzle.getWorldPosition(mp);
-      this.root.worldToLocal(mp);
-      this.flash.position.copy(mp);
+    if (this.flash.visible) { this.root.worldToLocal(this.flash.position.copy(mpos)); this.flash.quaternion.identity(); }
+    this.muzzleWorld.copy(mpos).applyMatrix4(this.camera.matrixWorld);
+    const showReticle = !scope && T.reticle !== 'none' && ws.ads > 0.82 && !reloading;
+    this.reticle.visible = showReticle;
+    if (showReticle) {
+      const key = T.reticle + T.reticleColor;
+      let m = this.reticleMats.get(key);
+      if (!m) { m = new THREE.MeshBasicMaterial({ map: reticleTexture(T.reticle, T.reticleColor), transparent: true, depthTest: false, depthWrite: false, toneMapped: false }); this.reticleMats.set(key, m); }
+      this.reticle.material = m;
+      const d = T.eye + 0.02;
+      this.reticle.position.set(0, 0, -d);
+      const size = (T.reticle === 'holo' ? 0.011 : T.reticle === 'chevron' ? 0.009 : 0.0045) * (d / 0.2);
+      this.reticle.scale.set(size, size, 1);
+      m.opacity = Math.min(1, (ws.ads - 0.82) / 0.12);
     }
-    // muzzle position in main-camera space -> world (approximate, used for tracers)
-    const local = new THREE.Vector3();
-    w.muzzle.getWorldPosition(local); // in vm camera space (vm camera at origin)
-    this.muzzleWorld.copy(local).applyMatrix4(this.camera.matrixWorld);
-    this.hiddenForScope = !!r.scope && ads > 0.85;
-    this.root.visible = !this.hiddenForScope;
   }
 }
+
+export const VM_TUNE = TUNE;

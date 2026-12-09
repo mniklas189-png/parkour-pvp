@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { ThemeDef } from '@vr/shared';
 import { settings, QUALITY_PRESETS } from './settings';
+import { createSky } from '../render/sky';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 
 /**
  * Owns the WebGL renderer, main scene/camera, the first-person viewmodel layer,
@@ -24,6 +30,10 @@ export class Renderer {
   private width = 1;
   private height = 1;
   drawViewmodel = true;
+  private pmrem: THREE.PMREMGenerator | null = null;
+  private composer: EffectComposer | null = null;
+  private gtao: GTAOPass | null = null;
+  private envRT: THREE.WebGLRenderTarget | null = null;
   info = { calls: 0, tris: 0, scale: 1 };
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -60,7 +70,31 @@ export class Renderer {
       (this.sun.shadow as any).map = null;
     }
     this.dynScale = 1;
+    this.buildPost();
     this.resize();
+  }
+
+  /** High/Ultra: GTAO ambient occlusion + subtle bloom through an MSAA HDR target. Low/Medium render directly. */
+  private buildPost() {
+    this.composer?.dispose();
+    this.composer = null; this.gtao = null;
+    const hq = settings.quality === 'high' || settings.quality === 'ultra';
+    if (!hq || (!settings.ambientOcclusion && !settings.bloom)) return;
+    const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+    const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: QUALITY_PRESETS[settings.quality].aa ? 4 : 0 });
+    const c = new EffectComposer(this.gl, rt);
+    c.addPass(new RenderPass(this.scene, this.camera));
+    if (settings.ambientOcclusion) {
+      const g = new GTAOPass(this.scene, this.camera, w, h);
+      g.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.4, thickness: 1.2, scale: 1, samples: settings.quality === 'ultra' ? 16 : 10, distanceFallOff: 1, screenSpaceRadius: false });
+      g.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      g.blendIntensity = 0.85;
+      c.addPass(g);
+      this.gtao = g;
+    }
+    if (settings.bloom) c.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.2, 0.4, 0.96));
+    c.addPass(new OutputPass());
+    this.composer = c;
   }
 
   applyTheme(theme: ThemeDef) {
@@ -71,10 +105,35 @@ export class Renderer {
     this.sun.color.set(theme.sun); this.sun.intensity = theme.sunIntensity;
     this.hemi.color.set(theme.hemiSky); this.hemi.groundColor.set(theme.hemiGround); this.hemi.intensity = theme.hemiIntensity;
     this.ambient.color.set(theme.hemiSky); this.ambient.intensity = theme.hemiIntensity * 0.75;
-    this.vmSun.color.set(theme.sun); this.vmSun.intensity = 3.2;
+    this.vmSun.color.set(theme.sun).lerp(new THREE.Color('#ffffff'), 0.6); this.vmSun.intensity = 3.2;
     this.vmSun.position.copy(this.sunDir).multiplyScalar(5).add(new THREE.Vector3(1, 0, 2));
-    this.vmHemi.color.set(theme.hemiSky); this.vmHemi.groundColor.set(theme.hemiGround); this.vmHemi.intensity = 3.4;
+    this.vmHemi.color.set(theme.hemiSky).lerp(new THREE.Color('#dde3ea'), 0.6); this.vmHemi.groundColor.set(theme.hemiGround).lerp(new THREE.Color('#555a60'), 0.5); this.vmHemi.intensity = 1.2;
+    this.vmSun.intensity = 2.2;
     this.gl.toneMappingExposure = theme.exposure;
+    this.buildEnvironment(theme);
+  }
+
+  /**
+   * Image-based lighting from the map's own sky: a tiny scene (sky dome + ground disc tinted with the
+   * theme's ground colour) is prefiltered with PMREM and used as the environment for world and weapons.
+   * Gives metals real reflections and lifts shadowed areas with correctly coloured bounce light.
+   */
+  private buildEnvironment(theme: ThemeDef) {
+    if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.gl);
+    const s = new THREE.Scene();
+    const sky = createSky(theme);
+    sky.scale.setScalar(0.05);
+    s.add(sky);
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(theme.hemiGround).multiplyScalar(1.4) }));
+    ground.position.y = -2;
+    s.add(ground);
+    this.envRT?.dispose();
+    this.envRT = this.pmrem.fromScene(s, 0.035, 0.1, 100);
+    this.scene.environment = this.envRT.texture;
+    this.vmScene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = theme.envIntensity ?? 0.55;
+    this.vmScene.environmentIntensity = 1.0;
+    sky.geometry.dispose(); ground.geometry.dispose();
   }
 
   resize() {
@@ -83,6 +142,8 @@ export class Renderer {
     this.canvas.style.width = this.width + 'px';
     this.canvas.style.height = this.height + 'px';
     this.applyPixelRatio();
+    this.composer?.setPixelRatio(this.gl.getPixelRatio());
+    this.composer?.setSize(this.width, this.height);
     this.camera.aspect = this.width / this.height;
     this.vmCamera.aspect = this.width / this.height;
     this.setFov(settings.fov);
@@ -92,6 +153,7 @@ export class Renderer {
     const q = QUALITY_PRESETS[settings.quality];
     const pr = Math.min(window.devicePixelRatio || 1, q.pixelRatio) * settings.renderScale * this.dynScale;
     this.gl.setPixelRatio(Math.max(0.35, pr));
+    if (this.composer) { this.composer.setPixelRatio(this.gl.getPixelRatio()); this.composer.setSize(this.width, this.height); }
     this.info.scale = this.dynScale * settings.renderScale;
   }
 
@@ -143,8 +205,8 @@ export class Renderer {
 
   render() {
     this.gl.info.reset();
-    this.gl.clear();
-    this.gl.render(this.scene, this.camera);
+    if (this.composer) this.composer.render();
+    else { this.gl.clear(); this.gl.render(this.scene, this.camera); }
     if (this.drawViewmodel) {
       this.gl.clearDepth();
       this.gl.render(this.vmScene, this.vmCamera);

@@ -37,6 +37,11 @@ export interface ThemeDef {
   hemiGround: string;
   hemiIntensity: number;
   exposure: number;
+  /** Cloud coverage 0..1 and tint. */
+  clouds?: number;
+  cloudTint?: string;
+  /** Strength of sky-derived image based lighting (default 0.55). */
+  envIntensity?: number;
   /** Material palette overrides: material id -> hex color. */
   palette?: Record<string, string>;
 }

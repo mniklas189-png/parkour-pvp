@@ -7,7 +7,7 @@ export type CrosshairStyle = 'cross' | 'dot' | 'circle' | 'chevron';
 export interface Keybinds {
   forward: string; back: string; left: string; right: string;
   jump: string; crouch: string; sprint: string; reload: string; swap: string; slot1: string; slot2: string;
-  use: string; scoreboard: string; pause: string;
+  use: string; scoreboard: string; pause: string; inspect: string;
 }
 
 export interface TouchButtonLayout { x: number; y: number; size: number }
@@ -16,6 +16,8 @@ export interface Settings {
   // controls
   sensitivity: number;
   adsSensitivity: number;
+  /** Multiplier for magnified optics (sniper scope), relative to zoom-normalized sensitivity. */
+  scopeSensitivity: number;
   invertY: boolean;
   rawInput: boolean;
   toggleSprint: boolean;
@@ -48,6 +50,9 @@ export interface Settings {
   showPing: boolean;
   showSpeed: boolean;
   renderer: 'webgl' | 'webgpu';
+  fullscreen: boolean;
+  ambientOcclusion: boolean;
+  bloom: boolean;
   // audio
   masterVolume: number;
   sfxVolume: number;
@@ -62,28 +67,31 @@ export interface Settings {
   loadout: [string, string];
   damageNumbers: boolean;
   colorblind: 'off' | 'protan' | 'deutan' | 'tritan';
+  teamColors: { friend: string; enemy: string };
+  version: number;
   reduceMotion: boolean;
   tutorialSeen: boolean;
 }
 
 export const DEFAULT_KEYS: Keybinds = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD',
-  jump: 'Space', crouch: 'ControlLeft', sprint: 'ShiftLeft', reload: 'KeyR', swap: 'KeyQ', slot1: 'Digit1', slot2: 'Digit2',
-  use: 'KeyF', scoreboard: 'Tab', pause: 'Escape',
+  jump: 'Space', crouch: 'KeyC', sprint: 'ShiftLeft', reload: 'KeyR', swap: 'KeyQ', slot1: 'Digit1', slot2: 'Digit2',
+  use: 'KeyF', scoreboard: 'Tab', pause: 'Escape', inspect: 'KeyT',
 };
 
 const isTouch = typeof window !== 'undefined' && (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && matchMedia('(pointer: coarse)').matches;
 
 export const DEFAULT_SETTINGS: Settings = {
-  sensitivity: 1.0, adsSensitivity: 0.85, invertY: false, rawInput: true, toggleSprint: false, autoSprint: true, toggleCrouch: false, toggleAds: false,
+  sensitivity: 1.0, adsSensitivity: 0.85, scopeSensitivity: 1.0, invertY: false, rawInput: true, toggleSprint: false, autoSprint: true, toggleCrouch: false, toggleAds: false,
   keys: DEFAULT_KEYS,
   padSensitivity: 1.0, padDeadzone: 0.15, aimAssist: true,
   touchSensitivity: 1.0, touchOpacity: 0.55, touchScale: 1.0, gyro: false, gyroSensitivity: 1.0, touchLayout: {},
   quality: isTouch ? 'low' : 'high', fov: 103, renderScale: isTouch ? 0.8 : 1.0, dynamicResolution: true, targetFps: isTouch ? 60 : 144, fpsCap: 0,
-  shadows: !isTouch, viewBob: true, speedFov: true, showFps: true, showPing: true, showSpeed: false, renderer: 'webgl',
+  shadows: !isTouch, viewBob: true, speedFov: true, showFps: true, showPing: true, showSpeed: false, renderer: 'webgl', fullscreen: false, ambientOcclusion: !isTouch, bloom: !isTouch,
   masterVolume: 0.8, sfxVolume: 0.9, musicVolume: 0.5, hitSoundVolume: 0.8,
-  crosshair: { style: 'cross', color: '#c6ff2e', size: 7, gap: 4, thickness: 2, outline: true, dot: false, dynamic: true, opacity: 1 },
+  crosshair: { style: 'cross', color: '#f2f0eb', size: 7, gap: 4, thickness: 2, outline: true, dot: false, dynamic: true, opacity: 1 },
   playerName: '', loadout: ['kestrel', 'p9'], damageNumbers: true, colorblind: 'off', reduceMotion: false, tutorialSeen: false,
+  teamColors: { friend: '#5b9bd5', enemy: '#e0533f' }, version: 2,
 };
 
 const KEY = 'vr.settings.v1';
@@ -109,6 +117,14 @@ function load(): Settings {
 }
 
 export const settings: Settings = load();
+// --- migrations ---
+if ((settings.version ?? 1) < 2) {
+  // v2: Ctrl conflicts with browser shortcuts (Ctrl+W closes the tab) -> crouch moves to C; lime accent retired.
+  if (settings.keys.crouch === 'ControlLeft' || settings.keys.crouch === 'ControlRight') settings.keys.crouch = 'KeyC';
+  if (settings.crosshair.color.toLowerCase() === '#c6ff2e') settings.crosshair.color = '#f2f0eb';
+  settings.version = 2;
+  try { localStorage.setItem('vr.settings.v1', JSON.stringify(settings)); } catch { /* ignore */ }
+}
 if (!settings.playerName) settings.playerName = 'Runner' + Math.floor(100 + Math.random() * 900);
 
 export function saveSettings() {
@@ -128,4 +144,12 @@ export const QUALITY_PRESETS: Record<Quality, { shadowMap: number; pixelRatio: n
   medium: { shadowMap: 1024, pixelRatio: 1.25, aa: false, anisotropy: 4, fogScale: 0.9 },
   high: { shadowMap: 2048, pixelRatio: 1.5, aa: true, anisotropy: 8, fogScale: 1 },
   ultra: { shadowMap: 4096, pixelRatio: 2, aa: true, anisotropy: 16, fogScale: 1.15 },
+};
+
+/** Colorblind-safe team color presets. */
+export const TEAM_PRESETS: Record<string, { friend: string; enemy: string }> = {
+  default: { friend: '#5b9bd5', enemy: '#e0533f' },
+  deutan: { friend: '#4a90e2', enemy: '#f0a030' },
+  protan: { friend: '#3f8fd8', enemy: '#e8c040' },
+  tritan: { friend: '#38b2a8', enemy: '#e04a6a' },
 };

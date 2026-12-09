@@ -94,9 +94,17 @@ export class Hud {
     );
     parent.appendChild(this.root);
     this.applyCrosshair();
+    this.applyTeamColors();
   }
 
   show(v: boolean) { this.root.classList.toggle('hidden', !v); }
+
+  /** Team colours are user-configurable (colorblind presets) and drive every friend/enemy cue. */
+  applyTeamColors() {
+    const st = document.documentElement.style;
+    st.setProperty('--friend', settings.teamColors.friend);
+    st.setProperty('--enemy', settings.teamColors.enemy);
+  }
 
   applyCrosshair() {
     const c = settings.crosshair;
@@ -293,7 +301,7 @@ export class Hud {
     const c = settings.crosshair;
     const gap = c.gap + (c.dynamic ? Math.min(60, s.spreadPx) : 0);
     this.els.xhair.style.setProperty('--xgap', `${gap}px`);
-    this.els.xhair.style.opacity = s.alive ? String(c.opacity * (1 - Math.min(1, s.ads * 1.6) * (s.cls === 'SHOTGUN' ? 0.3 : 0.85))) : '0';
+    this.els.xhair.style.opacity = s.alive ? String(c.opacity * Math.max(0, 1 - s.ads * 2.2)) : '0';
     this.els.scope.classList.toggle('hidden', !s.scope);
     // top: timer & scores
     if (this.mode === 'ffa' || this.mode === 'tdm') {

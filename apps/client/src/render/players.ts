@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import { NetPlayer, MoveState, MOVE, WEAPON_IDS } from '@vr/shared';
+import { settings } from '../engine/settings';
+import { weaponIfReady } from './models';
+import { WeaponId } from '@vr/shared';
 
 /**
  * Remote player avatars: a procedural, low-poly armored runner rig (shared geometries & materials),
@@ -24,10 +27,10 @@ const geo = {
   dummyPost: new THREE.CylinderGeometry(0.04, 0.04, 0.3, 6),
 };
 
-export const TEAM_COLORS = { enemy: '#ff4a3d', friend: '#3fe0ff', neutral: '#ffb13b' };
+export const TEAM_COLORS = { get enemy() { return settings.teamColors.enemy; }, get friend() { return settings.teamColors.friend; }, neutral: '#e5a34a' };
 
-const armor = new THREE.MeshStandardMaterial({ color: '#2b2f35', roughness: 0.6, metalness: 0.3 });
-const cloth = new THREE.MeshStandardMaterial({ color: '#4b5058', roughness: 0.9 });
+const armor = new THREE.MeshStandardMaterial({ color: '#59606a', roughness: 0.55, metalness: 0.3 });
+const cloth = new THREE.MeshStandardMaterial({ color: '#757c86', roughness: 0.9 });
 const gunMat = new THREE.MeshStandardMaterial({ color: '#16181b', roughness: 0.5, metalness: 0.5 });
 const dummyMat = new THREE.MeshStandardMaterial({ color: '#c9b48a', roughness: 0.9 });
 const dummyHead = new THREE.MeshStandardMaterial({ color: '#d5c39b', roughness: 0.9 });
@@ -43,6 +46,8 @@ interface Avatar {
   bodyMats: THREE.Material[];
   dummy: boolean;
   label?: THREE.Sprite;
+  gunModel?: THREE.Object3D;
+  gunId?: string;
 }
 
 function nameSprite(name: string, color: string): THREE.Sprite {
@@ -166,11 +171,30 @@ export class PlayerViews {
       a.lod.update(camera);
       // hit flash
       if (a.hitT > 0) { a.hitT -= dt; a.accent.color.set('#ffffff'); }
-      if (a.parts.gun) a.parts.gun.scale.setScalar(WEAPON_IDS[p.weapon] === 'p9' || WEAPON_IDS[p.weapon] === 'rook' ? 0.55 : 1);
+      this.syncGun(a, WEAPON_IDS[p.weapon]);
     }
     for (const [id, a] of this.avatars) {
       if (!seen.has(id)) { this.group.remove(a.root); this.avatars.delete(id); }
     }
+  }
+
+  /** Third-person weapon: the same Blender model as first person (body mesh only, shared geometry). */
+  private syncGun(a: Avatar, id: WeaponId) {
+    if (!a.parts.gun || a.gunId === id) return;
+    const src = weaponIfReady(id);
+    if (!src) return;
+    const body = src.getObjectByName('body');
+    if (!body) return;
+    if (a.gunModel) a.gunModel.removeFromParent();
+    const g = new THREE.Group();
+    const m = body.clone(true);
+    m.traverse((o) => { o.castShadow = true; o.frustumCulled = true; });
+    g.add(m);
+    g.position.set(0.0, -0.04, 0.12);
+    a.parts.gun.add(g);
+    (a.parts.gun as THREE.Mesh).material = new THREE.MeshBasicMaterial({ visible: false });
+    a.gunModel = g;
+    a.gunId = id;
   }
 
   private animate(a: Avatar, p: NetPlayer, dt: number) {

@@ -63,9 +63,13 @@ export function wall(axis: 'x' | 'z', a0: number, a1: number, c: number, y: numb
   return out;
 }
 
-/** Solid building block with parapet, trim and emissive window bands (decor). */
+/**
+ * Solid building block with architectural detailing: plinth, storey bands, window bands with
+ * sills & lintels, pilasters on long facades, cornice and parapet coping. Detail brushes are
+ * decorative (no collision) so the gameplay silhouette stays a clean, predictable box.
+ */
 export function tower(x: number, z: number, w: number, d: number, h: number, mat: string, opts: {
-  parapet?: number; trim?: string; windows?: string; roof?: string; bands?: number; y?: number;
+  parapet?: number; trim?: string; windows?: string; roof?: string; bands?: number; y?: number; detail?: boolean;
 } = {}): B {
   const y = opts.y ?? 0;
   const out: B = [box(x, y, z, w, h, d, mat)];
@@ -73,11 +77,35 @@ export function tower(x: number, z: number, w: number, d: number, h: number, mat
   out.push(box(x, y + h, z, w - 0.6, 0.1, d - 0.6, roof, BF.NO_WALLRUN));
   const p = opts.parapet ?? 0.9;
   const trim = opts.trim ?? 'trim';
+  const detail = opts.detail !== false;
   if (p > 0) {
     out.push(box(x, y + h, z - d / 2 + 0.15, w, p, 0.3, trim));
     out.push(box(x, y + h, z + d / 2 - 0.15, w, p, 0.3, trim));
     out.push(box(x - w / 2 + 0.15, y + h, z, 0.3, p, d - 0.6, trim));
     out.push(box(x + w / 2 - 0.15, y + h, z, 0.3, p, d - 0.6, trim));
+    if (detail) {
+      // coping on top of the parapet
+      out.push(decor(x, y + h + p, z - d / 2 + 0.15, w + 0.1, 0.06, 0.42, 'trim_dark'), decor(x, y + h + p, z + d / 2 - 0.15, w + 0.1, 0.06, 0.42, 'trim_dark'));
+      out.push(decor(x - w / 2 + 0.15, y + h + p, z, 0.42, 0.06, d - 0.6, 'trim_dark'), decor(x + w / 2 - 0.15, y + h + p, z, 0.42, 0.06, d - 0.6, 'trim_dark'));
+    }
+  }
+  if (detail && h >= 3) {
+    // plinth (darker base course) and cornice
+    out.push(decor(x, y, z, w + 0.16, 0.7, d + 0.16, 'concrete_dark'));
+    out.push(decor(x, y + h - 0.45, z, w + 0.24, 0.3, d + 0.24, trim));
+    // storey bands
+    for (let sy = y + 3.6; sy < y + h - 1.2; sy += 3.2) out.push(decor(x, sy - 0.12, z, w + 0.08, 0.12, d + 0.08, trim));
+    // pilasters every ~7 m along long facades
+    const pil = (len: number, along: 'x' | 'z') => {
+      const n = Math.floor(len / 7);
+      for (let i = 1; i < n; i++) {
+        const t = -len / 2 + (len * i) / n;
+        if (along === 'x') { out.push(decor(x + t, y + 0.7, z - d / 2 - 0.06, 0.45, h - 1.2, 0.12, trim), decor(x + t, y + 0.7, z + d / 2 + 0.06, 0.45, h - 1.2, 0.12, trim)); }
+        else { out.push(decor(x - w / 2 - 0.06, y + 0.7, z + t, 0.12, h - 1.2, 0.45, trim), decor(x + w / 2 + 0.06, y + 0.7, z + t, 0.12, h - 1.2, 0.45, trim)); }
+      }
+    };
+    if (w >= 14) pil(w, 'x');
+    if (d >= 14) pil(d, 'z');
   }
   if (opts.windows) {
     const bands = opts.bands ?? Math.max(1, Math.floor((h - 2) / 3.2));
@@ -88,6 +116,13 @@ export function tower(x: number, z: number, w: number, d: number, h: number, mat
       out.push(decor(x, wy, z + d / 2 + 0.03, w - 1.2, 1.3, 0.06, opts.windows));
       out.push(decor(x - w / 2 - 0.03, wy, z, 0.06, 1.3, d - 1.2, opts.windows));
       out.push(decor(x + w / 2 + 0.03, wy, z, 0.06, 1.3, d - 1.2, opts.windows));
+      if (detail) {
+        // sills below and lintels above each window band
+        out.push(decor(x, wy - 0.1, z - d / 2 - 0.08, w - 1.0, 0.1, 0.16, 'trim'), decor(x, wy - 0.1, z + d / 2 + 0.08, w - 1.0, 0.1, 0.16, 'trim'));
+        out.push(decor(x - w / 2 - 0.08, wy - 0.1, z, 0.16, 0.1, d - 1.0, 'trim'), decor(x + w / 2 + 0.08, wy - 0.1, z, 0.16, 0.1, d - 1.0, 'trim'));
+        out.push(decor(x, wy + 1.3, z - d / 2 - 0.05, w - 1.1, 0.08, 0.1, 'trim_dark'), decor(x, wy + 1.3, z + d / 2 + 0.05, w - 1.1, 0.08, 0.1, 'trim_dark'));
+        out.push(decor(x - w / 2 - 0.05, wy + 1.3, z, 0.1, 0.08, d - 1.1, 'trim_dark'), decor(x + w / 2 + 0.05, wy + 1.3, z, 0.1, 0.08, d - 1.1, 'trim_dark'));
+      }
     }
   }
   return out;

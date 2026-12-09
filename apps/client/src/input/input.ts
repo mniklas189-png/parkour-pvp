@@ -4,8 +4,22 @@ import { settings } from '../engine/settings';
 /**
  * Device-agnostic input. Keyboard/mouse, gamepad and touch all write into the same
  * action state; gameplay only ever reads `buttons`, `move` and consumes look deltas.
+ *
+ * Mouse look design notes (root causes of past camera bugs):
+ *  - Look deltas are accumulated from raw events and consumed once per rendered frame,
+ *    so sensitivity is independent of frame rate.
+ *  - The first events after pointer lock is (re)acquired can carry the cursor's jump
+ *    across the screen; they are discarded for a short settle window.
+ *  - Chrome's non-raw pointer lock occasionally reports huge single-event spikes; events
+ *    faster than any human hand can move are rejected.
+ *  - A gamepad only takes over the camera after deliberate input (no stick-drift rotation).
+ *  - Losing focus/visibility or the pointer lock clears every held key, button and toggle.
  */
 export type Device = 'kbm' | 'pad' | 'touch';
+type UiAction = 'pause' | 'scoreboard-down' | 'scoreboard-up' | 'restart' | 'debug' | 'inspect' | 'locked' | 'lock-failed';
+
+/** Key codes that, combined with Ctrl/Meta/Alt, trigger protected browser shortcuts. */
+export const RISKY_KEYS = new Set(['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'AltLeft', 'AltRight', 'OSLeft', 'OSRight']);
 
 export class Input {
   /** Accumulated look delta in radians since last consume. */
@@ -13,6 +27,7 @@ export class Input {
   lookY = 0;
   device: Device = 'kbm';
   locked = false;
+  rawActive = false;
   private keys = new Set<string>();
   private mouseButtons = 0;
   private crouchToggled = false;
@@ -23,18 +38,25 @@ export class Input {
   /** Keys/buttons pressed since the last tick (so sub-tick taps are never lost). */
   private tapped = new Set<string>();
   private mouseTapped = 0;
-  pad = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, buttons: 0, connected: false };
+  pad = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, buttons: 0, connected: false, active: false };
+  private padIndex = -1;
   /** UI-level one-shot actions (pause, scoreboard...) */
-  onAction: (a: 'pause' | 'scoreboard-down' | 'scoreboard-up' | 'restart' | 'debug') => void = () => {};
+  onAction: (a: UiAction) => void = () => {};
   enabled = false;
+  private lockedAt = 0;
+  private lastMoveT = 0;
+  private wantLock = false;
+  /** Telemetry for the debug overlay / tests. */
+  stats = { dropped: 0, events: 0 };
 
   constructor(private target: HTMLElement) {
     window.addEventListener('keydown', (e) => this.key(e, true));
     window.addEventListener('keyup', (e) => this.key(e, false));
-    window.addEventListener('blur', () => { this.keys.clear(); this.mouseButtons = 0; });
+    window.addEventListener('blur', () => this.releaseAll());
+    document.addEventListener('visibilitychange', () => { if (document.hidden) this.releaseAll(); });
     target.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
-      if (!this.locked) { this.lock(); return; }
+      if (!this.locked) { this.lock(); e.preventDefault(); return; }
       this.device = 'kbm';
       this.mouseButtons |= 1 << e.button;
       this.mouseTapped |= 1 << e.button;
@@ -44,56 +66,102 @@ export class Input {
     window.addEventListener('mouseup', (e) => { this.mouseButtons &= ~(1 << e.button); });
     target.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
+      const was = this.locked;
       this.locked = document.pointerLockElement === target;
-      if (!this.locked) { this.mouseButtons = 0; if (this.enabled) this.onAction('pause'); }
+      if (this.locked && !was) { this.lockedAt = performance.now(); this.lookX = this.lookY = 0; this.wantLock = false; this.onAction('locked'); }
+      if (!this.locked && was) { this.releaseAll(); if (this.enabled) this.onAction('pause'); }
     });
-    document.addEventListener('mousemove', (e) => {
-      if (!this.locked) return;
-      this.device = 'kbm';
-      const k = 0.0022 * settings.sensitivity;
-      this.lookX -= e.movementX * k;
-      this.lookY -= e.movementY * k * (settings.invertY ? -1 : 1);
-    });
+    document.addEventListener('pointerlockerror', () => { if (this.wantLock) this.onAction('lock-failed'); this.wantLock = false; });
+    // Prefer pointerrawupdate (high-frequency, lowest latency) and fall back to mousemove.
+    const onMove = (e: MouseEvent) => this.mouseDelta(e.movementX, e.movementY, e.timeStamp);
+    if ('onpointerrawupdate' in window) {
+      this.rawActive = true;
+      document.addEventListener('pointerrawupdate' as any, (e: PointerEvent) => { if (e.pointerType === 'mouse') onMove(e); });
+    } else document.addEventListener('mousemove', onMove);
     window.addEventListener('gamepadconnected', () => { this.pad.connected = true; });
+    window.addEventListener('gamepaddisconnected', () => { this.pad.connected = false; this.pad.active = false; this.padIndex = -1; if (this.device === 'pad') this.device = 'kbm'; });
   }
 
-  async lock() {
-    if (this.device === 'touch') return;
-    try {
-      // raw (unaccelerated) mouse input where supported
-      await (this.target as any).requestPointerLock(settings.rawInput ? { unadjustedMovement: true } : undefined);
-    } catch {
-      try { await (this.target as any).requestPointerLock(); } catch { /* ignore */ }
-    }
+  private mouseDelta(dx: number, dy: number, t: number) {
+    if (!this.locked) return;
+    this.stats.events++;
+    // settle window: browsers may report the pre-lock cursor jump right after locking
+    if (performance.now() - this.lockedAt < 60) { this.stats.dropped++; return; }
+    // reject physically impossible single-event spikes (Chrome pointer-lock bug)
+    const gap = Math.max(1, Math.min(50, t - this.lastMoveT));
+    this.lastMoveT = t;
+    const limit = 120 + gap * 60;
+    if (Math.abs(dx) > limit || Math.abs(dy) > limit) { this.stats.dropped++; return; }
+    this.device = 'kbm';
+    const k = 0.0022 * settings.sensitivity;
+    this.lookX -= dx * k;
+    this.lookY -= dy * k * (settings.invertY ? -1 : 1);
   }
-  unlock() { if (document.pointerLockElement) document.exitPointerLock(); }
+
+  /** Request pointer lock (raw input when enabled & supported, with a reliable fallback). */
+  async lock(): Promise<boolean> {
+    if (this.device === 'touch' || this.locked) return this.locked;
+    this.wantLock = true;
+    const el = this.target as any;
+    try {
+      const p = el.requestPointerLock(settings.rawInput ? { unadjustedMovement: true } : undefined);
+      if (p && typeof p.then === 'function') await p;
+    } catch (err: any) {
+      // NotSupportedError => raw input unavailable on this platform: retry without it.
+      if (err?.name === 'NotSupportedError') {
+        try { const p = el.requestPointerLock(); if (p?.then) await p; } catch { this.wantLock = false; this.onAction('lock-failed'); return false; }
+      } else { this.wantLock = false; this.onAction('lock-failed'); return false; }
+    }
+    return true;
+  }
+  unlock() { this.wantLock = false; if (document.pointerLockElement) document.exitPointerLock(); }
+
+  /** Drop every held key, button, toggle and pending look delta. */
+  releaseAll() {
+    this.keys.clear(); this.tapped.clear();
+    this.mouseButtons = 0; this.mouseTapped = 0;
+    this.touch.buttons = 0; this.touch.pulse = 0; this.touch.moveX = 0; this.touch.moveY = 0; this.touch.sprint = false;
+    this.lookX = 0; this.lookY = 0;
+    this.resetToggles();
+  }
 
   private key(e: KeyboardEvent, down: boolean) {
     const k = settings.keys;
-    if (this.enabled && (e.code === 'Tab' || e.code === k.jump || e.code === k.scoreboard)) e.preventDefault();
+    if (this.enabled) {
+      // stop the browser acting on game keys (scrolling, quick-find, focus changes, history nav)
+      const bound = Object.values(k).includes(e.code);
+      if (bound || e.code === 'Tab' || e.code === 'Space' || e.code === 'Quote' || e.code === 'Slash' || e.code === 'Backspace' || e.code === 'F3') e.preventDefault();
+    }
     if (down && e.repeat) return;
     if (down) { this.keys.add(e.code); this.tapped.add(e.code); this.device = 'kbm'; } else this.keys.delete(e.code);
     if (!this.enabled) return;
     if (e.code === k.scoreboard) this.onAction(down ? 'scoreboard-down' : 'scoreboard-up');
     if (down && e.code === k.crouch && settings.toggleCrouch) this.crouchToggled = !this.crouchToggled;
     if (down && e.code === k.sprint && settings.toggleSprint) this.sprintToggled = !this.sprintToggled;
-    if (down && e.code === 'F3') { this.onAction('debug'); e.preventDefault(); }
+    if (down && e.code === k.inspect) this.onAction('inspect');
+    if (down && e.code === 'F3') this.onAction('debug');
     if (down && e.code === 'KeyP') this.onAction('pause');
   }
 
   private pollPad() {
     const pads = navigator.getGamepads?.() ?? [];
     let gp: Gamepad | null = null;
-    for (const p of pads) if (p && p.connected) { gp = p; break; }
+    // keep using the pad that was last actively used; otherwise the first "standard" mapping pad
+    if (this.padIndex >= 0) gp = pads[this.padIndex] ?? null;
+    if (!gp) for (const p of pads) if (p && p.connected && p.mapping === 'standard') { gp = p; break; }
     const P = this.pad;
     P.connected = !!gp;
-    if (!gp) { P.buttons = 0; P.moveX = P.moveY = P.lookX = P.lookY = 0; return; }
+    if (!gp) { P.buttons = 0; P.moveX = P.moveY = P.lookX = P.lookY = 0; P.active = false; return; }
     const dz = settings.padDeadzone;
-    const axis = (v: number) => (Math.abs(v) < dz ? 0 : Math.sign(v) * ((Math.abs(v) - dz) / (1 - dz)));
-    P.moveX = axis(gp.axes[0] ?? 0); P.moveY = -axis(gp.axes[1] ?? 0);
-    const lx = axis(gp.axes[2] ?? 0), ly = axis(gp.axes[3] ?? 0);
-    // response curve for fine aim
-    P.lookX = Math.sign(lx) * lx * lx; P.lookY = Math.sign(ly) * ly * ly;
+    // radial deadzone (prevents drift on one axis leaking through)
+    const stick = (x: number, y: number): [number, number] => {
+      const m = Math.hypot(x, y);
+      if (m < dz) return [0, 0];
+      const s = Math.min(1, (m - dz) / (1 - dz)) / m;
+      return [x * s, y * s];
+    };
+    const [mx, my] = stick(gp.axes[0] ?? 0, gp.axes[1] ?? 0);
+    const [lx, ly] = stick(gp.axes[2] ?? 0, gp.axes[3] ?? 0);
     const b = (i: number) => !!gp!.buttons[i]?.pressed || (gp!.buttons[i]?.value ?? 0) > 0.4;
     let btn = 0;
     if (b(0)) btn |= BTN.JUMP;
@@ -104,17 +172,29 @@ export class Input {
     if (b(2)) btn |= BTN.RELOAD;
     if (b(3)) btn |= BTN.SWAP;
     if (b(11)) btn |= BTN.USE;
+    // The pad only takes over after deliberate input: a button, or a stick pushed well past the deadzone.
+    const deliberate = btn !== 0 || Math.hypot(mx, my) > 0.45 || Math.hypot(lx, ly) > 0.45;
+    if (deliberate && !P.active) { P.active = true; this.padIndex = gp.index; }
+    if (deliberate && this.device !== 'touch') this.device = 'pad';
+    if (!P.active) { P.buttons = 0; P.moveX = P.moveY = P.lookX = P.lookY = 0; return; }
+    P.moveX = mx; P.moveY = -my;
+    // response curve for fine aim
+    const lm = Math.hypot(lx, ly);
+    const curve = lm > 0 ? (lm * lm) / lm : 0;
+    P.lookX = lx * curve; P.lookY = ly * curve;
     const prev = P.buttons;
     P.buttons = btn;
     if (b(9) && !(prev & 0x10000)) this.onAction('pause');
     if (b(9)) P.buttons |= 0x10000;
-    if (btn || P.moveX || P.moveY || lx || ly) this.device = this.device === 'touch' ? 'touch' : 'pad';
+    if (b(8) && !(prev & 0x20000)) this.onAction('scoreboard-down');
+    if (!b(8) && prev & 0x20000) this.onAction('scoreboard-up');
+    if (b(8)) P.buttons |= 0x20000;
   }
 
   /** Called once per frame: integrates gamepad look into the look accumulators. */
   frame(dt: number, adsMul: number) {
     this.pollPad();
-    if (this.pad.connected) {
+    if (this.pad.active && this.device === 'pad') {
       const speed = 3.6 * settings.padSensitivity * adsMul;
       this.lookX -= this.pad.lookX * speed * dt;
       this.lookY -= this.pad.lookY * speed * dt * 0.75 * (settings.invertY ? -1 : 1);
@@ -151,7 +231,7 @@ export class Input {
     const mouse = this.mouseButtons | this.mouseTapped;
     this.mouseTapped = 0;
     if (has(k.jump)) b |= BTN.JUMP;
-    if (settings.toggleCrouch ? this.crouchToggled : has(k.crouch) || has('KeyC')) b |= BTN.CROUCH;
+    if (settings.toggleCrouch ? this.crouchToggled : has(k.crouch)) b |= BTN.CROUCH;
     if (has(k.reload)) b |= BTN.RELOAD;
     if (has(k.swap)) b |= BTN.SWAP;
     if (has(k.slot1)) b |= BTN.SLOT1;

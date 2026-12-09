@@ -11,10 +11,10 @@ const b: B = [];
 
 // ground & enclosure
 b.push(box(0, -1, -35, 150, 1, 150, 'floor_grid', BF.NO_WALLRUN));
-b.push(...wall('x', -75, 75, -110, 0, 14, 2, 'panel_dark'));
-b.push(...wall('x', -75, 75, 40, 0, 14, 2, 'panel_dark'));
-b.push(...wall('z', -110, 40, -75, 0, 14, 2, 'panel_dark'));
-b.push(...wall('z', -110, 40, 75, 0, 14, 2, 'panel_dark'));
+b.push(...wall('x', -75, 75, -110, 0, 14, 2, 'panel_grey'));
+b.push(...wall('x', -75, 75, 40, 0, 14, 2, 'panel_grey'));
+b.push(...wall('z', -110, 40, -75, 0, 14, 2, 'panel_grey'));
+b.push(...wall('z', -110, 40, 75, 0, 14, 2, 'panel_grey'));
 b.push(clip(0, 14, -110, 150, 30, 2));
 b.push(clip(0, 14, 40, 150, 30, 2), clip(-75, 14, -35, 2, 30, 150), clip(75, 14, -35, 2, 30, 150));
 // light strips on enclosure walls
@@ -87,7 +87,7 @@ export const RANGE: MapDef = {
   tagline: 'Zero your sights. Learn every move.',
   theme: {
     skyTop: '#1b2433', skyHorizon: '#6b7a8f', skyBottom: '#2a3038', fog: '#5f6b7b', fogNear: 60, fogFar: 260,
-    sun: '#fff1dc', sunIntensity: 2.2, sunDir: [0.4, 0.8, 0.35], hemiSky: '#b9c7dc', hemiGround: '#3a3f47', hemiIntensity: 1.1, exposure: 1.0,
+    sun: '#fff1dc', sunIntensity: 2.2, sunDir: [0.4, 0.8, 0.35], hemiSky: '#b9c7dc', hemiGround: '#4a4f57', hemiIntensity: 1.0, exposure: 1.05, clouds: 0.55, cloudTint: '#c3ccd8', envIntensity: 0.65,
   },
   brushes: b,
   spawns: [{ p: [-20, 0.4, 8], yaw: 0 }],

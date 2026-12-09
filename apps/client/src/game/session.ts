@@ -92,15 +92,16 @@ export class GameSession {
     r.scene.add(this.mapGroup, this.sky, this.fx.group, this.players.group);
     r.applyTheme(map.theme);
     this.vm = new ViewModel(r.camera);
-    r.vmScene.add(this.vm.root);
+    this.vm.attachTo(r.vmScene);
     this.fx.density = settings.quality === 'low' ? 0.5 : 1;
     this.ws = newWeaponState(settings.loadout[0] as WeaponId, settings.loadout[1] as WeaponId);
+    this.vm.preload(WEAPON_IDS);
     t.onSnapshot = (s) => this.onSnapshot(s);
     t.onRoster = (list) => { for (const e of list) this.roster.set(e.id, e); for (const id of [...this.roster.keys()]) if (!list.find((e) => e.id === id)) this.roster.delete(id); hud.setRoster(list, t.localId, t.cfg.mode); };
     if (t.cfg.mode === 'trial') {
       this.ghost = loadGhost(map.id);
       if (this.ghost) {
-        this.ghostMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.0, 4, 8), new THREE.MeshBasicMaterial({ color: '#c6ff2e', transparent: true, opacity: 0.22, depthWrite: false }));
+        this.ghostMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.0, 4, 8), new THREE.MeshBasicMaterial({ color: '#7a9cc0', transparent: true, opacity: 0.25, depthWrite: false }));
         this.ghostMesh.visible = false;
         r.scene.add(this.ghostMesh);
       }
@@ -279,7 +280,10 @@ export class GameSession {
   // ---------------------------------------------------------------- per-frame
   frame(dt: number) {
     this.time += dt;
-    const adsMul = 1 + (settings.adsSensitivity * (activeDef(this.ws).adsFov) - 1) * this.ws.ads;
+    const adsDef = activeDef(this.ws);
+    const adsSens = adsDef.cls === 'SNIPER' ? settings.scopeSensitivity : settings.adsSensitivity;
+    // zoom-normalised: aim speed on screen stays consistent when the FOV narrows
+    const adsMul = 1 + (adsSens * adsDef.adsFov - 1) * this.ws.ads;
     this.input.frame(dt, adsMul);
     let [lx, ly] = this.input.consumeLook();
     if (this.alive && !this.paused) {
@@ -562,7 +566,7 @@ export class GameSession {
       weapon: def.name, cls: def.cls, mag: this.ws.mags[this.ws.active], magSize: def.mag, reload: this.ws.reload > 0,
       reloadK: this.ws.reload > 0 ? 1 - this.ws.reload / (def.perShell ?? (this.ws.mags[this.ws.active] === 0 ? def.reloadEmpty : def.reload)) : 0,
       secondary: WEAPONS[this.ws.slots[this.ws.active === 0 ? 1 : 0]].name,
-      spreadPx: spread * pxPerDeg, ads: this.ws.ads, scope: !!(def.cls === 'SNIPER' && this.ws.ads > 0.85),
+      spreadPx: spread * pxPerDeg, ads: this.ws.ads, scope: this.vm.scoped,
       speed: lenXZ(this.mv.vel), state: this.mv.state,
       timeLeft: s?.timeLeft ?? 0, teamScores: s?.teamScores ?? [0, 0], phase: s?.phase ?? 'live',
       ping: this.t.ping, fps: 0, drawCalls: this.r.info.calls, tris: this.r.info.tris, scale: this.r.info.scale,
@@ -602,7 +606,7 @@ export class GameSession {
     audio.stopLoops();
     this.r.scene.remove(this.mapGroup, this.sky, this.fx.group, this.players.group);
     if (this.ghostMesh) this.r.scene.remove(this.ghostMesh);
-    this.r.vmScene.remove(this.vm.root);
+    this.vm.detach(this.r.vmScene);
     this.mapGroup.traverse((o) => { if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose(); });
     this.mats.dispose();
     this.t.close();
