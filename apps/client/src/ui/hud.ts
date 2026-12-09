@@ -57,8 +57,8 @@ export class Hud {
       r('trial', h('div', { class: 'hud-trial hidden' },
         r('trialTime', h('div', { class: 'trial-time mono' }, '0:00.000')),
         r('trialSub', h('div', { class: 'trial-sub' }, 'Move to start')),
-        this.trialRows,
       )),
+      this.trialRows,
       r('range', h('div', { class: 'hud-range hidden' },
         h('div', { class: 'stat' }, h('label', null, 'DPS'), r('dps', h('b', { class: 'mono' }, '0'))),
         h('div', { class: 'stat' }, h('label', null, 'Last hit'), r('lastHit', h('b', { class: 'mono' }, '—'))),
@@ -113,6 +113,7 @@ export class Hud {
   setMode(mode: ModeId, map: MapDef) {
     this.mode = mode;
     this.els.trial.classList.toggle('hidden', mode !== 'trial');
+    this.trialRows.classList.toggle('hidden', mode !== 'trial');
     this.els.range.classList.toggle('hidden', mode !== 'range');
     this.els.top.classList.toggle('hidden', mode === 'trial' || mode === 'range');
     clear(this.trialRows);
