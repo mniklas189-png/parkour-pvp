@@ -172,7 +172,7 @@ b.push(box(-5, S, -12.5, 2, 1.1, 0.6, 'concrete'), box(6, S, 12.5, 2, 1.1, 0.6, 
 // ------------------------------------------------------------ E: stepped office terraces
 {
   b.push(...tower(39, 0, 26, 24, 4, 'concrete_warm', { windows: 'window_warm', y: S, parapet: 0 }));
-  b.push(...tower(42, 0, 20, 24, 8, 'concrete_warm', { windows: 'window_cool', y: S, parapet: 0 }));
+  b.push(...tower(37, 0, 10, 24, 8, 'concrete_warm', { windows: 'window_cool', y: S, parapet: 0 }));
   b.push(...tower(47, 0, 10, 24, 12, 'concrete_warm', { windows: 'window_cool', y: S }));
   // front glass band on tier 1
   b.push(decor(25.97, S + 0.8, 0, 0.06, 2.4, 20, 'glass'));
@@ -259,7 +259,7 @@ b.push(...catwalk('z', -24, -12, 33, S + 8, 2.4, { mat: 'grate', legs: 0 }));
 
 const spawns: SpawnDef[] = [
   { p: [-8, S, -14], yaw: 135, team: 0 }, { p: [-14, S, 8], yaw: -45, team: 0 }, { p: [8, S, -14], yaw: -135, team: 1 }, { p: [14, S, 8], yaw: 45, team: 1 },
-  { p: [-42, S, -31.5], yaw: 0, team: 0 }, { p: [-40, S, 2], yaw: -90, team: 0 }, { p: [-30, S, 34], yaw: 180, team: 0 }, { p: [-44, S + 10.1, 36], yaw: -90, team: 0 },
+  { p: [-42, S, -31.5], yaw: 0, team: 0 }, { p: [-40, S, 2], yaw: -90, team: 0 }, { p: [-30, S, 34], yaw: 180, team: 0 }, { p: [-35.3, 6.35, 34.4], yaw: -90, team: 0 },
   { p: [-0, S, -40], yaw: 0, team: 0 }, { p: [8, S + 7, 38], yaw: -90, team: 1 },
   { p: [19.5, 0, -40], yaw: 180, team: 1 }, { p: [28.5, S + 4.1, -3], yaw: 90, team: 1 }, { p: [40, S, 40], yaw: 135, team: 1 }, { p: [46, S + 11.1, -32], yaw: 90, team: 1 },
   { p: [-36, S + 8, -2], yaw: -90, team: 0 }, { p: [8, S + 5.45, -28], yaw: 180, team: 1 },

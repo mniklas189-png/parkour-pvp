@@ -97,14 +97,16 @@ export class GameSession {
     this.ws = newWeaponState(settings.loadout[0] as WeaponId, settings.loadout[1] as WeaponId);
     this.vm.preload(WEAPON_IDS);
     t.onSnapshot = (s) => this.onSnapshot(s);
-    t.onRoster = (list) => { for (const e of list) this.roster.set(e.id, e); for (const id of [...this.roster.keys()]) if (!list.find((e) => e.id === id)) this.roster.delete(id); hud.setRoster(list, t.localId, t.cfg.mode); };
+    t.onRoster = (list) => {
+      this.roster.clear();
+      for (const entry of list) this.roster.set(entry.id, entry);
+      hud.setRoster(list, t.localId, t.cfg.mode);
+    };
     if (t.cfg.mode === 'trial') {
       this.ghost = loadGhost(map.id);
-      if (this.ghost) {
-        this.ghostMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.0, 4, 8), new THREE.MeshBasicMaterial({ color: '#7a9cc0', transparent: true, opacity: 0.25, depthWrite: false }));
-        this.ghostMesh.visible = false;
-        r.scene.add(this.ghostMesh);
-      }
+      this.ghostMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.0, 4, 8), new THREE.MeshBasicMaterial({ color: '#7a9cc0', transparent: true, opacity: 0.25, depthWrite: false }));
+      this.ghostMesh.visible = false;
+      r.scene.add(this.ghostMesh);
     }
     this.seed = (t.localId * 2654435761) >>> 0;
     hud.setMode(t.cfg.mode, map);
@@ -235,7 +237,11 @@ export class GameSession {
         break;
       case EvType.Phase:
         if (e.phase === 'ended') this.finish(e.winner, e.winnerTeam);
-        else { this.ended = false; this.hud.hideEnd(); }
+        else {
+          this.ended = false;
+          this.hits = this.shotsFired = this.heads = this.streak = 0;
+          this.hud.hideEnd();
+        }
         break;
       case EvType.Join:
         if (e.id !== me) this.hud.notice(`${e.name} joined`);
@@ -249,7 +255,7 @@ export class GameSession {
   private finish(winner: number, winnerTeam: number) {
     if (this.ended) return;
     this.ended = true;
-    const list = [...this.roster.values()].sort((a, b) => b.score - a.score || b.kills - a.kills);
+    const list = [...this.roster.values()];
     const meE = this.roster.get(this.t.localId);
     const myTeam = meE?.team ?? 0;
     const won = this.t.cfg.mode === 'tdm' ? winnerTeam === myTeam : winner === this.t.localId;
@@ -279,12 +285,12 @@ export class GameSession {
 
   // ---------------------------------------------------------------- per-frame
   frame(dt: number) {
-    this.time += dt;
+    if (!(this.paused && this.t.kind === 'local')) this.time += dt;
     const adsDef = activeDef(this.ws);
     const adsSens = adsDef.cls === 'SNIPER' ? settings.scopeSensitivity : settings.adsSensitivity;
     // zoom-normalised: aim speed on screen stays consistent when the FOV narrows
     const adsMul = 1 + (adsSens * adsDef.adsFov - 1) * this.ws.ads;
-    this.input.frame(dt, adsMul);
+    this.input.frame(dt);
     let [lx, ly] = this.input.consumeLook();
     if (this.alive && !this.paused) {
       const assist = this.aimAssist(dt, lx !== 0 || ly !== 0);
@@ -334,8 +340,9 @@ export class GameSession {
    */
   private aimAssist(dt: number, looking: boolean): number {
     if (!settings.aimAssist || this.input.device === 'kbm') return 1;
+    const touch = this.input.device === 'touch';
     const cam = this.r.camera;
-    let best: NetPlayer | null = null, bestAng = 0.09;
+    let best: NetPlayer | null = null, bestAng = touch ? 0.055 : 0.09;
     const ex = cam.position.x, ey = cam.position.y, ez = cam.position.z;
     for (const [id, buf] of this.interp) {
       if (id === this.t.localId || !buf.length || this.isFriendly(id)) continue;
@@ -357,11 +364,11 @@ export class GameSession {
     if (looking || Math.abs(mx) + Math.abs(my) > 0.2) {
       const dx = best.x - ex, dy = best.y + 1.25 - ey, dz = best.z - ez;
       const d = Math.hypot(dx, dy, dz);
-      const k = Math.min(1, dt * 3.2);
+      const k = Math.min(1, dt * (touch ? 1.6 : 3.2));
       this.viewYaw += wrap(Math.atan2(-dx, -dz) - this.viewYaw) * k * 0.35;
       this.viewPitch += (Math.asin(dy / d) - this.viewPitch) * k * 0.25;
     }
-    return 0.6;
+    return touch ? 0.85 : 0.6;
   }
 
   private tick() {

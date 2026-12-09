@@ -44,7 +44,6 @@ export class Input {
   onAction: (a: UiAction) => void = () => {};
   enabled = false;
   private lockedAt = 0;
-  private lastMoveT = 0;
   private wantLock = false;
   /** Telemetry for the debug overlay / tests. */
   stats = { dropped: 0, events: 0 };
@@ -73,24 +72,28 @@ export class Input {
     });
     document.addEventListener('pointerlockerror', () => { if (this.wantLock) this.onAction('lock-failed'); this.wantLock = false; });
     // Prefer pointerrawupdate (high-frequency, lowest latency) and fall back to mousemove.
-    const onMove = (e: MouseEvent) => this.mouseDelta(e.movementX, e.movementY, e.timeStamp);
+    const onMove = (e: MouseEvent) => this.mouseDelta(e.movementX, e.movementY);
     if ('onpointerrawupdate' in window) {
       this.rawActive = true;
-      document.addEventListener('pointerrawupdate' as any, (e: PointerEvent) => { if (e.pointerType === 'mouse') onMove(e); });
+      document.addEventListener('pointerrawupdate' as any, (e: PointerEvent) => {
+        if (e.pointerType !== 'mouse') return;
+        const samples = e.getCoalescedEvents?.();
+        if (samples?.length) samples.forEach(onMove);
+        else onMove(e);
+      });
     } else document.addEventListener('mousemove', onMove);
     window.addEventListener('gamepadconnected', () => { this.pad.connected = true; });
     window.addEventListener('gamepaddisconnected', () => { this.pad.connected = false; this.pad.active = false; this.padIndex = -1; if (this.device === 'pad') this.device = 'kbm'; });
   }
 
-  private mouseDelta(dx: number, dy: number, t: number) {
+  private mouseDelta(dx: number, dy: number) {
     if (!this.locked) return;
     this.stats.events++;
     // settle window: browsers may report the pre-lock cursor jump right after locking
     if (performance.now() - this.lockedAt < 60) { this.stats.dropped++; return; }
     // reject physically impossible single-event spikes (Chrome pointer-lock bug)
-    const gap = Math.max(1, Math.min(50, t - this.lastMoveT));
-    this.lastMoveT = t;
-    const limit = 120 + gap * 60;
+    // A long pause between events must not let a cursor warp through.
+    const limit = 180;
     if (Math.abs(dx) > limit || Math.abs(dy) > limit) { this.stats.dropped++; return; }
     this.device = 'kbm';
     const k = 0.0022 * settings.sensitivity;
@@ -173,7 +176,7 @@ export class Input {
     if (b(3)) btn |= BTN.SWAP;
     if (b(11)) btn |= BTN.USE;
     // The pad only takes over after deliberate input: a button, or a stick pushed well past the deadzone.
-    const deliberate = btn !== 0 || Math.hypot(mx, my) > 0.45 || Math.hypot(lx, ly) > 0.45;
+    const deliberate = b(8) || b(9) || btn !== 0 || Math.hypot(mx, my) > 0.45 || Math.hypot(lx, ly) > 0.45;
     if (deliberate && !P.active) { P.active = true; this.padIndex = gp.index; }
     if (deliberate && this.device !== 'touch') this.device = 'pad';
     if (!P.active) { P.buttons = 0; P.moveX = P.moveY = P.lookX = P.lookY = 0; return; }
@@ -192,10 +195,10 @@ export class Input {
   }
 
   /** Called once per frame: integrates gamepad look into the look accumulators. */
-  frame(dt: number, adsMul: number) {
+  frame(dt: number) {
     this.pollPad();
     if (this.pad.active && this.device === 'pad') {
-      const speed = 3.6 * settings.padSensitivity * adsMul;
+      const speed = 3.6 * settings.padSensitivity;
       this.lookX -= this.pad.lookX * speed * dt;
       this.lookY -= this.pad.lookY * speed * dt * 0.75 * (settings.invertY ? -1 : 1);
     }
@@ -241,7 +244,7 @@ export class Input {
     if (settings.toggleAds ? this.adsToggled : mouse & 4) b |= BTN.ADS;
     const sprintKey = settings.toggleSprint ? this.sprintToggled : has(k.sprint);
     const [, fwd] = this.move();
-    if (sprintKey || this.touch.sprint || ((settings.autoSprint || this.device !== 'kbm') && fwd > 0.6)) b |= BTN.SPRINT;
+    if (sprintKey || this.touch.sprint || (settings.autoSprint && fwd > 0.6)) b |= BTN.SPRINT;
     if (settings.toggleSprint && fwd <= 0) this.sprintToggled = false;
     this.tapped.clear();
     return b;

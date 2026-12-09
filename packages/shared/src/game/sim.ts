@@ -300,8 +300,7 @@ export class GameSim {
     if (this.phase === 'ended') return;
     this.phase = 'ended';
     this.phaseT = this.cfg.intermission ?? 0;
-    let winner = -1, best = -1;
-    for (const p of this.players.values()) if (!p.isDummy && p.kills > best) { best = p.kills; winner = p.id; }
+    const winner = this.roster()[0]?.id ?? -1;
     const winnerTeam = this.cfg.mode === 'tdm' ? (this.teamScores[0] === this.teamScores[1] ? -1 : this.teamScores[0] > this.teamScores[1] ? 0 : 1) : -1;
     this.events.push({ t: EvType.Phase, phase: 'ended', winner, winnerTeam });
   }
@@ -436,7 +435,7 @@ export class GameSim {
       if (p.isDummy) continue;
       out.push({ id: p.id, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths, score: p.score, ping: p.ping, bot: p.isBot });
     }
-    return out.sort((a, b) => b.score - a.score || b.kills - a.kills);
+    return out.sort((a, b) => this.cfg.mode === 'ffa' ? b.kills - a.kills || b.score - a.score : b.score - a.score || b.kills - a.kills);
   }
 }
 

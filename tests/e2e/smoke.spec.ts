@@ -15,7 +15,7 @@ async function boot(page: Page) {
 test('main menu navigation works', async ({ page }) => {
   const errors = await boot(page);
   await page.getByRole('button', { name: /Play/ }).click();
-  await expect(page.getByText('Choose your run')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Practice Range/ })).toBeVisible();
   await page.getByText('Free for All', { exact: true }).first().click();
   await expect(page.getByText('Bot difficulty')).toBeVisible();
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
@@ -45,13 +45,18 @@ for (const mapId of ['urban', 'industrial', 'arena']) {
 test('practice range registers hits', async ({ page }) => {
   const errors = await boot(page);
   await page.evaluate(() => (window as any).__vr.startLocal({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true }));
-  await page.waitForTimeout(1500);
-  await page.evaluate(async () => {
+  await page.waitForFunction(() => (window as any).__vr.session.alive);
+  await page.evaluate(() => {
     const s = (window as any).__vr.session;
-    s.viewPitch = -0.02; s.input.mouseButtons = 1;
-    await new Promise((r) => setTimeout(r, 1500));
-    s.input.mouseButtons = 0;
+    s.input.mouseButtons = 4;
   });
+  await page.waitForFunction(() => (window as any).__vr.session.ws.ads >= 0.99);
+  await page.evaluate(() => {
+    const s = (window as any).__vr.session;
+    s.viewPitch = Math.atan2(1.2 - s.r.camera.position.y, 44.5);
+    s.input.mouseButtons = 5;
+  });
+  await page.waitForFunction(() => (window as any).__vr.session.hits > 0);
   const hits = await page.evaluate(() => (window as any).__vr.session.hits);
   expect(hits).toBeGreaterThan(0);
   expect(errors).toEqual([]);

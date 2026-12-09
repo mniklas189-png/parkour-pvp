@@ -14,7 +14,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "validate:maps": "tsx tools/validate-maps.ts",
-    "balance": "tsx tools/balance-report.ts",
+    "balance": "vitest run tests/unit/weapons.test.ts -t \"prints a TTK table\"",
     "smoke": "playwright test",
     "ci": "npm run typecheck && npm test && npm run validate:maps && npm run build && npm run build:server"
   },

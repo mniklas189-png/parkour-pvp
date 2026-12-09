@@ -560,7 +560,7 @@ export class App {
           toggle('Gyro aiming', 'gyro'), slider('Gyro sensitivity', 'gyroSensitivity', 0.2, 3, 0.05),
           toggle('Aim assist', 'aimAssist', S, undefined, 'Touch & controller only — never applies to mouse'),
           slider('Controller sensitivity', 'padSensitivity', 0.2, 3, 0.05), slider('Stick deadzone', 'padDeadzone', 0.02, 0.4, 0.01),
-          h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn small', onclick: () => { this.hideUi(); this.touch.startEditing(() => { this.stack = [this.mainMenu, this.settingsMenu]; this.render(); }); } }, 'Edit touch layout')),
+          h('div', { class: 'row', style: 'margin-top:16px' }, h('button', { class: 'btn small', onclick: () => { const previousStack = this.stack; this.hideUi(); this.touch.startEditing(() => { this.stack = previousStack; this.render(); }); } }, 'Edit touch layout')),
         );
         break;
       case 'game': {

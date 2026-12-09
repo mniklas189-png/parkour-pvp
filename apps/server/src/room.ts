@@ -1,6 +1,6 @@
 import { WebSocket } from 'ws';
 import {
-  GameSim, getMap, MatchConfig, DEFAULT_MATCH, Writer, encodeSnapshot, SimEvent, ServerMsg, RoomInfo, WeaponId, MAPS, BotSkill,
+  EvType, GameSim, getMap, MatchConfig, DEFAULT_MATCH, Writer, encodeSnapshot, SimEvent, ServerMsg, RoomInfo, WeaponId, MAPS, BotSkill,
 } from '@vr/shared';
 
 export const MAX_PLAYERS = 12;
@@ -96,6 +96,10 @@ export class Room {
   tick() {
     this.sim.step();
     for (const e of this.sim.events) this.pendingEvents.push(e);
+    if (++this.rosterT >= 60 || this.sim.events.some(e => e.t === EvType.Phase)) {
+      this.rosterT = 0;
+      this.broadcastRoster();
+    }
     if (this.sim.tick % SNAPSHOT_EVERY === 0) {
       for (const c of this.clients.values()) {
         const p = this.sim.players.get(c.id);
@@ -106,7 +110,6 @@ export class Room {
       }
       this.pendingEvents.length = 0;
     }
-    if (++this.rosterT >= 60) { this.rosterT = 0; this.broadcastRoster(); }
   }
 
   broadcastRoster() {
