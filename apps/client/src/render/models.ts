@@ -62,3 +62,18 @@ export function weaponIfReady(id: WeaponId): THREE.Group | null {
   loadWeapon(id).then((g) => ready.set(id, g)).catch(() => {});
   return null;
 }
+
+/** Third-person LOD (decimated in Blender, weapon only) for other players' avatars. */
+const tpCache = new Map<WeaponId, THREE.Group | 'loading'>();
+export function tpWeaponIfReady(id: WeaponId): THREE.Group | null {
+  const c = tpCache.get(id);
+  if (c && c !== 'loading') return c;
+  if (!c) {
+    tpCache.set(id, 'loading');
+    getLoader().loadAsync(`${BASE}models/weapons/${id}_tp.glb`).then((g) => {
+      g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; } });
+      tpCache.set(id, g.scene);
+    }).catch(() => tpCache.delete(id));
+  }
+  return null;
+}

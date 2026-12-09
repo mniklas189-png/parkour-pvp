@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { NetPlayer, MoveState, MOVE, WEAPON_IDS } from '@vr/shared';
 import { settings } from '../engine/settings';
-import { weaponIfReady } from './models';
+import { tpWeaponIfReady } from './models';
 import { WeaponId } from '@vr/shared';
 
 /**
@@ -181,7 +181,7 @@ export class PlayerViews {
   /** Third-person weapon: the same Blender model as first person (body mesh only, shared geometry). */
   private syncGun(a: Avatar, id: WeaponId) {
     if (!a.parts.gun || a.gunId === id) return;
-    const src = weaponIfReady(id);
+    const src = tpWeaponIfReady(id);
     if (!src) return;
     const body = src.getObjectByName('body');
     if (!body) return;

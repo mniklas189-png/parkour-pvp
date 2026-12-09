@@ -9,7 +9,7 @@ A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and
 ## Features
 
 - **Movement:** sprint, slide and slide-jump, wall run and wall jump, double jump, mantle and vault, crouch, Source-style air strafing and bunny hopping (jump buffering + coyote time), jump pads, and momentum that carries between all of them.
-- **Gunplay:** 7 original weapons across 5 classes (AR, burst AR, SMG, shotgun, sniper, 2 pistols). Learnable recoil patterns, ADS, hip-fire and movement-based spread, headshot multipliers, damage falloff, hitmarkers, kill confirms, damage numbers and spatial audio.
+- **Gunplay:** 7 original weapons across 5 classes (AR, burst AR, SMG, shotgun, sniper, 2 pistols), modeled in Blender with first-person arms, working optics (see-through reflex/holo/prism sights, iron sights, magnified scope) and procedural fire/reload/equip/inspect animations. Learnable recoil patterns, ADS, hip-fire and movement-based spread, headshot multipliers, damage falloff, hitmarkers, kill confirms, damage numbers and spatial audio.
 - **Maps:** *Meridian* (urban district), *Kiln Works* (industrial complex), *Halcyon* (futuristic arena), plus the *Proving Grounds* practice range.
 - **Modes:** Free for All, Team Deathmatch, Parkour Time Trials (personal records, splits and ghost runs), Practice Range, offline matches vs bots (3 difficulties), and online public and private rooms with codes and invite links.
 - **Netcode:** an authoritative 60 Hz server with client-side prediction and reconciliation, entity interpolation, lag-compensated hitscan, input validation and rate limiting.
@@ -23,14 +23,19 @@ A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and
 | Move | WASD | Left stick | Left-side floating stick (push past ring = sprint) |
 | Look | Mouse | Right stick | Drag right side / gyro |
 | Jump / double jump / wall jump | Space | A | JUMP |
-| Crouch / slide | Ctrl or C | B | SLIDE |
+| Crouch / slide | C | B | SLIDE |
 | Sprint | Shift (auto-sprint on by default) | L3 | — |
 | Fire / Aim | LMB / RMB | RT / LT | FIRE / AIM |
 | Reload / Swap | R / Q (1, 2) | X / Y | RLD / SWAP |
 | Restart trial | F | R3 | RESET |
+| Inspect weapon | T | — | — |
 | Scoreboard / Pause | Tab / Esc | Back / Start | TAB / II |
 
 Wall-run happens automatically when you jump at a wall with speed while holding forward. Mantles trigger when you push into a ledge mid-air, and vaults when you jump at waist-high cover while sprinting.
+
+## Mouse input notes
+
+The game requests raw (unaccelerated) pointer-lock input. Chrome and Edge on Windows/macOS grant it. Firefox and Chrome on Linux don't, and the operating system's pointer speed then applies. If very slow mouse movements don't turn the camera, your OS pointer speed is below its default. Each sensor count becomes less than one pixel, and the browser rounds it to zero before the game sees it. Set the OS pointer speed to default (KDE/GNOME: 0 with the flat profile) and use the in-game sensitivity instead. Press F3 in a match to see the active mouse mode.
 
 ## Repository layout
 
@@ -38,7 +43,8 @@ Wall-run happens automatically when you jump at a wall with speed while holding 
 packages/shared   Pure TypeScript simulation: movement, physics, weapons, maps, bots, game rules, protocol
 apps/client       Vite + Three.js browser client (rendering, input, audio, UI)
 apps/server       Node + ws authoritative game server
-tools/            Map validator
+tools/            Map validator, visual QA screenshots (shots.mjs), GPU benchmark (bench.mjs)
+art/blender/      Weapon sources: modeling library + build script, .blend files
 tests/            Unit, simulation, protocol and Playwright browser tests
 docs/             Development, deployment, architecture, content and Unity-port guides
 ```

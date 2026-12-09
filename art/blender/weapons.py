@@ -66,6 +66,9 @@ def finish(wid, body_parts, parts, arms, extras, sight, reticle, muzzle, render=
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT_BLEND, f'{wid}.blend'))
     if export:
         export_glb(os.path.join(OUT_GLB, f'{wid}.glb'), objs)
+        fp_tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in [body] + [p for p in parts if p] + arms)
+        tp_tris = export_tp(os.path.join(OUT_GLB, f'{wid}_tp.glb'), body, parts)
+        print(f'TRIS {wid}: first-person {fp_tris}, third-person {tp_tris}')
     if render:
         setup_render()
         render_thumb(os.path.join(OUT_THUMB, f'{wid}.webp'), center, dist, hide=arms + [o for o in objs if o.type == 'EMPTY'])

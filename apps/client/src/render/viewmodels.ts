@@ -238,7 +238,7 @@ export class ViewModel {
     pos.z += kz * (1 - ads * 0.5) + (insA * 0.06 + insB * 0.04) * free;
     rig.root.position.copy(pos);
     const rx = rig.aimPitch * ads + kr * (1 - ads * 0.55) + (sp * -0.22 - relTilt * 0.25 + insA * 0.25 - insB * 0.15) * free + sw * -0.7;
-    const ry = this.swayX.x * 1.2 * free + (sp * 0.62 + relTilt * 0.22 + 0.04 + insA * 0.95 - insB * 0.75) * free;
+    const ry = this.swayX.x * 1.2 * free + (sp * 0.62 + relTilt * 0.22 + 0.04 + insA * 0.6 - insB * 0.5) * free;
     const rz = tl + (sp * 0.22 + relTilt * 0.55 + insA * 0.3 + insB * -0.5) * free;
     rig.root.rotation.set(rx, ry, rz, 'YXZ');
 

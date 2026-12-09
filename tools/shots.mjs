@@ -9,7 +9,7 @@ const scenario = process.argv[2] ?? 'weapons';
 const out = process.argv[3] ?? 'shots';
 fs.mkdirSync(out, { recursive: true });
 const mobile = scenario === 'mobile';
-const b = await chromium.launch({ channel: 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+const b = await chromium.launch({ channel: 'chrome', args: ['--enable-gpu', '--use-angle=gl'] });
 const ctx = await b.newContext(mobile ? { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 } : { viewport: { width: 1280, height: 720 } });
 const p = await ctx.newPage();
 const errors = [];
@@ -23,7 +23,7 @@ const shot = async (name) => { await p.screenshot({ path: `${out}/${scenario}_${
 const start = async (cfg) => {
   await p.evaluate((c) => { const a = window.__vr; if (a.session) a.leave(); a.startLocal(c); }, cfg);
   await p.waitForTimeout(1500);
-  await p.evaluate(() => window.__vr.resumeNow());
+  await p.evaluate(() => window.__vr.resumeNow?.());
   await p.waitForTimeout(400);
 };
 const setWeapon = (slot0, slot1, active) => p.evaluate(([a, b2, act]) => {

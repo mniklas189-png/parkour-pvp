@@ -5,7 +5,8 @@ async function boot(page: Page) {
   page.on('pageerror', (e) => errors.push(String(e) + ' ' + (e.stack ?? '').split('\n').slice(0, 3).join(' | ')));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
   // CI runners have no GPU (software rendering): use the Low preset there so frames stay fast.
-  if (process.env.CI) await page.addInitScript(() => localStorage.setItem('vr.settings.v1', JSON.stringify({ quality: 'low', shadows: false, renderScale: 0.6 })));
+  // Smoke tests check logic, not visuals: use the Low preset so software-rendered CI stays fast.
+  await page.addInitScript(() => { if (!localStorage.getItem('vr.settings.v1')) localStorage.setItem('vr.settings.v1', JSON.stringify({ quality: 'low', shadows: false, renderScale: 0.6, version: 2 })); });
   await page.goto('/');
   await page.waitForFunction(() => !!(window as any).__vr, null, { timeout: 30_000 });
   await expect(page.getByRole('button', { name: /Play/ })).toBeVisible();
@@ -28,7 +29,7 @@ test('main menu navigation works', async ({ page }) => {
 for (const mapId of ['urban', 'industrial', 'arena']) {
   test(`offline bot match runs on ${mapId}`, async ({ page }, info) => {
     const errors = await boot(page);
-    await page.evaluate((id) => (window as any).__vr.startLocal({ mode: 'ffa', mapId: id, scoreLimit: 50, timeLimit: 600, bots: 7, botSkill: 2 }), mapId);
+    await page.evaluate((id) => { const a = (window as any).__vr; a.startLocal({ mode: 'ffa', mapId: id, scoreLimit: 50, timeLimit: 600, bots: 7, botSkill: 2 }); a.resumeNow(); }, mapId);
     await page.waitForTimeout(10_000);
     const r = await page.evaluate(() => {
       const app = (window as any).__vr; const s = app.session;
@@ -44,7 +45,7 @@ for (const mapId of ['urban', 'industrial', 'arena']) {
 
 test('practice range registers hits', async ({ page }) => {
   const errors = await boot(page);
-  await page.evaluate(() => (window as any).__vr.startLocal({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true }));
+  await page.evaluate(() => { const a = (window as any).__vr; a.startLocal({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true }); a.resumeNow(); });
   await page.waitForFunction(() => (window as any).__vr.session.alive);
   await page.evaluate(() => {
     const s = (window as any).__vr.session;
@@ -108,4 +109,38 @@ test('desktop mouse turns the camera during ADS and draws after resolution chang
     requestAnimationFrame(() => { r.render = render; r.applyPixelRatio = resize; resolve(calls); });
   }));
   expect(order).toEqual(['resize', 'draw']);
+});
+
+test('every submenu has a working back button', async ({ page }) => {
+  const errors = await boot(page);
+  for (const name of [/Play/, /Loadout/, /Profile/, /Settings/]) {
+    await page.getByRole('button', { name }).first().click();
+    const back = page.getByRole('button', { name: /Back/ });
+    await expect(back).toBeVisible();
+    await expect(back).toContainText('Back');
+    await back.click();
+    await expect(page.locator('.nav-btn').first()).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});
+
+test('weapon models load and ADS aligns the sight with the camera axis', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'desktop only');
+  const errors = await boot(page);
+  await page.evaluate(() => { const a = (window as any).__vr; a.startLocal({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true }); a.resumeNow(); });
+  await page.waitForTimeout(3000);
+  const res = await page.evaluate(async () => {
+    const s = (window as any).__vr.session;
+    s.input.mouseButtons = 4; // aim
+    await new Promise((r) => setTimeout(r, 900));
+    const vm = s.vm;
+    const rig = [...vm.rigs.values()].find((r: any) => r.root.visible);
+    const sight = rig.parts.sight; const p = sight.getWorldPosition(sight.position.clone());
+    s.input.mouseButtons = 0;
+    return { loaded: vm.rigs.size, x: p.x, y: p.y };
+  });
+  expect(res.loaded).toBeGreaterThan(0);
+  expect(Math.abs(res.x)).toBeLessThan(0.003);
+  expect(Math.abs(res.y)).toBeLessThan(0.003);
+  expect(errors).toEqual([]);
 });

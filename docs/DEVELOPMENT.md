@@ -39,3 +39,18 @@ Run `npm run dev`, then open `http://<your-computer-ip>:5173` on the phone (same
 - Gameplay logic lives in `packages/shared` and must stay free of DOM and three.js imports, so it can run on the server and be ported.
 - Tunables live in data: `movement/config.ts`, `weapons/defs.ts`, `maps/*.ts`.
 - The client is plain TypeScript + DOM for UI (no framework). The per-frame HUD writes only to cached nodes.
+
+## Visual QA & performance
+- `node tools/shots.mjs <weapons|ads|anim|maps|menus|mobile> <outDir>` takes screenshots with the dev server running. It drives scripted scenarios in Chrome with the real GPU.
+- `node tools/bench.mjs <url> <low|medium|high|ultra> [seconds]` flies each map's camera path during an 8-bot match at 1920×1080. It reports CPU and GPU frame time (GPU via timer queries).
+
+Reference (RTX 4070, 1080p, per frame, GPU time):
+
+| Preset | Meridian | Kiln Works | Halcyon |
+|---|---|---|---|
+| Low | 0.31 ms | 0.17 ms | 0.17 ms |
+| High | 1.99 ms | 1.61 ms | 1.59 ms |
+| Ultra (GTAO) | 3.65 ms | 3.61 ms | 2.60 ms |
+
+## Rebuilding weapon models
+Blender 5.x is used headless (`art/blender/weapons.py`, see docs/ADDING_CONTENT.md). The `.blend` files in `art/blender/weapons/` are the editable sources, and the GLBs in `apps/client/public/models/weapons/` are generated from them.

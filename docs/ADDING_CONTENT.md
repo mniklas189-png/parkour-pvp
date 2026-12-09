@@ -2,7 +2,10 @@
 
 ## A new weapon
 1. **Gameplay data:** add an entry to `WEAPONS` in `packages/shared/src/weapons/defs.ts` (and its id to `WeaponId`). Fields cover damage, falloff, fire mode, magazine, reload, ADS, spread, recoil pattern and mobility.
-2. **Viewmodel:** add a recipe to `RECIPES` in `apps/client/src/render/viewmodels.ts`: a list of primitive parts, the muzzle point, the sight height for ADS alignment, and kick values. Tag parts `mag`, `pump`, `bolt`, `slide` or `drum` to get the matching reload or cycling animation for free.
+2. **Model (Blender):** add a builder to `art/blender/weapons.py` using the helpers in `art/blender/vrlib.py`. These include side-profile extrusion, booleans, slot/flute arrays, `curved_mag`, `reflex`, `std_grip` and `arm()` with posed skin-modifier hands. Name animated parts `mag`, `trigger`, `bolt`, `slide`, `pump`, `drum` or `hammer`. Place the `sight` and `reticle` empties on the sight line. For optics they're the same point; for iron sights, use the rear and front sight. Then build it:
+   `~/.local/opt/blender/blender -b --factory-startup --python art/blender/weapons.py -- <id> --render`
+   This writes `<id>.blend`, the first-person GLB, a decimated `<id>_tp.glb` for other players, a loadout thumbnail, and inspection renders in `art/renders/`. Look at those renders before shipping.
+   Then add an entry to `TUNE` in `apps/client/src/render/viewmodels.ts`: hip offset, eye relief, reticle type, kick and the reload/cycle style.
 3. **Sound:** add a `GUN` voice in `apps/client/src/audio/audio.ts` (body, decay, tail, crack, thump).
 4. Run `npm test`. The weapons suite sanity-checks the data and prints the TTK table, so check balance there.
 5. Bump `PROTOCOL_VERSION` (the weapon index is part of the wire format).

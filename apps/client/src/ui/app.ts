@@ -146,6 +146,10 @@ export class App {
     const menuMap = MAPS.urban ?? Object.values(MAPS)[0];
     this.backdrop.load(menuMap);
     this.input.onAction = (a) => {
+      if (a === 'locked' && this.input.mouseMode === 'os' && !this.mouseHintShown) {
+        this.mouseHintShown = true;
+        setTimeout(() => this.hud.notice('Raw mouse input unavailable in this browser — OS pointer speed applies (Settings › Controls)'), 400);
+      }
       if (a === 'locked' && this.awaitingLock) { this.awaitingLock = false; this.resumeNow(); return; }
       if (a === 'lock-failed' && this.awaitingLock) { this.showClickPrompt(true); return; }
       if (!this.session) return;
@@ -475,7 +479,12 @@ export class App {
       this.renderer.scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | undefined; if (m) m.needsUpdate = true; });
     };
     switch (this.settingsTab) {
-      case 'controls':
+      case 'controls': {
+        const mm = this.input.mouseMode;
+        body.append(h('div', { class: 'warn-note', style: mm === 'raw' ? 'border-left-color:var(--blue);background:rgba(122,156,192,.08)' : '' },
+          mm === 'raw' ? 'Mouse: RAW input active — the browser sends unaccelerated sensor counts, independent of your OS pointer speed.'
+            : mm === 'os' ? 'Mouse: raw input is not available here (Firefox, and Chrome/Edge on Linux), so your operating-system pointer speed applies. If very slow movements don\'t move your aim, your OS pointer speed is below its default: each mouse count becomes less than one pixel and the browser rounds it to zero. Set the OS pointer speed to default (KDE/GNOME: 0, with the flat profile) and lower the in-game sensitivity instead. On Windows/macOS, Chrome and Edge use raw input and are unaffected.'
+            : 'Mouse: input mode is detected when you enter a match.'));
         body.append(
           slider('Mouse sensitivity', 'sensitivity', 0.1, 4, 0.01),
           slider('ADS sensitivity', 'adsSensitivity', 0.3, 1.5, 0.01, undefined, S, undefined, 'Relative to hip-fire, zoom-normalised'),
@@ -485,6 +494,7 @@ export class App {
           toggle('Fullscreen in matches', 'fullscreen', S, () => this.toggleFullscreen(settings.fullscreen), 'Also lets Chromium browsers capture Ctrl+W & co.'),
         );
         break;
+      }
       case 'keys': {
         const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['inspect', 'Inspect weapon'], ['use', 'Restart trial'], ['scoreboard', 'Scoreboard']];
         const counts = new Map<string, number>();
@@ -522,7 +532,7 @@ export class App {
           choice('Target FPS', 'targetFps', [[60, '60'], [90, '90'], [120, '120'], [144, '144'], [240, '240']]),
           choice('FPS cap', 'fpsCap', [[0, 'Off'], [60, '60'], [144, '144'], [240, '240']]),
           toggle('Shadows', 'shadows', S, reQuality),
-          toggle('Ambient occlusion', 'ambientOcclusion', S, reQuality, 'High & Ultra'),
+          toggle('Ambient occlusion', 'ambientOcclusion', S, reQuality, 'Screen-space AO, Ultra preset'),
           toggle('Bloom', 'bloom', S, reQuality, 'Subtle glow on lights. High & Ultra'),
           toggle('View bob', 'viewBob'), toggle('Speed FOV kick', 'speedFov'),
           toggle('Show FPS', 'showFps'), toggle('Show ping', 'showPing'), toggle('Show speed', 'showSpeed'),
@@ -707,6 +717,7 @@ export class App {
   }
 
   private awaitingLock = false;
+  private mouseHintShown = false;
   private pausedAt = 0;
   capturingKey = false;
   private clickPrompt: HTMLElement | null = null;

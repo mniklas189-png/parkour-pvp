@@ -84,9 +84,10 @@ export class Renderer {
     const rt = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: QUALITY_PRESETS[settings.quality].aa ? 4 : 0 });
     const c = new EffectComposer(this.gl, rt);
     c.addPass(new RenderPass(this.scene, this.camera));
-    if (settings.ambientOcclusion) {
+    // GTAO re-renders the scene for normals (2x draw calls): Ultra only.
+    if (settings.ambientOcclusion && settings.quality === 'ultra') {
       const g = new GTAOPass(this.scene, this.camera, w, h);
-      g.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.4, thickness: 1.2, scale: 1, samples: settings.quality === 'ultra' ? 16 : 10, distanceFallOff: 1, screenSpaceRadius: false });
+      g.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.4, thickness: 1.2, scale: 1, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
       g.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
       g.blendIntensity = 0.85;
       c.addPass(g);

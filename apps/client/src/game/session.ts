@@ -580,7 +580,7 @@ export class GameSession {
       trialTime: this.trialDone >= 0 ? this.trialDone : this.trialStart >= 0 ? this.time - this.trialStart : -1,
       trialCp: this.trialSplits.length, trialTotal: this.t.map.trial?.checkpoints.length ?? 0,
       dps: this.dmgWindow.reduce((a, b) => a + b.d, 0) / 3,
-      debug: this.debug ? `state ${['GROUND', 'AIR', 'SLIDE', 'WALLRUN', 'MANTLE'][this.mv.state]} | v ${lenXZ(this.mv.vel).toFixed(1)} m/s | y ${this.mv.pos.y.toFixed(2)} | pending ${this.pending.length} | tick ${this.latestTick}` : '',
+      debug: this.debug ? `state ${['GROUND', 'AIR', 'SLIDE', 'WALLRUN', 'MANTLE'][this.mv.state]} | v ${lenXZ(this.mv.vel).toFixed(1)} m/s | y ${this.mv.pos.y.toFixed(2)} | pending ${this.pending.length} | tick ${this.latestTick} | mouse ${this.input.mouseMode.toUpperCase()} ev ${this.input.stats.events} min|d| ${Number.isFinite(this.input.stats.minAbs) ? this.input.stats.minAbs : '-'} zero ${this.input.stats.zero}` : '',
       weaponSlots: [this.ws.slots[0], this.ws.slots[1]], active: this.ws.active,
       wallrun: this.mv.state === MoveState.WallRun ? 1 - this.mv.wallTime / MOVE.wallRunMaxTime : -1,
       airJumps: this.mv.airJumps,

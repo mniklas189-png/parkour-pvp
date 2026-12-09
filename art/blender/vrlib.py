@@ -343,8 +343,8 @@ def arm(name, hand_pose, wrist_loc, hand_rot, arm_dir, length=0.36, mirror=False
         sv.radius = r
         sv.use_root = (i == e2)
     sub = ob.modifiers.new('Sub', 'SUBSURF')
-    sub.levels = 2
-    sub.render_levels = 2
+    sub.levels = 1
+    sub.render_levels = 1
     apply_mods(ob)
     smooth(ob, 80)
     parts = [ob]
@@ -486,6 +486,23 @@ def export_glb(path, objs):
         export_draco_position_quantization=16, export_draco_normal_quantization=12,
         export_yup=True, export_materials='EXPORT', export_extras=True,
     )
+
+
+def export_tp(path, body, parts, ratio=0.18):
+    """Third-person LOD: weapon only (no arms/lenses), decimated, for other players' hands."""
+    import bmesh as _bm
+    keep = [o for o in [body] + [p for p in parts if p] if o.type == 'MESH' and not any(m and m.name == 'Lens' for m in o.data.materials)]
+    copies = []
+    for o in keep:
+        c = o.copy(); c.data = o.data.copy(); link(c)
+        d = c.modifiers.new('Dec', 'DECIMATE'); d.ratio = ratio
+        apply_mods(c)
+        copies.append(c)
+    tp = join(copies, 'body')
+    tris = sum(len(p.vertices) - 2 for p in tp.data.polygons)
+    export_glb(path, [tp])
+    bpy.data.objects.remove(tp, do_unlink=True)
+    return tris
 
 
 def render_thumb(path, center, dist, hide=()):

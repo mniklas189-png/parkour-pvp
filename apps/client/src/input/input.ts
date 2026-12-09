@@ -38,7 +38,14 @@ export class Input {
   private lockedAt = 0;
   private wantLock = false;
   /** Telemetry for the debug overlay / tests. */
-  stats = { dropped: 0, events: 0 };
+  stats = { dropped: 0, events: 0, zero: 0, sumAbs: 0, minAbs: Infinity };
+  /**
+   * 'raw'  = browser delivers unaccelerated device counts (pointer lock with unadjustedMovement).
+   * 'os'   = browser applies the OS pointer speed/acceleration. With a reduced OS pointer speed each
+   *          mouse count becomes < 1 pixel, and browsers report movement as whole pixels per event,
+   *          so very slow movements can round to zero and be lost before the game ever sees them.
+   */
+  mouseMode: 'raw' | 'os' | 'unknown' = 'unknown';
 
   constructor(private target: HTMLElement) {
     window.addEventListener('keydown', (e) => this.key(e, true));
@@ -71,6 +78,9 @@ export class Input {
   private mouseDelta(dx: number, dy: number) {
     if (!this.locked) return;
     this.stats.events++;
+    const a = Math.abs(dx) + Math.abs(dy);
+    if (a === 0) this.stats.zero++;
+    else { this.stats.sumAbs += a; if (a < this.stats.minAbs) this.stats.minAbs = a; }
     // Lock acquisition can report a cursor warp. Keep small movements responsive
     // immediately and preserve the direction of large batched movements during play.
     const magnitude = Math.max(Math.abs(dx), Math.abs(dy));
@@ -91,12 +101,16 @@ export class Input {
     if (this.device === 'touch' || this.locked) return this.locked;
     this.wantLock = true;
     const el = this.target as any;
+    // Firefox ignores the unadjustedMovement option (no raw input support) without throwing.
+    const firefox = /firefox/i.test(navigator.userAgent);
     try {
       const p = el.requestPointerLock(settings.rawInput ? { unadjustedMovement: true } : undefined);
       if (p && typeof p.then === 'function') await p;
+      this.mouseMode = settings.rawInput && !firefox && p && typeof p.then === 'function' ? 'raw' : 'os';
     } catch (err: any) {
       // NotSupportedError => raw input unavailable on this platform: retry without it.
       if (err?.name === 'NotSupportedError') {
+        this.mouseMode = 'os';
         try { const p = el.requestPointerLock(); if (p?.then) await p; } catch { this.wantLock = false; this.onAction('lock-failed'); return false; }
       } else { this.wantLock = false; this.onAction('lock-failed'); return false; }
     }
