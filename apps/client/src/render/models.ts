@@ -93,3 +93,15 @@ export function loadRunner(): Promise<THREE.Group> {
   return runnerP;
 }
 export function runnerIfReady(): THREE.Group | null { if (!runnerReady) loadRunner().catch(() => {}); return runnerReady; }
+
+/** Map props (cars, ...) from public/models/props/<name>.glb. */
+const propCache = new Map<string, Promise<THREE.Group>>();
+export function loadProp(name: string): Promise<THREE.Group> {
+  let pr = propCache.get(name);
+  if (!pr) {
+    pr = getLoader().loadAsync(`${BASE}models/props/${name}.glb`).then((g) => g.scene);
+    propCache.set(name, pr);
+    pr.catch(() => propCache.delete(name));
+  }
+  return pr;
+}

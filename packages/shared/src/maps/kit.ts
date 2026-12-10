@@ -192,14 +192,29 @@ export function lamp(x: number, y: number, z: number, dir: 'x' | '-x' | 'z' | '-
   ];
 }
 
-/** Parked car: body + cabin. Long axis along X at yaw 0. */
+/**
+ * Parked car: a Blender model (sedan / hatchback / SUV, picked from the position) with invisible
+ * collision boxes fitted to it. Long axis along X at yaw 0. `mat` is the paint colour.
+ * Dimensions match art/blender/cars.py.
+ */
+export const CAR_DIMS = {
+  //       length, width, body top, cabin length, cabin centre (x), roof
+  sedan: { L: 4.5, W: 1.84, belt: 0.98, cabL: 1.6, cabX: -0.34, roof: 1.44 },
+  hatch: { L: 4.0, W: 1.8, belt: 0.98, cabL: 2.08, cabX: -0.74, roof: 1.5 },
+  suv: { L: 4.6, W: 1.94, belt: 1.12, cabL: 2.4, cabX: -0.79, roof: 1.78 },
+};
 export function car(x: number, y: number, z: number, yaw: number, mat: string): B {
+  const kinds = ['sedan', 'hatch', 'suv'] as const;
+  const kind = kinds[Math.abs(Math.round(x * 7 + z * 13)) % 3];
+  const D = CAR_DIMS[kind];
   const r = (yaw * Math.PI) / 180;
-  const ox = Math.cos(r) * -0.3, oz = -Math.sin(r) * -0.3;
+  const ox = Math.cos(r) * D.cabX, oz = -Math.sin(r) * D.cabX;
+  const f = BF.NO_WALLRUN | BF.INVISIBLE;
   return [
-    box(x, y + 0.25, z, 4.4, 0.85, 1.9, mat, BF.NO_WALLRUN, yaw),
-    box(x, y, z, 3.6, 0.25, 1.6, 'car_dark', BF.NO_WALLRUN, yaw),
-    box(x + ox, y + 1.1, z + oz, 2.3, 0.65, 1.7, 'car_glass', BF.NO_WALLRUN, yaw),
+    { p: [x, y, z], s: [D.L, D.roof, D.W], mat: 'car_dark', flags: BF.DECOR | BF.INVISIBLE, yaw: yaw || undefined, model: 'car_' + kind, tint: mat },
+    box(x, y + 0.28, z, D.L - 0.05, D.belt - 0.28, D.W, mat, f, yaw),
+    box(x, y, z, D.L - 0.7, 0.28, D.W - 0.2, 'car_dark', f, yaw),
+    box(x + ox, y + D.belt, z + oz, D.cabL, D.roof - D.belt, D.W - 0.18, 'car_glass', f, yaw),
   ];
 }
 

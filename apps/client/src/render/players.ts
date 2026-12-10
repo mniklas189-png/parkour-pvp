@@ -50,6 +50,7 @@ interface Avatar {
   gunModel?: THREE.Object3D;
   gunId?: string;
   gunFin?: string;
+  pistol?: boolean;
   /** Built from the Blender runner (false = box fallback while it loads). */
   modeled: boolean;
   skin?: string;
@@ -74,10 +75,16 @@ function solveArm(sh: THREE.Object3D, el: THREE.Object3D, target: THREE.Vector3,
   el.quaternion.setFromUnitVectors(DOWN, hand.sub(_E).normalize().applyQuaternion(_q));
 }
 const GUN_POS = new THREE.Vector3(0.1, 0.4, -0.3);
+// hand targets in gun space (grip / handguard / support hand for pistols)
+const HAND_R = new THREE.Vector3(0.03, -0.1, 0.1), HAND_L = new THREE.Vector3(-0.01, -0.05, -0.17), HAND_LP = new THREE.Vector3(-0.03, -0.1, 0.06);
+const POLE_R = new THREE.Vector3(0.6, -0.2, 0.2), POLE_L = new THREE.Vector3(-0.6, -0.5, 0), POLE_LP = new THREE.Vector3(-0.5, -0.4, 0.1);
+const _t = new THREE.Vector3();
+/** Hands follow the gun (which tilts with the aim): IK solved in spine space every frame. */
 function poseArms(P: Record<string, THREE.Object3D>, pistol: boolean) {
-  solveArm(P.shR, P.elR, new THREE.Vector3(0.13, 0.3, -0.2), new THREE.Vector3(0.6, -0.2, 0.2));
-  if (pistol) solveArm(P.shL, P.elL, new THREE.Vector3(0.07, 0.3, -0.24), new THREE.Vector3(-0.5, -0.4, 0.1));
-  else solveArm(P.shL, P.elL, new THREE.Vector3(0.09, 0.35, -0.47), new THREE.Vector3(-0.6, -0.5, 0));
+  const g = P.gun;
+  const toSpine = (v: THREE.Vector3) => _t.copy(v).applyEuler(g.rotation).add(g.position);
+  solveArm(P.shR, P.elR, toSpine(HAND_R).clone(), POLE_R);
+  solveArm(P.shL, P.elL, toSpine(pistol ? HAND_LP : HAND_L).clone(), pistol ? POLE_LP : POLE_L);
 }
 
 const farMats = new Map<string, THREE.MeshStandardMaterial>();
@@ -280,7 +287,7 @@ export class PlayerViews {
     m.traverse((o) => { o.castShadow = true; o.frustumCulled = true; });
     applyWeaponFinish(m, id, finish);
     g.add(m);
-    if (a.modeled) poseArms(a.parts, WEAPONS[id].slot === 'secondary');
+    a.pistol = WEAPONS[id].slot === 'secondary';
     g.position.set(0.0, -0.04, 0.12);
     a.parts.gun.add(g);
     if ((a.parts.gun as THREE.Mesh).isMesh) (a.parts.gun as THREE.Mesh).material = new THREE.MeshBasicMaterial({ visible: false });
@@ -289,36 +296,76 @@ export class PlayerViews {
     a.gunFin = finish;
   }
 
+  /**
+   * Procedural locomotion. Conventions (joint space): rotation.x > 0 swings a limb forward (-Z),
+   * so knees flex with NEGATIVE x (foot goes back) and a forward body lean is negative x.
+   * The lower body turns toward the movement direction when strafing/backpedalling while the
+   * upper body (which holds the gun) keeps facing the aim direction.
+   */
   private animate(a: Avatar, p: NetPlayer, dt: number) {
     const P = a.parts;
     const hs = Math.hypot(p.vx, p.vz);
     const crouched = (p.flags & 2) !== 0;
     const state = p.state as MoveState;
-    // local velocity relative to facing for directional running
-    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw);
-    const fwdSpeed = p.vx * fx + p.vz * fz;
-    const dir = fwdSpeed >= -0.5 ? 1 : -1;
-    a.phase += dt * (hs * 1.6 + 0.5) * dir;
+    const k = Math.min(1, dt * 12);
+    const ease = (o: THREE.Object3D, axis: 'x' | 'y' | 'z', v: number, kk = k) => { o.rotation[axis] += (v - o.rotation[axis]) * kk; };
+    // movement direction relative to facing
+    const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+    const fwd = p.vx * fx + p.vz * fz, right = p.vx * rx + p.vz * rz;
+    const moving = hs > 0.4;
+    let moveAng = moving ? Math.atan2(right, fwd) : 0;
+    let dir = 1;
+    if (Math.abs(moveAng) > 1.95) { dir = -1; moveAng -= Math.sign(moveAng) * Math.PI; } // backpedal: legs cycle in reverse
+    const legYaw = state === MoveState.Ground && moving ? Math.max(-1.1, Math.min(1.1, moveAng)) : 0;
+    // cadence: ~1.5 Hz walking, ~2.3 Hz sprinting
+    const cadence = 0.9 + Math.min(hs, 12) * 0.18;
+    a.phase += dt * Math.PI * 2 * cadence * dir * (moving ? 1 : 0);
+    const ph = a.phase;
     const run = Math.min(1, hs / MOVE.sprintSpeed);
-    let hipsY = 0.92, lean = 0, legSwing = Math.sin(a.phase) * 0.9 * run, kneeBend = 0.25 + Math.max(0, Math.sin(a.phase + 1.2)) * 1.0 * run;
-    let tuck = 0, roll = 0;
-    if (state === MoveState.Slide) { hipsY = 0.42; lean = 0.55; legSwing = 0; kneeBend = 0.2; tuck = -1.25; }
-    else if (state === MoveState.Air) { legSwing = 0.25; kneeBend = 0.9; tuck = 0.5; }
-    else if (state === MoveState.WallRun) { legSwing = Math.sin(a.phase * 1.3) * 1.0; kneeBend = 0.6 + Math.max(0, Math.sin(a.phase * 1.3 + 1)) * 0.9; roll = 0.35; }
-    else if (state === MoveState.Mantle) { tuck = 0.9; kneeBend = 1.4; }
-    else if (crouched) { hipsY = 0.62; kneeBend = 1.3; tuck = 0.65; legSwing *= 0.5; }
-    else lean = -run * 0.18;
+    const amp = moving ? 0.3 + 0.5 * run : 0;
+    // gait: thigh swing, knee flex peaking while the leg swings through, light flex in stance
+    const knee = (q: number) => -(0.12 + (0.25 + 1.15 * run) * Math.max(0, Math.cos(q + 0.35)) + 0.18 * run * Math.max(0, -Math.cos(q + 0.35)));
+    let thighL = amp * Math.sin(ph), thighR = amp * Math.sin(ph + Math.PI);
+    let kneeL = moving ? knee(ph) : -0.06, kneeR = moving ? knee(ph + Math.PI) : -0.06;
+    let hipsY = 0.92 - (moving ? 0.035 * run * Math.abs(Math.cos(ph)) : 0) + (moving ? 0.02 : 0);
+    let leanF = moving ? 0.06 + run * 0.14 : 0; // forward lean (radians)
+    let roll = 0;
+    if (state === MoveState.Slide) {
+      // sitting back on the leading leg, trailing leg tucked
+      hipsY = 0.42; leanF = -0.35; thighL = 1.35; kneeL = -0.2; thighR = 0.75; kneeR = -1.35; roll = 0.08;
+    } else if (state === MoveState.Air) {
+      const up = p.vy > 0;
+      thighL = up ? 0.9 : 0.35; kneeL = up ? -1.3 : -0.5;
+      thighR = up ? 0.2 : 0.55; kneeR = up ? -0.7 : -0.9;
+      leanF = 0.12;
+    } else if (state === MoveState.WallRun) {
+      const w = ph * 1.15;
+      thighL = 0.75 * Math.sin(w); thighR = 0.75 * Math.sin(w + Math.PI);
+      kneeL = knee(w) * 1.1; kneeR = knee(w + Math.PI) * 1.1;
+      leanF = 0.2; roll = 0.22;
+    } else if (state === MoveState.Mantle) {
+      thighL = 1.4; kneeL = -1.6; thighR = 0.4; kneeR = -0.9; leanF = 0.45;
+    } else if (crouched) {
+      // crouch walk: low hips, deep knees, short steps
+      hipsY = 0.64 - (moving ? 0.02 * Math.abs(Math.cos(ph)) : 0);
+      thighL = 0.95 + thighL * 0.45; thighR = 0.95 + thighR * 0.45;
+      kneeL = -1.75 + (kneeL + 0.12) * 0.3; kneeR = -1.75 + (kneeR + 0.12) * 0.3;
+      leanF = 0.32;
+    }
     P.hips.position.y += (hipsY - P.hips.position.y) * Math.min(1, dt * 14);
-    P.hips.rotation.x = -lean * 0.5;
-    P.hips.rotation.z = roll;
-    P.spine.rotation.x = -lean * 0.4 + (crouched ? -0.2 : 0);
-    P.neck.rotation.x = p.pitch * 0.5;
-    if (P.gun) { P.spine.rotation.x += p.pitch * 0.45; }
-    P.hipL.rotation.x = legSwing + tuck; P.hipR.rotation.x = -legSwing + tuck;
-    if (state === MoveState.Slide) { P.hipL.rotation.x = -1.3; P.hipR.rotation.x = -1.1; }
-    P.kneeL.rotation.x = kneeBend * (state === MoveState.Air ? 1 : Math.max(0.2, Math.sin(a.phase + 1.2) + 0.6));
-    P.kneeR.rotation.x = kneeBend * (state === MoveState.Air ? 1 : Math.max(0.2, Math.sin(a.phase + 1.2 + Math.PI) + 0.6));
-    if (a.dummy) { P.hipL.rotation.x = 0; P.hipR.rotation.x = 0; P.kneeL.rotation.x = 0; P.kneeR.rotation.x = 0; }
+    // lower body faces the movement direction; the upper body counter-rotates to keep aiming
+    ease(P.hips, 'y', legYaw, Math.min(1, dt * 8));
+    ease(P.hips, 'x', -leanF * 0.35);
+    ease(P.hips, 'z', roll + (moving && state === MoveState.Ground ? 0.045 * run * Math.sin(ph) : 0));
+    P.spine.rotation.y = -P.hips.rotation.y + (moving ? 0.05 * run * Math.sin(ph) : 0);
+    ease(P.spine, 'x', -leanF * 0.65 + (P.gun ? p.pitch * 0.45 : 0));
+    P.neck.rotation.x = p.pitch * 0.5 + leanF * 0.6;
+    // the weapon follows the aim, not the torso lean
+    if (P.gun) P.gun.rotation.x = p.pitch * 0.55 - (P.hips.rotation.x + P.spine.rotation.x - p.pitch * 0.45);
+    if (a.modeled && P.gun) poseArms(P, !!a.pistol);
+    ease(P.hipL, 'x', thighL, Math.min(1, dt * 20)); ease(P.hipR, 'x', thighR, Math.min(1, dt * 20));
+    ease(P.kneeL, 'x', kneeL, Math.min(1, dt * 20)); ease(P.kneeR, 'x', kneeR, Math.min(1, dt * 20));
+    if (a.dummy) { P.hips.rotation.set(0, 0, 0); P.spine.rotation.set(0, 0, 0); for (const j of [P.hipL, P.hipR, P.kneeL, P.kneeR]) j.rotation.x = 0; }
   }
 
   clear() { for (const a of this.avatars.values()) this.group.remove(a.root); this.avatars.clear(); }

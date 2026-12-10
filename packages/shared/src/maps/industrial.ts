@@ -133,7 +133,7 @@ for (let x = -48; x <= 48; x += 16) { b.push(decor(x, 9, -55.9, 1.2, 0.3, 0.2, '
   // a raised walkway north of the duct
   b.push(...catwalk('x', -46, 46, -51, 3.4, 3, { mat: 'grate', railSides: ['a'], legs: 10 }));
   b.push(ramp(-48.5, 0, -46, 3, 3.4, 4, 180, 'metal_yellow'), ramp(48.5, 0, -46, 3, 3.4, 4, 180, 'metal_yellow'));
-  b.push(box(-48.5, 0, -50.5, 3, 3.2, 5, 'metal_dark'), box(48.5, 0, -50.5, 3, 3.2, 5, 'metal_dark'));
+  b.push(box(-48.5, 0, -50.5, 3, 3.4, 5, 'metal_dark'), box(48.5, 0, -50.5, 3, 3.4, 5, 'metal_dark'));
 }
 
 // ------------------------------------------------------------ SOUTH: loading docks & trailers

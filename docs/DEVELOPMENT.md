@@ -41,7 +41,8 @@ Run `npm run dev`, then open `http://<your-computer-ip>:5173` on the phone (same
 - The client is plain TypeScript + DOM for UI (no framework). The per-frame HUD writes only to cached nodes.
 
 ## Visual QA & performance
-- `node tools/shots.mjs <weapons|ads|anim|maps|menus|mobile> <outDir>` takes screenshots with the dev server running. It drives scripted scenarios in Chrome with the real GPU.
+- `node tools/shots.mjs <weapons|ads|anim|maps|menus|mobile|tablet|finishes|players|spots|walk> <outDir>` takes screenshots with the dev server running. It drives scripted scenarios in Chrome with the real GPU (`spots <out> <map> "x,y,z,yawDeg,pitchDeg;..."` frames any map position).
+- `node tools/animstage.mjs <outDir> <run|walk|crouch|slide|air|wallrun|strafe|back|idle> [frames]` renders one avatar driven by synthetic movement on an isolated stage, for checking the procedural animation frame by frame.
 - `node tools/bench.mjs <url> <low|medium|high|ultra> [seconds]` flies each map's camera path during an 8-bot match at 1920×1080. It reports CPU and GPU frame time (GPU via timer queries).
 
 Reference (RTX 4070, 1080p, per frame, GPU time):

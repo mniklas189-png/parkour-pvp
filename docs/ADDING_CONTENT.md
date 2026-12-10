@@ -24,6 +24,10 @@ Skins recolour the `Armor`, `ArmorDark`, `Suit` and `SuitDark` materials. `Accen
 
 `bake_detail()` in `vrlib.py` unwraps every mesh into one shared atlas and bakes ambient occlusion (R) and a bevel-based edge mask (G) with Cycles (on the GPU when available). The atlas is exported as the glTF occlusion texture; the game reads G for edge wear and chipped paint. Bake one model at a time: parallel GPU bakes can run out of video memory.
 
+## Map props (cars)
+
+`art/blender/cars.py` builds the parked cars (sedan, hatchback, SUV). `car()` in `kit.ts` places a model brush (`model`, `tint`) plus invisible collision boxes from `CAR_DIMS`, which must match the Blender dimensions. The client renders model brushes from `public/models/props/`, with the paint tinted by the map material.
+
 ## A new map
 1. Create `packages/shared/src/maps/<name>.ts` exporting a `MapDef`. Build it with the kit in `maps/kit.ts` (`box`, `ramp`, `wall` with openings, `stairs`, `tower`, `catwalk`, `container`, `pad`, `lamp`, `car`, `tree`, …). Positions are the footprint centre with `y` = bottom of the brush.
 2. Register it in `maps/index.ts`.

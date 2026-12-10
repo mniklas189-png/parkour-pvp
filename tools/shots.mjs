@@ -83,6 +83,38 @@ if (scenario === 'players') {
     await shot('player_' + sk);
   }
 }
+if (scenario === 'spots') {
+  // node tools/shots.mjs spots <out> <map> "x,y,z,yawDeg,pitchDeg;..."
+  await start({ mode: 'ffa', mapId: process.argv[4] ?? 'urban', scoreLimit: 99, timeLimit: 999, bots: 0, botSkill: 0 });
+  const spots = (process.argv[5] ?? '0,0,0,0,0').split(';').map((t) => t.split(',').map(Number));
+  for (const [i, sp] of spots.entries()) {
+    await p.evaluate(([x, y, z, yaw, pitch]) => {
+      const s = window.__vr.session; const me = s.t.sim.players.get(s.t.localId);
+      me.mv.pos.x = x; me.mv.pos.y = y; me.mv.pos.z = z; me.mv.vel.x = me.mv.vel.y = me.mv.vel.z = 0; me.protectT = 99;
+      s.viewYaw = yaw * Math.PI / 180; s.viewPitch = pitch * Math.PI / 180;
+    }, sp);
+    await p.waitForTimeout(1500);
+    await shot('spot' + i);
+  }
+}
+if (scenario === 'walk') {
+  // a bot driven by scripted input runs past a side-on camera; frames show the gait
+  // node tools/shots.mjs walk <out> <buttons> <fwd> <right> [frames]
+  const buttons = +(process.argv[4] ?? 4), fwd = +(process.argv[5] ?? 1), right = +(process.argv[6] ?? 0), frames = +(process.argv[7] ?? 8);
+  await start({ mode: 'ffa', mapId: 'range', scoreLimit: 99, timeLimit: 999, bots: 1, botSkill: 0 });
+  await p.evaluate(([buttons, fwd, right]) => {
+    const s = window.__vr.session; const sim = s.t.sim; const me = sim.players.get(s.t.localId);
+    const bot = [...sim.players.values()].find((q) => q.isBot);
+    sim.bots.clear(); bot.protectT = me.protectT = 1e9;
+    me.mv.pos.x = 0; me.mv.pos.y = 0; me.mv.pos.z = 2;
+    bot.mv.pos.x = -8; bot.mv.pos.y = 0; bot.mv.pos.z = -3; bot.mv.vel.x = bot.mv.vel.z = 0;
+    s.viewYaw = 0; s.viewPitch = -0.08;
+    let seq = bot.ack;
+    window.__drive = setInterval(() => { sim.pushInput(bot.id, { seq: ++seq, viewTick: sim.tick, fwd, right, buttons, yaw: -Math.PI / 2, pitch: 0 }); if (bot.mv.pos.x > 8) { bot.mv.pos.x = -8; } }, 16);
+  }, [buttons, fwd, right]);
+  await p.waitForTimeout(1500);
+  for (let i = 0; i < frames; i++) { await shot('f' + i); await p.waitForTimeout(45); }
+}
 if (scenario === 'anim') {
   await start({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: false });
   for (const [w, act] of [['kestrel', 0], ['breaker', 0], ['rook', 1]]) {

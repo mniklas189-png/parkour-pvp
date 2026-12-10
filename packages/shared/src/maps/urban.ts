@@ -243,7 +243,7 @@ b.push(box(-5, S, -12.5, 2, 1.1, 0.6, 'concrete'), box(6, S, 12.5, 2, 1.1, 0.6, 
   b.push(...container(30, S, 46, 0, 'container_red'), ...container(30, S + 2.6, 46, 0, 'container_blue'), ...container(30, S, 43.4, 0, 'container_yellow'));
   b.push(...container(46, S, 48, 90, 'container_green'));
   // sand piles (ramps)
-  b.push(ramp(28, S, 33, 5, 1.6, 5, 0, 'sand'), ramp(28, S, 28, 5, 1.6, 5, 180, 'sand'));
+  b.push(ramp(28, S, 33, 5, 1.6, 5, 180, 'sand'), ramp(28, S, 28, 5, 1.6, 5, 0, 'sand'));
   // crane: mast + jib + counterweight
   b.push(box(50, S, 50, 1.6, 22, 1.6, 'metal_yellow'), box(40, S + 22, 50, 26, 1.2, 1.2, 'metal_yellow'), box(52, S + 20.5, 50, 3, 1.5, 2, 'concrete_dark'));
   b.push(decor(50, S + 23.2, 50, 0.3, 3, 0.3, 'metal_yellow'), decor(32, S + 21.2, 50, 0.08, 0.8, 0.08, 'metal_dark'));

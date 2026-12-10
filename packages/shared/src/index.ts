@@ -11,6 +11,7 @@ export * from './game/hitbox';
 export * from './game/sim';
 export * from './maps/types';
 export * from './maps/kit';
+export * from './maps/coplanar';
 export * from './maps/index';
 export * from './bots/nav';
 export * from './bots/brain';

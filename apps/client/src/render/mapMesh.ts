@@ -1,6 +1,11 @@
 import * as THREE from 'three';
-import { BF, World, Brush, MapDef } from '@vr/shared';
+import { BF, World, Brush, MapDef, BrushDef, coplanarLift } from '@vr/shared';
 import { MaterialLib } from './materials';
+import { loadProp } from './models';
+import { detailMaterial } from './finish';
+
+/** Render-only z-fight fixes per map (computed once). */
+const liftCache = new Map<string, Map<number, number>>();
 
 const CHUNK = 64;
 
@@ -20,9 +25,17 @@ export function buildMapMeshes(map: MapDef, world: World, mats: MaterialLib, sha
   const v = new THREE.Vector3(), n = new THREE.Vector3(), t = new THREE.Vector3(), bt = new THREE.Vector3(), c = new THREE.Vector3();
   const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
 
+  let lifts = liftCache.get(map.id);
+  if (!lifts) { lifts = coplanarLift(map.brushes); liftCache.set(map.id, lifts); }
+  const props = new THREE.Group();
+  props.name = 'props';
+  group.add(props);
+
   for (const b of world.brushes) {
+    if (b.def.model) { spawnProp(b.def, props, mats, shadows); continue; }
     if (b.flags & BF.INVISIBLE) continue;
     const def = b.def;
+    const lift = lifts.get(b.index) ?? 0;
     const md = mats.def(def.mat);
     const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
     const key = `${def.mat}|${Math.floor(cx / CHUNK)}|${Math.floor(cz / CHUNK)}`;
@@ -36,7 +49,7 @@ export function buildMapMeshes(map: MapDef, world: World, mats: MaterialLib, sha
     const tint = 0.94 + ((b.index * 2654435761) % 1000) / 1000 * 0.1;
     const height = b.max.y - b.min.y;
     for (const f of faces) {
-      const vs = f.map((i) => b.verts[i]);
+      const vs = f.map((i) => liftV(b, i, lift));
       e1.set(vs[1].x - vs[0].x, vs[1].y - vs[0].y, vs[1].z - vs[0].z);
       e2.set(vs[2].x - vs[0].x, vs[2].y - vs[0].y, vs[2].z - vs[0].z);
       n.crossVectors(e1, e2).normalize();
@@ -52,7 +65,7 @@ export function buildMapMeshes(map: MapDef, world: World, mats: MaterialLib, sha
       else { t.crossVectors(up, n).normalize(); bt.crossVectors(n, t).normalize(); }
       const base = bk.pos.length / 3;
       for (const i of order) {
-        const p = b.verts[i];
+        const p = liftV(b, i, lift);
         bk.pos.push(p.x, p.y, p.z);
         bk.nrm.push(n.x, n.y, n.z);
         v.set(p.x, p.y, p.z);
@@ -94,6 +107,44 @@ export function buildMapMeshes(map: MapDef, world: World, mats: MaterialLib, sha
   }
   void map;
   return group;
+}
+
+/** Vertex of a brush, pushed outward by `lift` on each axis (render-only fix for coplanar faces). */
+function liftV(b: Brush, i: number, lift: number) {
+  const p = b.verts[i];
+  if (!lift) return p;
+  const cx = (b.min.x + b.max.x) / 2, cy = (b.min.y + b.max.y) / 2, cz = (b.min.z + b.max.z) / 2;
+  return { x: p.x + Math.sign(p.x - cx) * lift, y: p.y + Math.sign(p.y - cy) * lift, z: p.z + Math.sign(p.z - cz) * lift };
+}
+
+const paintCache = new Map<string, THREE.MeshStandardMaterial>();
+/** Blender prop (parked car, ...) placed at the brush position; paint tinted from the map material. */
+function spawnProp(def: BrushDef, parent: THREE.Group, mats: MaterialLib, shadows: boolean) {
+  loadProp(def.model!).then((src) => {
+    const m = src.clone(true);
+    m.position.set(def.p[0], def.p[1], def.p[2]);
+    m.rotation.y = ((def.yaw ?? 0) * Math.PI) / 180;
+    const tint = def.tint ? mats.def(def.tint).color : '#c7c9cc';
+    m.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.castShadow = shadows; mesh.receiveShadow = shadows;
+      const swap = (mat: THREE.Material) => {
+        const sm = mat as THREE.MeshStandardMaterial;
+        if (sm.name === 'Paint') {
+          const k = sm.uuid + tint;
+          let pm = paintCache.get(k);
+          if (!pm) { pm = detailMaterial(sm, { pattern: 'solid', colors: [tint], metal: 0.45, rough: 0.3 }, 0.3); paintCache.set(k, pm); }
+          return pm;
+        }
+        return detailMaterial(sm, null, 0.4);
+      };
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(swap) : swap(mesh.material);
+    });
+    m.updateMatrixWorld(true);
+    m.matrixAutoUpdate = false;
+    parent.add(m);
+  }).catch((e) => console.warn('prop load failed', def.model, e));
 }
 
 export function brushCount(world: World): number { return world.brushes.filter((b: Brush) => !(b.flags & BF.INVISIBLE)).length; }

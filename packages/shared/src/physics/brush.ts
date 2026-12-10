@@ -39,6 +39,10 @@ export interface BrushDef {
   pad?: number;
   /** Optional horizontal launch velocity for jump pads [vx, vz] (m/s). */
   padDir?: [number, number];
+  /** Visual-only prop: a Blender model drawn at p/yaw (collision comes from separate brushes). */
+  model?: string;
+  /** Material id whose colour tints the model's paint. */
+  tint?: string;
 }
 
 export interface Plane { n: Vec3; d: number }
