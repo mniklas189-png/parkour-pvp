@@ -1,0 +1,113 @@
+import { WeaponId, WEAPONS } from './weapons/defs';
+
+/**
+ * Cosmetics & shop catalogue (pure data, shared so the server can validate what clients send).
+ * Purchases are stored locally on each player's device; online, the server only relays which
+ * skin/finish someone has equipped so everyone sees it.
+ */
+export type Rarity = 'common' | 'rare' | 'epic' | 'legendary';
+export type Pattern = 'solid' | 'camo' | 'digital' | 'tiger' | 'carbon' | 'hex' | 'fade' | 'damascus';
+
+export interface FinishDef {
+  id: string;
+  name: string;
+  price: number;
+  rarity: Rarity;
+  pattern: Pattern;
+  /** Base + pattern colours (hex). */
+  colors: string[];
+  /** Pattern size in metres (weapon space). */
+  scale?: number;
+  /** Paint metalness / roughness. */
+  metal?: number;
+  rough?: number;
+  /** 'full' also paints the metal parts (precious-metal finishes). */
+  full?: boolean;
+  /** Pattern glow (emissive multiplier on the 2nd colour). */
+  glow?: number;
+}
+
+export interface SkinDef {
+  id: string;
+  name: string;
+  price: number;
+  rarity: Rarity;
+  armor: string;
+  armorDark: string;
+  suit: string;
+  suitDark: string;
+  /** Optional pattern painted on the armour plates. */
+  pattern?: Pattern;
+  patternColors?: string[];
+  metal?: number;
+  rough?: number;
+  blurb: string;
+}
+
+export const FINISHES: FinishDef[] = [
+  { id: 'factory', name: 'Factory', price: 0, rarity: 'common', pattern: 'solid', colors: [] },
+  { id: 'arctic', name: 'Arctic', price: 300, rarity: 'common', pattern: 'solid', colors: ['#d9dcdf'], rough: 0.6 },
+  { id: 'sand', name: 'Dune', price: 300, rarity: 'common', pattern: 'solid', colors: ['#a08a68'], rough: 0.7 },
+  { id: 'olive', name: 'Field Olive', price: 300, rarity: 'common', pattern: 'solid', colors: ['#545a44'], rough: 0.72 },
+  { id: 'woodland', name: 'Woodland', price: 600, rarity: 'rare', pattern: 'camo', colors: ['#4d5340', '#2f3328', '#6d6449', '#1c1d19'], scale: 0.09 },
+  { id: 'urban', name: 'Urban Digital', price: 600, rarity: 'rare', pattern: 'digital', colors: ['#7b8087', '#4b5057', '#a9adb2', '#2c2f33'], scale: 0.012 },
+  { id: 'tiger', name: 'Tiger', price: 800, rarity: 'rare', pattern: 'tiger', colors: ['#b0662e', '#1b1714'], scale: 0.05 },
+  { id: 'carbon', name: 'Carbon', price: 900, rarity: 'epic', pattern: 'carbon', colors: ['#2a2c30', '#141517'], scale: 0.006, metal: 0.3, rough: 0.28 },
+  { id: 'circuit', name: 'Circuit', price: 1100, rarity: 'epic', pattern: 'hex', colors: ['#1c2027', '#4f86c4'], scale: 0.011, glow: 0.9 },
+  { id: 'ember', name: 'Ember Fade', price: 1100, rarity: 'epic', pattern: 'fade', colors: ['#1d1a19', '#d9542b'], scale: 0.5, glow: 0.4 },
+  { id: 'cobalt', name: 'Cobalt', price: 1200, rarity: 'epic', pattern: 'solid', colors: ['#2d4f86'], metal: 0.85, rough: 0.25, full: true },
+  { id: 'damascus', name: 'Damascus', price: 1800, rarity: 'legendary', pattern: 'damascus', colors: ['#8d9196', '#3a3d42'], scale: 0.03, metal: 1, rough: 0.22, full: true },
+  { id: 'gold', name: 'Gilded', price: 2400, rarity: 'legendary', pattern: 'solid', colors: ['#d4a64a'], metal: 1, rough: 0.18, full: true },
+];
+
+export const SKINS: SkinDef[] = [
+  { id: 'runner', name: 'Runner', price: 0, rarity: 'common', armor: '#5d646e', armorDark: '#3b4048', suit: '#2d3138', suitDark: '#1e2126', blurb: 'Standard-issue graphite plate.' },
+  { id: 'ash', name: 'Ash', price: 500, rarity: 'common', armor: '#a9adb1', armorDark: '#6c7177', suit: '#3e4248', suitDark: '#26292d', blurb: 'Light grey ceramic plating.' },
+  { id: 'scout', name: 'Scout', price: 500, rarity: 'common', armor: '#7a7158', armorDark: '#4f4a3b', suit: '#3c3a31', suitDark: '#262520', blurb: 'Desert field kit.' },
+  { id: 'vanguard', name: 'Vanguard', price: 900, rarity: 'rare', armor: '#d6d3cc', armorDark: '#2d4f86', suit: '#23272d', suitDark: '#15171a', blurb: 'Off-white plates over a navy rig.' },
+  { id: 'warden', name: 'Warden', price: 900, rarity: 'rare', armor: '#4d5340', armorDark: '#2f3328', suit: '#262820', suitDark: '#181914', pattern: 'camo', patternColors: ['#4d5340', '#2f3328', '#6d6449', '#1c1d19'], blurb: 'Woodland-pattern armour.' },
+  { id: 'nightfall', name: 'Nightfall', price: 1400, rarity: 'epic', armor: '#1c1f24', armorDark: '#121417', suit: '#0d0e10', suitDark: '#08090a', metal: 0.4, rough: 0.35, blurb: 'Matte-black stealth plating.' },
+  { id: 'cinder', name: 'Cinder', price: 1400, rarity: 'epic', armor: '#2b2523', armorDark: '#5e2a1c', suit: '#1a1716', suitDark: '#100e0d', pattern: 'fade', patternColors: ['#2b2523', '#c4522a'], blurb: 'Heat-scorched plates with a molten fade.' },
+  { id: 'specter', name: 'Specter', price: 2000, rarity: 'legendary', armor: '#8d9196', armorDark: '#3a3d42', suit: '#1d2024', suitDark: '#131518', pattern: 'damascus', patternColors: ['#9a9ea3', '#3a3d42'], metal: 0.9, rough: 0.25, blurb: 'Forged-steel plating, each plate unique.' },
+  { id: 'regent', name: 'Regent', price: 2600, rarity: 'legendary', armor: '#d4a64a', armorDark: '#2a2c30', suit: '#1b1c1f', suitDark: '#111214', metal: 1, rough: 0.2, blurb: 'Gilded plate for those who have nothing to prove.' },
+];
+
+/** Weapons that must be bought in the shop (everything else is free). */
+export const WEAPON_PRICES: Partial<Record<WeaponId, number>> = { vandal: 1500, talon: 1800, hornet: 1200 };
+
+export const FINISH_BY_ID: Record<string, FinishDef> = Object.fromEntries(FINISHES.map((f) => [f.id, f]));
+export const SKIN_BY_ID: Record<string, SkinDef> = Object.fromEntries(SKINS.map((s) => [s.id, s]));
+
+export interface Cosmetics {
+  skin: string;
+  /** Equipped finish per weapon. */
+  fin: Partial<Record<WeaponId, string>>;
+}
+
+export const DEFAULT_COSMETICS: Cosmetics = { skin: 'runner', fin: {} };
+
+/** Validate untrusted cosmetics from the network. */
+export function sanitizeCosmetics(c: unknown): Cosmetics {
+  const out: Cosmetics = { skin: 'runner', fin: {} };
+  if (!c || typeof c !== 'object') return out;
+  const o = c as Record<string, unknown>;
+  if (typeof o.skin === 'string' && SKIN_BY_ID[o.skin]) out.skin = o.skin;
+  if (o.fin && typeof o.fin === 'object') {
+    for (const [w, f] of Object.entries(o.fin as Record<string, unknown>)) {
+      if ((WEAPONS as Record<string, unknown>)[w] && typeof f === 'string' && FINISH_BY_ID[f] && f !== 'factory') out.fin[w as WeaponId] = f;
+    }
+  }
+  return out;
+}
+
+/** Deterministic random-looking cosmetics for bots (so lobbies show off the shop). */
+export function botCosmetics(seed: number): Cosmetics {
+  const r = (n: number) => ((seed * 2654435761 + n * 40503) >>> 0) % 1000 / 1000;
+  const skin = r(1) < 0.45 ? 'runner' : SKINS[1 + Math.floor(r(2) * (SKINS.length - 1))].id;
+  const fin: Partial<Record<WeaponId, string>> = {};
+  if (r(3) > 0.4) {
+    const f = FINISHES[1 + Math.floor(r(4) * (FINISHES.length - 1))].id;
+    for (const w of Object.keys(WEAPONS) as WeaponId[]) fin[w] = f;
+  }
+  return { skin, fin };
+}

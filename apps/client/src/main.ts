@@ -25,6 +25,7 @@ async function start() {
   bar.style.width = '70%';
   const app = new App(document.getElementById('game') as HTMLCanvasElement, document.getElementById('ui') as HTMLElement);
   (window as any).__vr = app;
+  (window as any).__vrShop = await import('./game/shop');
   bar.style.width = '100%';
   setTimeout(() => boot.classList.add('done'), 150);
   setTimeout(() => boot.remove(), 700);

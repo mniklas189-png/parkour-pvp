@@ -85,4 +85,28 @@ describe('server', () => {
     c.send({ t: 'hello', name: 'Old', version: 0 });
     await c.until(() => c.json.some((m) => m.t === 'error'));
   });
+
+  it('quick 1v1 pairs two players in a two-slot room, replacing the sparring bot, and relays skins', async () => {
+    const a = new TestClient(), b = new TestClient();
+    await a.open(); await b.open();
+    a.send({ t: 'hello', name: 'Duelist A', version: PROTOCOL_VERSION });
+    a.send({ t: 'quick', mode: 'duel', loadout: ['vandal', 'hornet'], cos: { skin: 'regent', fin: { vandal: 'gold' } } });
+    await a.until(() => a.code !== '');
+    // alone: a bot spars until a challenger arrives
+    await a.until(() => a.snaps.some((s) => s.players.length === 2));
+    b.send({ t: 'hello', name: 'Duelist B', version: PROTOCOL_VERSION });
+    b.send({ t: 'quick', mode: 'duel', loadout: ['talon', 'p9'], cos: { skin: 'nightfall', fin: {} } });
+    await b.until(() => b.code !== '');
+    expect(b.code).toBe(a.code);
+    await a.until(() => { const r = a.json.filter((m) => m.t === 'roster').at(-1); return r && r.list.length === 2 && r.list.every((e: any) => !e.bot); });
+    const roster = a.json.filter((m) => m.t === 'roster').at(-1);
+    const ea = roster.list.find((e: any) => e.name === 'Duelist A');
+    expect(ea.skin).toBe('regent');
+    expect(ea.fin).toEqual({ vandal: 'gold' });
+    // the round countdown starts with both players frozen
+    await a.until(() => { const s = a.snaps.at(-1)!; return s.phase === 'warmup' && s.roundT > 0; });
+    await a.until(() => a.snaps.at(-1)!.phase === 'live', 6000);
+    const rooms = (await (await fetch(`http://localhost:${PORT}/rooms`)).json()).rooms;
+    expect(rooms.find((r: any) => r.code === a.code).max).toBe(2);
+  }, 20000);
 });

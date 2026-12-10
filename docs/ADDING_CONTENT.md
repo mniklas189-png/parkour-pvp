@@ -10,6 +10,20 @@
 4. Run `npm test`. The weapons suite sanity-checks the data and prints the TTK table, so check balance there.
 5. Bump `PROTOCOL_VERSION` (the weapon index is part of the wire format).
 
+## A weapon finish or character skin
+
+Add an entry to `FINISHES` or `SKINS` in `packages/shared/src/cosmetics.ts` (id, name, price, rarity, pattern, colours). Patterns (`solid`, `camo`, `digital`, `tiger`, `carbon`, `hex`, `fade`, `damascus`) are procedural GLSL in `apps/client/src/render/finish.ts`, so a new finish needs no textures. The server validates ids against these lists, so deploy the server too.
+
+## The player character
+
+`art/blender/runner.py` builds the runner from rigid parts parented to named joints (`hips`, `spine`, `neck`, `shL/R`, `elL/R`, `hipL/R`, `kneeL/R`), merges each segment into one mesh, decimates it to roughly 7k triangles and bakes the detail atlas:
+`~/.local/opt/blender/blender -b --factory-startup --python art/blender/runner.py -- --render`.
+Skins recolour the `Armor`, `ArmorDark`, `Suit` and `SuitDark` materials. `Accent` and `Visor` take the team colour.
+
+## Detail bake (all Blender models)
+
+`bake_detail()` in `vrlib.py` unwraps every mesh into one shared atlas and bakes ambient occlusion (R) and a bevel-based edge mask (G) with Cycles (on the GPU when available). The atlas is exported as the glTF occlusion texture; the game reads G for edge wear and chipped paint. Bake one model at a time: parallel GPU bakes can run out of video memory.
+
 ## A new map
 1. Create `packages/shared/src/maps/<name>.ts` exporting a `MapDef`. Build it with the kit in `maps/kit.ts` (`box`, `ramp`, `wall` with openings, `stairs`, `tower`, `catwalk`, `container`, `pad`, `lamp`, `car`, `tree`, …). Positions are the footprint centre with `y` = bottom of the brush.
 2. Register it in `maps/index.ts`.

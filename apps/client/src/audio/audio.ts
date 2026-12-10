@@ -40,6 +40,9 @@ const GUN: Record<WeaponId, GunVoice> = {
   longbow: { body: 0.15, decay: 0.12, tail: 1.1, crack: 1.0, thump: 55, gain: 1.0 },
   p9: { body: 0.5, decay: 0.045, tail: 0.22, crack: 0.7, thump: 150, gain: 0.7 },
   rook: { body: 0.22, decay: 0.1, tail: 0.55, crack: 0.9, thump: 70, gain: 0.95 },
+  vandal: { body: 0.38, decay: 0.075, tail: 0.42, crack: 0.75, thump: 85, gain: 0.92 },
+  talon: { body: 0.26, decay: 0.09, tail: 0.75, crack: 0.95, thump: 70, gain: 0.95 },
+  hornet: { body: 0.48, decay: 0.038, tail: 0.18, crack: 0.6, thump: 165, gain: 0.68 },
 };
 
 export class AudioEngine {

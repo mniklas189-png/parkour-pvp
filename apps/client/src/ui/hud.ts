@@ -7,7 +7,7 @@ import { ICONS } from './icons';
 export interface HudState {
   hp: number; alive: boolean; respawnT: number;
   weapon: string; cls: string; mag: number; magSize: number; reload: boolean; reloadK: number; secondary: string;
-  spreadPx: number; ads: number; scope: boolean;
+  spreadPx: number; ads: number; scope: boolean; scopeKind?: 'scope' | 'prism';
   speed: number; state: MoveState;
   timeLeft: number; teamScores: [number, number]; phase: string;
   ping: number; fps: number; drawCalls: number; tris: number; scale: number;
@@ -45,7 +45,7 @@ export class Hud {
     this.root = h('div', { class: 'hud hidden' },
       r('vignette', h('div', { class: 'hud-vignette' })),
       r('speedlines', h('div', { class: 'hud-speedlines' })),
-      r('scope', h('div', { class: 'hud-scope hidden' }, h('div', { class: 'scope-ring' }), h('div', { class: 'scope-h' }), h('div', { class: 'scope-v' }))),
+      r('scope', h('div', { class: 'hud-scope hidden' }, h('div', { class: 'scope-ring' }), h('div', { class: 'scope-h' }), h('div', { class: 'scope-v' }), h('div', { class: 'prism-chev' }))),
       r('xhair', h('div', { class: 'xhair' }, h('i', { class: 'xl t' }), h('i', { class: 'xl b' }), h('i', { class: 'xl l' }), h('i', { class: 'xl r' }), h('i', { class: 'xdot' }), h('i', { class: 'xcircle' }))),
       r('hit', h('div', { class: 'hitmarker' }, h('i'), h('i'), h('i'), h('i'))),
       r('dmgind', h('div', { class: 'dmg-ind' })),
@@ -324,11 +324,12 @@ export class Hud {
     this.els.xhair.style.setProperty('--xgap', `${gap}px`);
     this.els.xhair.style.opacity = s.alive ? String(c.opacity * Math.max(0, 1 - s.ads * 2.2)) : '0';
     this.els.scope.classList.toggle('hidden', !s.scope);
+    this.els.scope.classList.toggle('prism', s.scopeKind === 'prism');
     // top: timer & scores
-    if (this.mode === 'ffa' || this.mode === 'tdm') {
+    if (this.mode === 'ffa' || this.mode === 'tdm' || this.mode === 'duel') {
       this.set('timer', fmtTime(s.timeLeft, false));
       let sc = '';
-      if (this.mode === 'tdm') sc = `${s.teamScores[0]}|${s.teamScores[1]}`;
+      if (this.mode === 'tdm' || this.mode === 'duel') sc = `${s.teamScores[0]}|${s.teamScores[1]}`;
       else {
         const me = this.roster.find((e) => e.id === this.localId);
         const lead = this.roster.find((e) => e.id !== this.localId);
@@ -338,10 +339,13 @@ export class Hud {
         this.lastState.scores = sc;
         const [a, b] = sc.split('|');
         clear(this.els.scores);
-        if (this.mode === 'tdm') {
+        if (this.mode === 'tdm' || this.mode === 'duel') {
           const myTeam = this.roster.find((e) => e.id === this.localId)?.team ?? 0;
           const mine = myTeam === 0 ? a : b, theirs = myTeam === 0 ? b : a;
-          this.els.scores.append(h('span', { class: 'sc f mono' }, mine), h('span', { class: 'sc e mono' }, theirs));
+          if (this.mode === 'duel') {
+            const opp = this.roster.find((e) => e.id !== this.localId);
+            this.els.scores.append(h('span', { class: 'sc f mono' }, mine), h('span', { class: 'sc-l' }, `ROUNDS · ${(opp?.name ?? '—').toUpperCase()}`), h('span', { class: 'sc e mono' }, theirs));
+          } else this.els.scores.append(h('span', { class: 'sc f mono' }, mine), h('span', { class: 'sc e mono' }, theirs));
         } else this.els.scores.append(h('span', { class: 'sc f mono' }, a), h('span', { class: 'sc-l' }, 'YOU · LEAD'), h('span', { class: 'sc e mono' }, b));
       }
     }

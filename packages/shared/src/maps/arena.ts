@@ -118,6 +118,6 @@ export const ARENA: MapDef = {
     gold: 34, silver: 44, bronze: 58,
   },
   killY: -15,
-  modes: ['ffa', 'tdm', 'trial'],
+  modes: ['ffa', 'tdm', 'duel', 'trial'],
   menuCam: [[-30, 16, 30, 0, 4, 0], [30, 18, 30, 0, 6, 0], [30, 14, -30, 0, 4, 0], [-30, 20, -30, 0, 8, 0]],
 };

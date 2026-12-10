@@ -179,6 +179,35 @@ input[type=text]:focus { border-color: var(--blue); }
 .specs { display: flex; gap: 22px; margin-top: 14px; font-family: var(--mono); font-size: 11px; color: var(--dim); letter-spacing: .08em; }
 .specs b { color: var(--fg); font-weight: 500; margin-left: 6px; }
 .slot-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+.slot-tabs .spacer { flex: 1; }
+/* locked shop weapons in the loadout */
+.wcard.locked img { filter: grayscale(1) brightness(.6); }
+.wcard.locked .wc-name { color: var(--dim); }
+.wc-lock { display: flex; align-items: center; gap: 6px; font-family: var(--mono); font-size: 10px; color: var(--signal); letter-spacing: .12em; }
+.wc-lock svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2; }
+/* finish picker */
+.fin-pick { display: flex; align-items: center; gap: 12px; margin-top: 14px; flex-wrap: wrap; }
+.fin-pick > label { font-family: var(--mono); font-size: 10px; letter-spacing: .16em; color: var(--dim); }
+.fin-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.fin-sw { width: 34px; height: 34px; border: 1px solid var(--line2); padding: 0; cursor: pointer; }
+.fin-sw.on { outline: 2px solid var(--blue); outline-offset: 2px; }
+.fin-more { font-family: var(--mono); font-size: 10px; letter-spacing: .12em; padding: 0 10px; height: 34px; border: 1px dashed var(--line2); color: var(--dim); background: none; }
+.fin-more:hover { color: var(--fg); border-color: var(--fg); }
+/* shop */
+.shop .wcard { border-left: 3px solid var(--rar, var(--line)); }
+.shop-sw { display: block; width: 150px; height: 70px; border: 1px solid var(--line2); }
+.shop-card .wc-eq.price { color: var(--fg); }
+.shop-card.owned .wc-eq { color: var(--blue); }
+.shop-cr { display: flex; align-items: baseline; gap: 8px; padding: 6px 12px; border: 1px solid var(--line2); background: var(--bg2); }
+.shop-cr span { font-family: var(--mono); font-size: 10px; letter-spacing: .16em; color: var(--dim); }
+.shop-cr b { font-size: 20px; color: var(--signal); }
+.shop-wrow { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.shop-wrow > label { font-family: var(--mono); font-size: 10px; letter-spacing: .16em; color: var(--dim); }
+.shop-wrow .seg { flex-wrap: wrap; }
+.btn.disabled, .btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn svg { width: 16px; height: 16px; }
+.chip .cr { color: var(--signal); }
+.stat-c.cr-earned b { color: var(--signal); }
 
 /* ---------- stats / lists ---------- */
 .stats { display: grid; grid-template-columns: repeat(4, minmax(140px, 1fr)); gap: 8px; max-width: 980px; }
@@ -299,6 +328,14 @@ input[type=text]:focus { border-color: var(--blue); }
 .scope-h { position: absolute; left: calc(50% - 37vh); width: 74vh; top: 50%; height: 1px; margin-top: -.5px; background: linear-gradient(90deg, #000 0 30%, rgba(0,0,0,.85) 30% 47%, transparent 47% 53%, rgba(0,0,0,.85) 53% 70%, #000 70%); }
 .scope-v { position: absolute; top: calc(50% - 37vh); height: 74vh; left: 50%; width: 1px; margin-left: -.5px; background: linear-gradient(180deg, #000 0 30%, rgba(0,0,0,.85) 30% 47%, transparent 47% 53%, rgba(0,0,0,.85) 53% 70%, #000 70%); }
 .hud-scope::after { content: ''; position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; background: #d9433a; border-radius: 50%; box-shadow: 0 0 0 1px rgba(0,0,0,.6); }
+/* 2-3x prism optic: softer housing, no crosshair lines, amber chevron */
+.hud-scope.prism { background: radial-gradient(circle at center, transparent 0, transparent 33vh, rgba(14,16,19,.86) 34vh, #0b0c0e 44vh); }
+.hud-scope.prism .scope-h, .hud-scope.prism .scope-v, .hud-scope.prism::after { display: none; }
+.hud-scope.prism .scope-ring { width: 68vh; height: 68vh; box-shadow: inset 0 0 50px rgba(0,0,0,.75), 0 0 0 2px rgba(60,64,70,.9); }
+.prism-chev { display: none; position: absolute; left: 50%; top: 50%; width: 2.2vh; height: 2.2vh; transform: translate(-50%, -8%) rotate(45deg); border-left: 2px solid #ff7a3c; border-top: 2px solid #ff7a3c; filter: drop-shadow(0 0 3px rgba(255,120,60,.7)); }
+.prism-chev::after { content: ''; position: absolute; left: 50%; top: 100%; width: 2px; height: 3.5vh; background: #ff7a3c; transform: translate(-50%, 0.3vh) rotate(-45deg); transform-origin: top; display: none; }
+.hud-scope.prism .prism-chev { display: block; }
+
 .death { position: absolute; left: 50%; top: 32%; transform: translateX(-50%); text-align: center; }
 .death-title { font-size: 52px; font-weight: 800; font-style: italic; letter-spacing: .06em; color: var(--enemy); }
 .death-by { font-size: 22px; font-weight: 600; letter-spacing: .04em; }
@@ -418,6 +455,8 @@ input[type=text]:focus { border-color: var(--blue); }
   .wlist { flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 0 0 6px; scroll-snap-type: x mandatory; }
   .wcard { min-width: 250px; grid-template-columns: 110px 1fr; scroll-snap-align: start; }
   .wcard img { width: 110px; height: 52px; }
+  .shop-sw { width: 110px; height: 52px; }
+  .slot-tabs { flex-wrap: wrap; }
   .wpreview { min-height: 150px; }
   .wd-name { font-size: 30px; }
   .wstats { grid-template-columns: 1fr; }

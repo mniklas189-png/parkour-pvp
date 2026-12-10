@@ -13,7 +13,7 @@ await p.goto(url);
 await p.waitForFunction(() => !!window.__vr, null, { timeout: 60000 });
 await p.waitForTimeout(2500);
 const out = [];
-for (const map of ['urban', 'industrial', 'arena']) {
+for (const map of (process.env.BENCH_MAPS ?? 'urban,industrial,arena').split(',')) {
   const r = await p.evaluate(async ([m, opt]) => {
     const app = window.__vr;
     if (app.session) app.leave();

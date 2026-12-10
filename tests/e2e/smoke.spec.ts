@@ -150,3 +150,52 @@ test('weapon models load and ADS aligns the sight with the camera axis', async (
   expect(Math.abs(res.y)).toBeLessThan(0.003);
   expect(errors).toEqual([]);
 });
+
+test('offline 1v1 duel: countdown, rounds, victory pays credits', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'desktop only');
+  test.setTimeout(150_000);
+  const errors = await boot(page);
+  await page.evaluate(() => { const a = (window as any).__vr; a.startLocal({ mode: 'duel', mapId: 'crucible', scoreLimit: 2, timeLimit: 600, bots: 1, botSkill: 0 }); a.resumeNow(); });
+  // countdown first (frozen), then live
+  await page.waitForFunction(() => { const s = (window as any).__vr.session.latest; return s && s.phase === 'warmup' && s.roundT > 0; });
+  await page.waitForFunction(() => (window as any).__vr.session.latest?.phase === 'live', null, { timeout: 40000 });
+  // the bot stands still (slow software rendering would otherwise let it win rounds)
+  await page.evaluate(() => (window as any).__vr.session.t.sim.bots.clear());
+  const credits0 = await page.evaluate(() => (window as any).__vrShop.wallet.credits);
+  for (let round = 0; round < 2; round++) {
+    await page.waitForFunction(() => (window as any).__vr.session.latest?.phase === 'live', null, { timeout: 40000 });
+    await page.evaluate(() => {
+      const s = (window as any).__vr.session; const sim = s.t.sim;
+      const me = sim.players.get(s.t.localId); const bot = [...sim.players.values()].find((p: any) => p.isBot);
+      // land the hit inside a simulation tick so its events reach the client like a real kill
+      const step = sim.step.bind(sim);
+      sim.step = () => { step(); sim.damage(bot, me, 999, 1, 'kestrel', bot.mv.pos); sim.step = step; };
+    });
+    await page.waitForFunction((n) => { const l = (window as any).__vr.session.latest; return l && l.teamScores[0] + l.teamScores[1] >= n; }, round + 1, { timeout: 20000 });
+  }
+  await expect(page.locator('.end-res')).toHaveText('VICTORY', { timeout: 30000 });
+  await expect(page.locator('.cr-earned')).toBeVisible();
+  const credits1 = await page.evaluate(() => (window as any).__vrShop.wallet.credits);
+  expect(credits1).toBeGreaterThan(credits0);
+  expect(errors).toEqual([]);
+});
+
+test('shop: buy a finish with confirmation and see it equipped', async ({ page }) => {
+  const errors = await boot(page);
+  await page.getByRole('button', { name: /Shop/ }).first().click();
+  await page.getByRole('button', { name: 'Finishes', exact: true }).click();
+  await page.locator('.shop-card', { hasText: 'Arctic' }).click();
+  const buyBtn = page.getByRole('button', { name: /Buy · 300 CR/ });
+  await buyBtn.click();
+  await page.getByRole('button', { name: /Confirm · 300 CR/ }).click();
+  await expect(page.locator('.shop-card', { hasText: 'Arctic' })).toContainText(/ON /);
+  const w = await page.evaluate(() => JSON.parse(localStorage.getItem('vr.shop.v1')!));
+  expect(w.owned).toContain('finish:arctic');
+  expect(w.credits).toBe(1200);
+  // locked shop weapon in the loadout links to the shop
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /Loadout/ }).click();
+  await page.locator('.wcard.locked').first().click();
+  await expect(page.locator('.wd-name')).toHaveText(/VANDAL|TALON/);
+  expect(errors).toEqual([]);
+});

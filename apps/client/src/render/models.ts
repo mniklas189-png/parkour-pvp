@@ -53,7 +53,7 @@ export function loadWeapon(id: WeaponId): Promise<THREE.Group> {
 }
 
 /** Start loading every weapon in the background (called at boot, after first paint). */
-export function preloadWeapons() { for (const id of WEAPON_IDS) loadWeapon(id).catch(() => {}); }
+export function preloadWeapons() { loadRunner().catch(() => {}); for (const id of WEAPON_IDS) loadWeapon(id).catch(() => {}); }
 
 /** Synchronous access once loaded (null while still loading). */
 const ready = new Map<WeaponId, THREE.Group>();
@@ -77,3 +77,19 @@ export function tpWeaponIfReady(id: WeaponId): THREE.Group | null {
   }
   return null;
 }
+
+/** Player character (Blender, rigid parts on named joints). */
+let runnerP: Promise<THREE.Group> | null = null;
+let runnerReady: THREE.Group | null = null;
+export function loadRunner(): Promise<THREE.Group> {
+  if (!runnerP) {
+    runnerP = getLoader().loadAsync(`${BASE}models/runner.glb`).then((g) => {
+      g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.frustumCulled = false; } });
+      runnerReady = g.scene;
+      return g.scene;
+    });
+    runnerP.catch(() => { runnerP = null; });
+  }
+  return runnerP;
+}
+export function runnerIfReady(): THREE.Group | null { if (!runnerReady) loadRunner().catch(() => {}); return runnerReady; }

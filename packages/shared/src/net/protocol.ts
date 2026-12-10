@@ -2,21 +2,22 @@ import { InputCmd, Snapshot, NetPlayer, SimEvent, EvType, MatchConfig, RosterEnt
 import { PlayerMove, newPlayerMove } from '../movement/types';
 import { WeaponState, newWeaponState } from '../weapons/system';
 import { WEAPON_IDS, WeaponId } from '../weapons/defs';
+import { Cosmetics } from '../cosmetics';
 
 /**
  * Wire protocol. Hot-path messages (inputs, snapshots) are compact binary;
  * rare control messages are JSON text frames.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export const MSG_INPUT = 1;
 export const MSG_SNAPSHOT = 2;
 
 export type ClientMsg =
   | { t: 'hello'; name: string; version: number }
-  | { t: 'create'; cfg: Partial<MatchConfig>; public: boolean; loadout: [WeaponId, WeaponId] }
-  | { t: 'join'; code: string; loadout: [WeaponId, WeaponId] }
-  | { t: 'quick'; loadout: [WeaponId, WeaponId] }
-  | { t: 'loadout'; l: [WeaponId, WeaponId] }
+  | { t: 'create'; cfg: Partial<MatchConfig>; public: boolean; loadout: [WeaponId, WeaponId]; cos?: Cosmetics }
+  | { t: 'join'; code: string; loadout: [WeaponId, WeaponId]; cos?: Cosmetics }
+  | { t: 'quick'; loadout: [WeaponId, WeaponId]; cos?: Cosmetics; mode?: 'duel' }
+  | { t: 'loadout'; l: [WeaponId, WeaponId]; cos?: Cosmetics }
   | { t: 'leave' }
   | { t: 'pong'; c: number }
   | { t: 'ping'; c: number };
@@ -161,7 +162,7 @@ function readEvent(r: Reader): SimEvent {
 export function encodeSnapshot(w: Writer, s: Snapshot) {
   w.reset();
   w.u8(MSG_SNAPSHOT);
-  w.u32(s.tick); w.u8(PHASES.indexOf(s.phase)); w.f32(s.timeLeft); w.u16(s.teamScores[0]); w.u16(s.teamScores[1]);
+  w.u32(s.tick); w.u8(PHASES.indexOf(s.phase)); w.f32(s.timeLeft); w.f32(s.roundT); w.u16(s.teamScores[0]); w.u16(s.teamScores[1]);
   w.u8(s.players.length);
   for (const p of s.players) {
     w.u16(p.id); w.f32(p.x); w.f32(p.y); w.f32(p.z);
@@ -179,7 +180,7 @@ export function encodeSnapshot(w: Writer, s: Snapshot) {
 }
 
 export function decodeSnapshot(r: Reader): Snapshot {
-  const tick = r.u32(), phase = PHASES[r.u8()], timeLeft = r.f32();
+  const tick = r.u32(), phase = PHASES[r.u8()], timeLeft = r.f32(), roundT = r.f32();
   const teamScores: [number, number] = [r.u16(), r.u16()];
   const n = r.u8();
   const players: NetPlayer[] = [];
@@ -199,7 +200,7 @@ export function decodeSnapshot(r: Reader): Snapshot {
   const ne = r.u8();
   const events: SimEvent[] = [];
   for (let i = 0; i < ne; i++) events.push(readEvent(r));
-  return { tick, phase, timeLeft, teamScores, players, you, events };
+  return { tick, phase, timeLeft, roundT, teamScores, players, you, events };
 }
 
 /** Unambiguous room code alphabet (no 0/O, 1/I). */

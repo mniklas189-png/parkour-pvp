@@ -81,24 +81,31 @@ wss.on('connection', (ws: WebSocket) => {
           if (!helloed || c.room) return;
           const room = createRoom(sanitizeCfg(m.cfg ?? {}), !!m.public);
           if (!room) { send({ t: 'error', msg: 'Server is at capacity. Try again soon.' }); return; }
-          room.join(c, validLoadout(m.loadout));
+          room.join(c, validLoadout(m.loadout), m.cos);
           break;
         }
         case 'join': {
           if (!helloed || c.room) return;
           const room = rooms.get(String(m.code ?? '').toUpperCase().trim());
           if (!room) { send({ t: 'error', msg: 'Room not found. Check the code.' }); return; }
-          if (!room.join(c, validLoadout(m.loadout))) send({ t: 'error', msg: 'Room is full.' });
+          if (!room.join(c, validLoadout(m.loadout), m.cos)) send({ t: 'error', msg: 'Room is full.' });
           break;
         }
         case 'quick': {
           if (!helloed || c.room) return;
+          if (m.mode === 'duel') {
+            // pair with someone already waiting in a public 1v1, otherwise open a new one (with a bot until a challenger arrives)
+            let room = [...rooms.values()].find((r) => r.isPublic && r.cfg.mode === 'duel' && r.humanCount === 1);
+            if (!room) room = createRoom(sanitizeCfg({ mode: 'duel', mapId: 'crucible' }), true) ?? undefined;
+            if (!room || !room.join(c, validLoadout(m.loadout), m.cos)) send({ t: 'error', msg: 'No 1v1 room available.' });
+            break;
+          }
           ensureDefaultRooms();
-          const best = [...rooms.values()].filter((r) => r.isPublic && r.humanCount < MAX_PLAYERS).sort((a, b) => b.humanCount - a.humanCount)[0];
-          if (!best || !best.join(c, validLoadout(m.loadout))) send({ t: 'error', msg: 'No room available.' });
+          const best = [...rooms.values()].filter((r) => r.isPublic && r.cfg.mode !== 'duel' && r.humanCount < r.max).sort((a, b) => b.humanCount - a.humanCount)[0];
+          if (!best || !best.join(c, validLoadout(m.loadout), m.cos)) send({ t: 'error', msg: 'No room available.' });
           break;
         }
-        case 'loadout': if (c.room) c.room.sim.setLoadout(c.id, validLoadout(m.l)); break;
+        case 'loadout': if (c.room) { c.room.sim.setLoadout(c.id, validLoadout(m.l)); if (m.cos) c.room.sim.setCosmetics(c.id, m.cos); c.room.broadcastRoster(); } break;
         case 'leave': c.room?.leave(c); break;
         case 'ping': send({ t: 'pong', c: m.c }); break;
         default: {

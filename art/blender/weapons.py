@@ -63,12 +63,14 @@ def finish(wid, body_parts, parts, arms, extras, sight, reticle, muzzle, render=
     objs += [empty('sight', sight), empty('reticle', reticle), empty('muzzle', muzzle)]
     for e in extras:
         objs.append(e)
-    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT_BLEND, f'{wid}.blend'))
     if export:
+        # third-person copy first (no detail texture: it is tiny on screen), then bake the first-person atlas
+        tp_tris = export_tp(os.path.join(OUT_GLB, f'{wid}_tp.glb'), body, parts)
+        bake_detail([body] + [p for p in parts if p] + arms, tag=f'{wid}_detail')
         export_glb(os.path.join(OUT_GLB, f'{wid}.glb'), objs)
         fp_tris = sum(sum(len(p.vertices) - 2 for p in o.data.polygons) for o in [body] + [p for p in parts if p] + arms)
-        tp_tris = export_tp(os.path.join(OUT_GLB, f'{wid}_tp.glb'), body, parts)
         print(f'TRIS {wid}: first-person {fp_tris}, third-person {tp_tris}')
+    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT_BLEND, f'{wid}.blend'))
     if render:
         setup_render()
         render_thumb(os.path.join(OUT_THUMB, f'{wid}.webp'), center, dist, hide=arms + [o for o in objs if o.type == 'EMPTY'])
@@ -470,7 +472,155 @@ def rook(render, export):
     finish('rook', body_parts, [drum, hammer, trigger], arms, [], (0, -0.03, 0.0515), (0, 0.218, 0.0515), (0, 0.235, 0.022), render, export, center=(0, 0.05, -0.02), dist=0.6)
 
 
-BUILDERS = {'kestrel': kestrel, 'halberd': halberd, 'wisp': wisp, 'breaker': breaker, 'longbow': longbow, 'p9': p9, 'rook': rook}
+# =============================================================================== VANDAL — light machine gun
+def vandal(render, export):
+    reset_scene()
+    W = 0.046
+    recv = profile('recv', [(-0.09, -0.03), (-0.09, 0.05), (-0.07, 0.062), (0.25, 0.062), (0.26, 0.05), (0.26, -0.03), (0.15, -0.035), (0.04, -0.035)], W, 'Metal', bev=0.0025, segs=2)
+    for sx in (1, -1):
+        cut(recv, box('ch', (0.016, 0.5, 0.016), (sx * W / 2, 0.08, 0.062), 'Metal', bev=0, rot=(0, math.radians(45), 0)))
+    cut_array(recv, box('rib', (W * 1.3, 0.006, 0.02), (0, -0.04, 0.02), 'Metal', bev=0), 6, (0, 0.03, 0))
+    cut(recv, box('eport', (0.02, 0.08, 0.02), (W / 2, 0.12, 0.012), 'Metal', bev=0))
+    # hinged feed-tray cover with ribs and latch
+    cover = profile('cover', [(-0.05, 0.062), (0.2, 0.062), (0.2, 0.082), (0.17, 0.092), (-0.03, 0.092), (-0.05, 0.08)], W * 0.92, 'PolymerDark', bev=0.003, segs=3)
+    cut_array(cover, box('cr', (0.06, 0.005, 0.008), (0, 0.0, 0.092), 'PolymerDark', bev=0), 5, (0, 0.035, 0))
+    latch = box('latch', (0.05, 0.016, 0.01), (0, -0.045, 0.094), 'Metal', bev=0.002)
+    top = rail('rail', -0.02, 0.17, 0.092)
+    sight_parts, lens, sight_pt = reflex('red', 0.06, 0.1015)
+    grip, guard, trigger = std_grip('PolymerDark', 'Metal')
+    # ammo box (belt) under the receiver + feed chute
+    mag = box('mag', (0.06, 0.11, 0.11), (-0.012, 0.11, -0.095), 'PolymerTan', bev=0.004)
+    cut_array(mag, box('mr', (0.08, 0.09, 0.004), (-0.012, 0.11, -0.06), 'PolymerTan', bev=0), 3, (0, 0, -0.025))
+    chute = box('chute', (0.034, 0.05, 0.03), (0.0, 0.11, -0.03), 'PolymerDark', bev=0.002)
+    lid = box('lid', (0.062, 0.112, 0.012), (-0.012, 0.11, -0.04), 'PolymerDark', bev=0.002)
+    mag = join([mag, chute, lid], 'mag')
+    set_origin(mag, (0, 0.11, -0.03))
+    # heavy barrel with cooling jacket, carry handle, flash hider, folded bipod
+    jacket = cyl('jacket', 0.024, 0.26, (0, 0.39, 0.03), 'Metal', axis='Y', segs=20, bev=0)
+    for k in range(3):
+        h = cyl('vh', 0.0065, 0.08, (0, 0.29, 0.03), 'Metal', axis='X', segs=10, bev=0)
+        h.rotation_euler = (0, math.radians(90), math.radians(60 * k))
+        cut_array(jacket, h, 6, (0, 0.038, 0))
+    bevel(jacket, 0.0012, 2)
+    barrel = cyl('barrel', 0.011, 0.2, (0, 0.6, 0.03), 'Metal', axis='Y', segs=20)
+    fh = tube('flash', 0.016, 0.007, 0.06, (0, 0.72, 0.03), 'Metal', segs=24)
+    for i in range(3):
+        sl = box('prong', (0.004, 0.05, 0.05), (0, 0.74, 0.03), 'Metal', bev=0)
+        sl.rotation_euler = (0, math.radians(60 * i), 0)
+        cut(fh, sl)
+    handle = profile('handle', [(0.22, 0.062), (0.25, 0.062), (0.27, 0.12), (0.37, 0.12), (0.39, 0.06), (0.42, 0.06), (0.4, 0.135), (0.25, 0.135)], 0.016, 'PolymerDark', bev=0.003, segs=3)
+    hguard = profile('hguard', [(0.26, -0.012), (0.5, -0.012), (0.52, 0.0), (0.52, 0.03), (0.26, 0.03)], 0.05, 'Polymer', bev=0.004, segs=3)
+    cut(hguard, cyl('hgin', 0.026, 0.5, (0, 0.39, 0.03), 'Polymer', axis='Y', segs=20, bev=0))
+    cut_array(hguard, box('hgs', (0.07, 0.02, 0.008), (0, 0.29, 0.005), 'Polymer', bev=0), 6, (0, 0.035, 0))
+    bip = [box(f'bipod{sx}', (0.012, 0.2, 0.012), (sx * 0.014, 0.6, 0.0), 'Metal', bev=0.002) for sx in (1, -1)]
+    bipb = box('bipodbase', (0.046, 0.03, 0.024), (0, 0.5, 0.006), 'Metal', bev=0.002)
+    # fixed stock with buffer and pad
+    stock = profile('stock', [(-0.09, 0.055), (-0.36, 0.05), (-0.37, 0.042), (-0.37, -0.085), (-0.35, -0.095), (-0.25, -0.05), (-0.09, -0.02)], 0.038, 'Polymer', bev=0.004, segs=3)
+    cut(stock, profile('sk', [(-0.31, -0.04), (-0.17, -0.01), (-0.17, 0.02), (-0.31, 0.025)], 0.06, 'Polymer', bev=0))
+    pad = box('buttpad', (0.042, 0.016, 0.145), (0, -0.377, -0.02), 'Rubber', bev=0.004)
+    stripe = box('stripe', (0.002, 0.12, 0.006), (W / 2 + 0.0008, 0.06, 0.046), 'Signal', bev=0.0005)
+    body_parts = [recv, cover, latch, top, grip, guard, jacket, barrel, fh, handle, hguard, bipb, stock, pad, stripe] + bip + sight_parts
+    arms = [
+        right_arm(),
+        arm('arm_l', GRIP_L, (0.006, 0.4, -0.036), hand_under(roll=-18), (0.5, -1, -0.95), mirror=True),
+    ]
+    finish('vandal', body_parts, [mag, trigger, lens], arms, [], sight_pt, sight_pt, (0, 0.75, 0.03), render, export, center=(0, 0.17, -0.02), dist=1.45)
+
+
+# =============================================================================== TALON — marksman rifle
+def talon(render, export):
+    reset_scene()
+    W = 0.034
+    upper = profile('upper', [(-0.08, 0.0), (0.21, 0.0), (0.21, 0.048), (0.2, 0.056), (-0.058, 0.056), (-0.08, 0.046)], W, 'Metal', bev=0.0018)
+    for sx in (1, -1):
+        cut(upper, box('ch', (0.012, 0.32, 0.012), (sx * W / 2, 0.065, 0.056), 'Metal', bev=0, rot=(0, math.radians(45), 0)))
+    cut(upper, box('port', (0.02, 0.06, 0.015), (W / 2, 0.06, 0.03), 'Metal', bev=0))
+    top = rail('rail', -0.06, 0.6, 0.056)
+    lower = profile('lower', [(-0.065, -0.001), (0.15, -0.001), (0.15, -0.022), (0.13, -0.03), (0.12, -0.058), (0.05, -0.058), (0.045, -0.03), (-0.035, -0.03), (-0.065, -0.02)], W * 0.94, 'Polymer', bev=0.0022, segs=3)
+    grip, guard, trigger = std_grip('PolymerDark', 'Polymer')
+    # long free-float handguard (round, with ports), thin profile
+    hg = cyl('handguard', 0.026, 0.4, (0, 0.415, 0.03), 'Polymer', axis='Y', segs=24, bev=0)
+    for k in (-1, 1):
+        p_ = cyl('hgp', 0.006, 0.08, (0, 0.27, 0.03), 'Polymer', axis='X', segs=12, bev=0)
+        p_.rotation_euler = (0, math.radians(90), math.radians(35 * k))
+        cut_array(hg, p_, 7, (0, 0.045, 0))
+    cut(hg, cyl('hgin', 0.021, 0.5, (0, 0.415, 0.03), 'Polymer', axis='Y', segs=20, bev=0))
+    bevel(hg, 0.0016, 2)
+    barrel = cyl('barrel', 0.0095, 0.16, (0, 0.69, 0.03), 'Metal', axis='Y', segs=20)
+    brake = cyl('brake', 0.0155, 0.065, (0, 0.795, 0.03), 'Metal', axis='Y', segs=24, bev=0.001)
+    for i in range(3):
+        cut(brake, box(f'bp{i}', (0.05, 0.008, 0.014), (0, 0.775 + i * 0.016, 0.03), 'Metal', bev=0))
+    cut(brake, cyl('bbore', 0.005, 0.1, (0, 0.795, 0.03), 'Metal', axis='Y', segs=12, bev=0))
+    # straight 12-round magazine
+    mag = profile('mag', [(0.052, -0.03), (0.118, -0.03), (0.124, -0.15), (0.058, -0.15)], 0.026, 'PolymerDark', bev=0.002)
+    cut_array(mag, box('mr', (0.03, 0.05, 0.003), (0.0, 0.09, -0.07), 'PolymerDark', bev=0), 3, (0, 0, -0.022))
+    mag = join([mag, box('magbase', (0.03, 0.074, 0.01), (0, 0.091, -0.152), 'Polymer', bev=0.002)], 'mag')
+    set_origin(mag, (0, 0.085, -0.03))
+    # precision stock: buffer, adjustable cheek riser, pad, monopod knob
+    tube_ = cyl('buffer', 0.0158, 0.2, (0, -0.16, 0.028), 'Metal', axis='Y', segs=22)
+    stock = profile('stock', [(-0.15, 0.05), (-0.33, 0.05), (-0.34, 0.04), (-0.34, -0.08), (-0.32, -0.088), (-0.29, -0.06), (-0.2, -0.02), (-0.15, -0.0)], 0.034, 'Polymer', bev=0.003, segs=3)
+    cut(stock, profile('sk', [(-0.28, -0.04), (-0.2, -0.008), (-0.2, 0.02), (-0.3, 0.025)], 0.06, 'Polymer', bev=0))
+    cheek = profile('cheek', [(-0.17, 0.05), (-0.31, 0.05), (-0.31, 0.072), (-0.17, 0.068)], 0.03, 'Accent', bev=0.002)
+    posts = [cyl(f'cp{i}', 0.0028, 0.03, (0, yy, 0.055), 'Metal', axis='Z', segs=10) for i, yy in enumerate((-0.28, -0.2))]
+    pad = box('buttpad', (0.038, 0.016, 0.13), (0, -0.345, -0.02), 'Rubber', bev=0.003)
+    # 3x prism optic on the rail
+    zc = 0.1
+    housing = profile('prism', [(-0.04, 0.062), (0.09, 0.062), (0.09, 0.118), (0.07, 0.126), (-0.02, 0.126), (-0.04, 0.115)], 0.036, 'Polymer', bev=0.003, segs=3)
+    cut(housing, cyl('bore', 0.0135, 0.2, (0, 0.02, zc), 'Polymer', axis='Y', segs=28, bev=0))
+    mount = profile('mount', [(-0.03, 0.056), (0.08, 0.056), (0.08, 0.064), (-0.03, 0.064)], 0.026, 'Metal', bev=0.001)
+    hood = tube('hood', 0.018, 0.0135, 0.03, (0, 0.105, zc), 'Polymer', segs=28)
+    eye = tube('eyecup', 0.017, 0.0135, 0.02, (0, -0.05, zc), 'Rubber', segs=28)
+    lensF = lens_disc('lensF', 0.0137, 0.09, zc)
+    lensR = lens_disc('lensR', 0.0137, -0.035, zc)
+    turret = cyl('turret', 0.0065, 0.01, (0, 0.025, 0.13), 'Metal', axis='Z', segs=18)
+    mark = box('mark', (0.002, 0.03, 0.004), (W / 2 + 0.0012, -0.02, -0.012), 'Signal', bev=0.0004)
+    body_parts = [upper, top, lower, grip, guard, hg, barrel, brake, tube_, stock, cheek, pad, housing, mount, hood, eye, turret, mark] + posts
+    arms = [
+        right_arm(),
+        arm('arm_l', GRIP_L, (0.006, 0.36, -0.018), hand_under(roll=-18), (0.5, -1, -0.95), mirror=True),
+    ]
+    finish('talon', body_parts, [mag, trigger, lensF, lensR], arms, [], (0, -0.04, zc), (0, 0.09, zc), (0, 0.83, 0.03), render, export, center=(0, 0.24, -0.02), dist=1.4)
+
+
+# =============================================================================== HORNET — machine pistol
+def hornet(render, export):
+    reset_scene()
+    W = 0.029
+    slide = profile('slide', [(-0.085, 0.0), (0.11, 0.0), (0.11, 0.027), (0.102, 0.033), (-0.078, 0.033), (-0.085, 0.027)], W, 'Metal', bev=0.0018, segs=2)
+    for sx in (1, -1):
+        cut(slide, box('ch', (0.008, 0.3, 0.008), (sx * W / 2, 0.01, 0.033), 'Metal', bev=0, rot=(0, math.radians(45), 0)))
+    cut_array(slide, box('serr', (0.04, 0.0022, 0.02), (0, -0.078, 0.018), 'Metal', bev=0), 6, (0, 0.0055, 0))
+    cut_array(slide, box('win', (0.04, 0.012, 0.008), (0, 0.035, 0.024), 'Metal', bev=0), 4, (0, 0.017, 0))
+    cut(slide, box('eport', (0.02, 0.036, 0.012), (W / 2 - 0.002, -0.005, 0.029), 'Metal', bev=0))
+    # mini reflex on the slide (rides with it)
+    msight, lens, sight_pt = reflex('mini', -0.03, 0.033, w=0.026, h=0.022, depth=0.022)
+    slide = join([slide] + msight, 'slide')
+    set_origin(slide, (0, 0, 0.016))
+    comp = profile('comp', [(0.11, 0.0), (0.15, 0.0), (0.15, 0.028), (0.11, 0.028)], W * 0.95, 'Metal', bev=0.002)
+    cut_array(comp, box('cp', (0.006, 0.008, 0.02), (0, 0.118, 0.03), 'Metal', bev=0), 3, (0, 0.011, 0))
+    cut(comp, cyl('cbore', 0.0055, 0.1, (0, 0.13, 0.012), 'Metal', axis='Y', segs=14, bev=0))
+    frame = profile('frame', [(-0.08, 0.0), (0.105, 0.0), (0.105, -0.024), (0.06, -0.024), (0.05, -0.012), (-0.03, -0.012), (-0.072, -0.004)], W * 0.92, 'Polymer', bev=0.0018)
+    pgrip = profile('pgrip', [(-0.03, -0.008), (0.012, -0.008), (0.004, -0.05), (-0.008, -0.105), (-0.044, -0.108), (-0.05, -0.098), (-0.048, -0.05), (-0.06, -0.02), (-0.07, -0.008)], 0.031, 'PolymerDark', bev=0.003, segs=3)
+    for i in range(5):
+        cut(pgrip, box(f'tex{i}', (0.04, 0.03, 0.0025), (0, -0.026, -0.04 - i * 0.012), 'PolymerDark', bev=0, rot=(math.radians(-14), 0, 0)))
+    guard = profile('pguard', [(-0.004, -0.008), (0.052, -0.008), (0.052, -0.036), (0.046, -0.04), (0.006, -0.04), (0.006, -0.034), (0.044, -0.034), (0.046, -0.014), (-0.004, -0.014)], 0.01, 'Polymer', bev=0.001)
+    trigger = profile('trigger', [(0.014, -0.008), (0.021, -0.008), (0.025, -0.022), (0.021, -0.031), (0.017, -0.027), (0.017, -0.016)], 0.0055, 'MetalLight', bev=0.0005)
+    set_origin(trigger, (0, 0.017, -0.009))
+    # extended magazine sticking out of the grip
+    mag = box('mag', (0.023, 0.034, 0.1), (0, -0.034, -0.15), 'PolymerTan', bev=0.002, rot=(math.radians(-14), 0, 0))
+    mag = join([mag, box('magbase', (0.026, 0.04, 0.012), (0, -0.046, -0.2), 'PolymerDark', bev=0.002, rot=(math.radians(-14), 0, 0))], 'mag')
+    set_origin(mag, (0, -0.02, -0.02))
+    sel = box('selector', (0.003, 0.016, 0.005), (W / 2 + 0.001, -0.05, -0.002), 'Signal', bev=0.0005)
+    fgrip = profile('fgrip', [(0.07, -0.024), (0.095, -0.024), (0.092, -0.07), (0.076, -0.072)], 0.022, 'PolymerDark', bev=0.003, segs=2)
+    body_parts = [frame, comp, pgrip, guard, sel, fgrip]
+    arms = [
+        arm('arm_r', GRIP_R, (0.026, -0.024, -0.052), [('Y', 90), ('X', -12), ('Z', 2)], (0.32, -1, -0.45)),
+        arm('arm_l', FIST, (0.02, 0.084, -0.052), [('Y', 90), ('X', -6), ('Z', 2)], (0.45, -1, -0.5), mirror=True),
+    ]
+    finish('hornet', body_parts, [slide, mag, trigger, lens], arms, [], sight_pt, sight_pt, (0, 0.152, 0.012), render, export, center=(0, 0.02, -0.04), dist=0.6)
+
+
+BUILDERS = {'kestrel': kestrel, 'halberd': halberd, 'wisp': wisp, 'breaker': breaker, 'longbow': longbow, 'p9': p9, 'rook': rook, 'vandal': vandal, 'talon': talon, 'hornet': hornet}
 
 if __name__ == '__main__':
     argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['all']

@@ -207,6 +207,6 @@ export const INDUSTRIAL: MapDef = {
     gold: 58, silver: 75, bronze: 100,
   },
   killY: -15,
-  modes: ['ffa', 'tdm', 'trial'],
+  modes: ['ffa', 'tdm', 'duel', 'trial'],
   menuCam: [[-6, 18, 40, 0, 8, 0], [30, 16, 34, 0, 6, -10], [10, 20, -30, -20, 4, 0], [-30, 22, -10, 10, 10, 10]],
 };

@@ -288,6 +288,6 @@ export const URBAN: MapDef = {
     gold: 62, silver: 80, bronze: 105,
   },
   killY: -15,
-  modes: ['ffa', 'tdm', 'trial'],
+  modes: ['ffa', 'tdm', 'duel', 'trial'],
   menuCam: [[-20, 14, 22, 10, 4, -10], [22, 18, 10, -8, 6, -20], [10, 24, -40, -30, 6, 0], [-30, 12, 40, 10, 6, 0]],
 };

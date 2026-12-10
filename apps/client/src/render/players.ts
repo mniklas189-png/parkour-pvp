@@ -1,7 +1,8 @@
 import * as THREE from 'three';
-import { NetPlayer, MoveState, MOVE, WEAPON_IDS } from '@vr/shared';
+import { NetPlayer, MoveState, MOVE, WEAPON_IDS, WEAPONS, SKIN_BY_ID } from '@vr/shared';
 import { settings } from '../engine/settings';
-import { tpWeaponIfReady } from './models';
+import { tpWeaponIfReady, runnerIfReady } from './models';
+import { applyCharacterSkin, applyWeaponFinish } from './finish';
 import { WeaponId } from '@vr/shared';
 
 /**
@@ -48,6 +49,42 @@ interface Avatar {
   label?: THREE.Sprite;
   gunModel?: THREE.Object3D;
   gunId?: string;
+  gunFin?: string;
+  /** Built from the Blender runner (false = box fallback while it loads). */
+  modeled: boolean;
+  skin?: string;
+  model?: THREE.Object3D;
+}
+
+/** Two-bone IK for the runner's rigid arms (all in spine space): hand at `target`, elbow toward `pole`. */
+const UP_LEN = 0.28, FORE_LEN = 0.3, DOWN = new THREE.Vector3(0, -1, 0);
+const _S = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3(), _E = new THREE.Vector3(), _q = new THREE.Quaternion();
+function solveArm(sh: THREE.Object3D, el: THREE.Object3D, target: THREE.Vector3, pole: THREE.Vector3) {
+  _S.copy(sh.position);
+  _d.copy(target).sub(_S);
+  const d = Math.min(_d.length(), UP_LEN + FORE_LEN - 0.005);
+  _d.normalize();
+  const cosA = (UP_LEN * UP_LEN + d * d - FORE_LEN * FORE_LEN) / (2 * UP_LEN * d);
+  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
+  _p.copy(pole).sub(_S); _p.addScaledVector(_d, -_p.dot(_d)).normalize();
+  _E.copy(_S).addScaledVector(_d, UP_LEN * cosA).addScaledVector(_p, UP_LEN * sinA);
+  sh.quaternion.setFromUnitVectors(DOWN, _p.copy(_E).sub(_S).normalize());
+  const hand = _d.clone().multiplyScalar(d).add(_S);
+  _q.copy(sh.quaternion).invert();
+  el.quaternion.setFromUnitVectors(DOWN, hand.sub(_E).normalize().applyQuaternion(_q));
+}
+const GUN_POS = new THREE.Vector3(0.1, 0.4, -0.3);
+function poseArms(P: Record<string, THREE.Object3D>, pistol: boolean) {
+  solveArm(P.shR, P.elR, new THREE.Vector3(0.13, 0.3, -0.2), new THREE.Vector3(0.6, -0.2, 0.2));
+  if (pistol) solveArm(P.shL, P.elL, new THREE.Vector3(0.07, 0.3, -0.24), new THREE.Vector3(-0.5, -0.4, 0.1));
+  else solveArm(P.shL, P.elL, new THREE.Vector3(0.09, 0.35, -0.47), new THREE.Vector3(-0.6, -0.5, 0));
+}
+
+const farMats = new Map<string, THREE.MeshStandardMaterial>();
+function farMaterial(skin: string) {
+  let m = farMats.get(skin);
+  if (!m) { m = new THREE.MeshStandardMaterial({ color: skin === 'dummy' ? '#c9b48a' : SKIN_BY_ID[skin]?.armor ?? '#5d646e', roughness: 0.6, metalness: 0.2 }); farMats.set(skin, m); }
+  return m;
 }
 
 function nameSprite(name: string, color: string): THREE.Sprite {
@@ -73,7 +110,9 @@ export class PlayerViews {
 
   constructor() { this.group.name = 'players'; }
 
-  private create(id: number, dummy: boolean): Avatar {
+  private create(id: number, dummy: boolean, skin: string): Avatar {
+    const src = runnerIfReady();
+    if (src) return this.createModeled(src, dummy, skin);
     const root = new THREE.Group();
     const accent = new THREE.MeshBasicMaterial({ color: TEAM_COLORS.enemy, toneMapped: false });
     const parts: Record<string, THREE.Object3D> = {};
@@ -131,7 +170,50 @@ export class PlayerViews {
     root.add(lod);
     const bodyMats: THREE.Material[] = [];
     this.group.add(root);
-    return { root, lod, parts, accent, phase: Math.random() * 10, deadT: 0, hitT: 0, bodyMats, dummy };
+    return { root, lod, parts, accent, phase: Math.random() * 10, deadT: 0, hitT: 0, bodyMats, dummy, modeled: false };
+  }
+
+  /** Avatar from the Blender runner: joints by name, team-coloured visor/lights, skin materials. */
+  private createModeled(src: THREE.Object3D, dummy: boolean, skin: string): Avatar {
+    const root = new THREE.Group();
+    const model = src.clone(true);
+    const accent = new THREE.MeshBasicMaterial({ color: TEAM_COLORS.enemy, toneMapped: false });
+    const visor = new THREE.MeshStandardMaterial({ color: TEAM_COLORS.enemy, roughness: 0.15, metalness: 0.2, emissive: TEAM_COLORS.enemy, emissiveIntensity: 0.35 });
+    applyCharacterSkin(model, dummy ? 'dummy' : skin);
+    model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      const name = (Array.isArray(m.material) ? m.material[0] : m.material).userData.vrSrc?.name ?? (m.material as THREE.Material).name;
+      if (name === 'Accent') m.material = accent;
+      else if (name === 'Visor') m.material = visor;
+    });
+    const parts: Record<string, THREE.Object3D> = {};
+    for (const n of ['hips', 'spine', 'neck', 'shL', 'shR', 'elL', 'elR', 'hipL', 'hipR', 'kneeL', 'kneeR']) parts[n] = model.getObjectByName(n)!;
+    // only the big parts cast shadows (halves the shadow-pass draw calls)
+    const SHADOW = new Set(['m_spine', 'm_hips', 'm_hipL', 'm_hipR', 'm_kneeL', 'm_kneeR']);
+    model.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.castShadow = SHADOW.has(m.name) || SHADOW.has(m.parent?.name ?? ''); });
+    const lod = new THREE.LOD();
+    lod.addLevel(model, 0);
+    // far away: a single cheap silhouette in the skin's armour colour
+    const far = new THREE.Mesh(geo.lod, farMaterial(dummy ? 'dummy' : skin));
+    far.castShadow = true;
+    lod.addLevel(far, 55);
+    root.add(lod);
+    if (!dummy) {
+      const gun = new THREE.Object3D();
+      gun.position.copy(GUN_POS);
+      parts.spine.add(gun);
+      parts.gun = gun;
+      const muzzle = new THREE.Object3D(); muzzle.position.set(0, 0, -0.52); gun.add(muzzle); parts.muzzle = muzzle;
+      poseArms(parts, false);
+    } else {
+      parts.shR.rotation.z = 0.12; parts.shL.rotation.z = -0.12;
+      const post = new THREE.Mesh(geo.dummyPost, gunMat); post.position.y = 0.15; root.add(post);
+    }
+    this.group.add(root);
+    // visor shares the accent colour
+    const a: Avatar = { root, lod, parts, accent, phase: Math.random() * 10, deadT: 0, hitT: 0, bodyMats: [visor], dummy, modeled: true, skin, model };
+    return a;
   }
 
   /** Mark a player as recently hit (white flash). */
@@ -144,13 +226,18 @@ export class PlayerViews {
     return !!a.parts.muzzle;
   }
 
-  sync(list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean }[], dt: number, camera: THREE.Camera) {
+  sync(list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; skin?: string; fin?: Partial<Record<WeaponId, string>> }[], dt: number, camera: THREE.Camera) {
     const seen = new Set<number>();
-    for (const { p, name, friendly, isLocal } of list) {
+    for (const { p, name, friendly, isLocal, skin = 'runner', fin } of list) {
       seen.add(p.id);
       const dummy = (p.flags & 32) !== 0;
       let a = this.avatars.get(p.id);
-      if (!a) { a = this.create(p.id, dummy); this.avatars.set(p.id, a); }
+      // (re)build when first seen, when the Blender model finishes loading, or when the skin changes
+      if (a && !isLocal && ((!a.modeled && runnerIfReady()) || (a.modeled && !dummy && a.skin !== skin))) {
+        if (a.modeled && a.model && a.skin !== skin) { applyCharacterSkin(a.model, skin); a.skin = skin; }
+        else { this.group.remove(a.root); this.avatars.delete(p.id); a = undefined; }
+      }
+      if (!a) { a = this.create(p.id, dummy, skin); this.avatars.set(p.id, a); }
       if (isLocal) { a.root.visible = false; continue; }
       const alive = (p.flags & 1) !== 0;
       if (!alive) {
@@ -164,6 +251,7 @@ export class PlayerViews {
       a.root.rotation.x = 0;
       const col = dummy ? '#ffffff' : friendly ? TEAM_COLORS.friend : TEAM_COLORS.enemy;
       a.accent.color.set(col);
+      for (const m of a.bodyMats) { const sm = m as THREE.MeshStandardMaterial; sm.color.set(col); sm.emissive.set(col); }
       if (friendly && !a.label && !dummy) { a.label = nameSprite(name, TEAM_COLORS.friend); a.root.add(a.label); }
       a.root.position.set(p.x, p.y, p.z);
       a.root.rotation.y = p.yaw;
@@ -171,7 +259,7 @@ export class PlayerViews {
       a.lod.update(camera);
       // hit flash
       if (a.hitT > 0) { a.hitT -= dt; a.accent.color.set('#ffffff'); }
-      this.syncGun(a, WEAPON_IDS[p.weapon]);
+      this.syncGun(a, WEAPON_IDS[p.weapon], fin?.[WEAPON_IDS[p.weapon]]);
     }
     for (const [id, a] of this.avatars) {
       if (!seen.has(id)) { this.group.remove(a.root); this.avatars.delete(id); }
@@ -179,22 +267,26 @@ export class PlayerViews {
   }
 
   /** Third-person weapon: the same Blender model as first person (body mesh only, shared geometry). */
-  private syncGun(a: Avatar, id: WeaponId) {
-    if (!a.parts.gun || a.gunId === id) return;
+  private syncGun(a: Avatar, id: WeaponId, finish?: string) {
+    if (!a.parts.gun || (a.gunId === id && a.gunFin === finish)) return;
     const src = tpWeaponIfReady(id);
     if (!src) return;
-    const body = src.getObjectByName('body');
+    // Blender names the decimated copy 'body.001' -> 'body001'
+    const body = src.getObjectByName('body') ?? src.children.find((c) => c.name.startsWith('body')) ?? src.children[0];
     if (!body) return;
     if (a.gunModel) a.gunModel.removeFromParent();
     const g = new THREE.Group();
     const m = body.clone(true);
     m.traverse((o) => { o.castShadow = true; o.frustumCulled = true; });
+    applyWeaponFinish(m, id, finish);
     g.add(m);
+    if (a.modeled) poseArms(a.parts, WEAPONS[id].slot === 'secondary');
     g.position.set(0.0, -0.04, 0.12);
     a.parts.gun.add(g);
-    (a.parts.gun as THREE.Mesh).material = new THREE.MeshBasicMaterial({ visible: false });
+    if ((a.parts.gun as THREE.Mesh).isMesh) (a.parts.gun as THREE.Mesh).material = new THREE.MeshBasicMaterial({ visible: false });
     a.gunModel = g;
     a.gunId = id;
+    a.gunFin = finish;
   }
 
   private animate(a: Avatar, p: NetPlayer, dt: number) {

@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { WeaponId, WEAPONS, MoveState, PlayerMove, WeaponState, lenXZ, MOVE } from '@vr/shared';
 import { loadWeapon } from './models';
+import { applyWeaponFinish } from './finish';
+import { equippedFinish } from '../game/shop';
 
 /**
  * First-person weapons built from the Blender GLBs (art/blender/weapons.py).
@@ -33,6 +35,9 @@ const TUNE: Record<WeaponId, Tune> = {
   longbow: { hip: [0.15, -0.16, -0.32], eye: 0.09, reticle: 'scope', reticleColor: '#111111', kick: 0.1, kickRot: 0.15, reload: 'boltmag', cycle: 'bolt' },
   p9: { hip: [0.1, -0.12, -0.36], eye: 0.3, reticle: 'none', reticleColor: '#ffffff', kick: 0.035, kickRot: 0.12, reload: 'mag', cycle: 'slide' },
   rook: { hip: [0.1, -0.12, -0.36], eye: 0.3, reticle: 'none', reticleColor: '#ffffff', kick: 0.055, kickRot: 0.22, reload: 'revolver', cycle: 'hammer' },
+  vandal: { hip: [0.15, -0.17, -0.36], eye: 0.19, reticle: 'holo', reticleColor: '#ff5a3c', kick: 0.024, kickRot: 0.04, reload: 'mag' },
+  talon: { hip: [0.15, -0.16, -0.34], eye: 0.11, reticle: 'chevron', reticleColor: '#ff5a3c', kick: 0.06, kickRot: 0.085, reload: 'mag' },
+  hornet: { hip: [0.1, -0.125, -0.36], eye: 0.17, reticle: 'dot', reticleColor: '#ff5a3c', kick: 0.022, kickRot: 0.06, reload: 'mag', cycle: 'slide' },
 };
 
 interface Rig {
@@ -99,8 +104,9 @@ export class ViewModel {
   hiddenForScope = false;
   /** Touch screens: push the weapon further out/down so it doesn't sit under the action buttons. */
   compact = false;
-  /** Fully aimed down a magnified scope (HUD shows the scope overlay). */
+  /** Fully aimed down a magnified optic (HUD shows the scope / prism overlay). */
   scoped = false;
+  scopeKind: 'scope' | 'prism' = 'scope';
 
   constructor(private camera: THREE.PerspectiveCamera) {
     const fc = document.createElement('canvas'); fc.width = fc.height = 64;
@@ -129,6 +135,7 @@ export class ViewModel {
       this.loading.add(id);
       loadWeapon(id).then((src) => {
         const model = src.clone(true);
+        applyWeaponFinish(model, id, equippedFinish(id));
         const parts: Record<string, THREE.Object3D | undefined> = {};
         for (const n of ['body', 'mag', 'trigger', 'bolt', 'slide', 'pump', 'drum', 'hammer', 'arm_r', 'arm_l', 'sight', 'reticle', 'muzzle']) parts[n] = model.getObjectByName(n) ?? undefined;
         const base = new Map<THREE.Object3D, { p: THREE.Vector3; r: THREE.Euler }>();
@@ -325,7 +332,10 @@ export class ViewModel {
     const mpos = this.mpos;
     rig.muzzle.getWorldPosition(mpos);
     // ---- optics
-    const scope = T.reticle === 'scope';
+    // magnified optics (sniper scope, 2-3x prisms) switch to a sight-picture overlay once fully aimed:
+    // a real tube can't show magnification, so the gun hides and the HUD draws the optic
+    const scope = T.reticle === 'scope' || T.reticle === 'chevron';
+    this.scopeKind = T.reticle === 'scope' ? 'scope' : 'prism';
     this.scoped = scope && ws.ads > 0.86;
     this.hiddenForScope = this.scoped;
     rig.root.visible = !this.hiddenForScope;
@@ -339,7 +349,7 @@ export class ViewModel {
       this.reticle.material = m;
       const d = T.eye + 0.02;
       this.reticle.position.set(0, 0, -d);
-      const size = (T.reticle === 'holo' ? 0.011 : T.reticle === 'chevron' ? 0.009 : 0.0045) * (d / 0.2);
+      const size = (T.reticle === 'holo' ? 0.011 : T.reticle === 'chevron' ? 0.009 : 0.0065) * (d / 0.2);
       this.reticle.scale.set(size, size, 1);
       m.opacity = Math.min(1, (ws.ads - 0.82) / 0.12);
     }

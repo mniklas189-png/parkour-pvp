@@ -1,6 +1,6 @@
 import { WebSocket } from 'ws';
 import {
-  EvType, GameSim, getMap, MatchConfig, DEFAULT_MATCH, Writer, encodeSnapshot, SimEvent, ServerMsg, RoomInfo, WeaponId, MAPS, BotSkill,
+  EvType, GameSim, getMap, MatchConfig, DEFAULT_MATCH, Writer, encodeSnapshot, SimEvent, ServerMsg, RoomInfo, WeaponId, MAPS, BotSkill, Cosmetics,
 } from '@vr/shared';
 
 export const MAX_PLAYERS = 12;
@@ -20,12 +20,14 @@ export interface Client {
 
 export function sanitizeCfg(c: Partial<MatchConfig>): MatchConfig {
   const mapId = typeof c.mapId === 'string' && MAPS[c.mapId] && MAPS[c.mapId].modes.includes((c.mode as any) ?? 'ffa') ? c.mapId : DEFAULT_MATCH.mapId;
-  const mode = c.mode === 'tdm' ? 'tdm' : 'ffa';
+  const mode = c.mode === 'tdm' ? 'tdm' : c.mode === 'duel' ? 'duel' : 'ffa';
+  const duel = mode === 'duel';
   return {
-    mode, mapId,
-    scoreLimit: Math.max(5, Math.min(100, Math.round(Number(c.scoreLimit) || (mode === 'tdm' ? 50 : 25)))),
+    mode, mapId: duel && !(typeof c.mapId === 'string' && MAPS[c.mapId]?.modes.includes('duel')) ? 'crucible' : mapId,
+    scoreLimit: duel ? Math.max(3, Math.min(10, Math.round(Number(c.scoreLimit) || 5))) : Math.max(5, Math.min(100, Math.round(Number(c.scoreLimit) || (mode === 'tdm' ? 50 : 25)))),
     timeLimit: Math.max(120, Math.min(1800, Math.round(Number(c.timeLimit) || 600))),
-    bots: Math.max(0, Math.min(MAX_PLAYERS - 1, Math.round(Number(c.bots) || 0))),
+    // duels always keep a bot sparring partner until a human opponent arrives
+    bots: duel ? 2 : Math.max(0, Math.min(MAX_PLAYERS - 1, Math.round(Number(c.bots) || 0))),
     botSkill: (Math.max(0, Math.min(2, Math.round(Number(c.botSkill) || 1))) as BotSkill),
     intermission: 12,
   };
@@ -49,19 +51,21 @@ export class Room {
   info(): RoomInfo {
     let humans = 0;
     for (const p of this.sim.players.values()) if (!p.isBot && !p.isDummy) humans++;
-    return { code: this.code, mode: this.cfg.mode, mapId: this.cfg.mapId, players: this.sim.players.size, humans, max: MAX_PLAYERS, phase: this.sim.phase };
+    return { code: this.code, mode: this.cfg.mode, mapId: this.cfg.mapId, players: this.sim.players.size, humans, max: this.max, phase: this.sim.phase };
   }
 
+  /** Player capacity (a 1v1 room holds exactly two). */
+  get max() { return this.cfg.mode === 'duel' ? 2 : MAX_PLAYERS; }
   get humanCount() { return this.clients.size; }
 
-  join(c: Client, loadout: [WeaponId, WeaponId]): boolean {
-    if (this.clients.size >= MAX_PLAYERS) return false;
+  join(c: Client, loadout: [WeaponId, WeaponId], cos?: Cosmetics): boolean {
+    if (this.clients.size >= this.max) return false;
     // make room by removing a bot if full
-    if (this.sim.players.size >= MAX_PLAYERS) {
+    if (this.sim.players.size >= this.max) {
       const bot = [...this.sim.players.values()].find((p) => p.isBot);
       if (bot) this.sim.removePlayer(bot.id); else return false;
     }
-    const p = this.sim.addPlayer(c.name, { loadout });
+    const p = this.sim.addPlayer(c.name, { loadout, cos });
     c.id = p.id;
     c.room = this;
     this.clients.set(p.id, c);
@@ -83,10 +87,10 @@ export class Room {
 
   /** Keep the lobby at least `cfg.bots` strong by filling with bots. */
   private balanceBots() {
-    const target = this.cfg.bots;
+    const target = Math.min(this.cfg.bots, this.max);
     const players = [...this.sim.players.values()].filter((p) => !p.isDummy);
     const bots = players.filter((p) => p.isBot);
-    if (players.length < target && players.length < MAX_PLAYERS) for (let i = players.length; i < target; i++) this.sim.addBot();
+    if (players.length < target && players.length < this.max) for (let i = players.length; i < target; i++) this.sim.addBot();
     else if (players.length > target && bots.length) {
       let extra = players.length - target;
       for (const b of bots) { if (extra-- <= 0) break; this.sim.removePlayer(b.id); }

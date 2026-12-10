@@ -11,5 +11,8 @@ export const ICONS = {
   bot: svg('<rect x="4" y="7" width="16" height="12"/><path d="M12 3v4M9 12h.01M15 12h.01M9 16h6"/>'),
   back: svg('<path d="M15 5l-7 7 7 7"/>'),
   copy: svg('<rect x="8" y="8" width="12" height="12"/><path d="M4 16V4h12"/>'),
+  duel: svg('<path d="M4 4l9 9M4 4h4M4 4v4M20 4l-9 9M20 4h-4M20 4v4M7 17l-3 3M17 17l3 3M9 15l-2 2M15 15l2 2"/>'),
+  cart: svg('<path d="M3 4h3l2.5 11h10L21 7H7.2"/><circle cx="10" cy="19" r="1.6"/><circle cx="17" cy="19" r="1.6"/>'),
+  lock: svg('<rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 018 0v4"/>'),
   exit: svg('<path d="M15 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>'),
 };

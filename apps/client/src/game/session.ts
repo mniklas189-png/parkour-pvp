@@ -3,6 +3,7 @@ import {
   World, PlayerMove, WeaponState, InputCmd, Snapshot, NetPlayer, RosterEntry, EvType, SimEvent, Shot,
   newPlayerMove, newWeaponState, copyPlayerMove, copyWeaponState, simulateCmd, eyeHeight, WEAPONS, WEAPON_IDS,
   MoveState, MEV, BTN, DEG, clamp, lenXZ, MOVE, MAX_HEALTH, newTrace, MASK_SHOT, currentSpread, activeDef, HitZone, WeaponId,
+  inputFrozen,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
@@ -17,6 +18,7 @@ import { audio } from '../audio/audio';
 import { Transport } from '../net/transport';
 import type { Hud } from '../ui/hud';
 import { profile, recordMatch, recordTrial, trialPR, saveGhost, loadGhost } from './profile';
+import { award, matchReward } from './shop';
 import { QUALITY_PRESETS } from '../engine/settings';
 
 const DT = 1 / MOVE.tickRate;
@@ -26,7 +28,7 @@ const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3_ = new THREE.Vector
 
 export interface MatchResult {
   mode: string; mapName: string; won: boolean; placement: number; kills: number; deaths: number; score: number;
-  accuracy: number; headshots: number; roster: RosterEntry[]; winnerName: string; teamScores: [number, number]; myTeam: number;
+  accuracy: number; headshots: number; roster: RosterEntry[]; winnerName: string; teamScores: [number, number]; myTeam: number; credits?: number;
 }
 
 interface InterpSample { tick: number; p: NetPlayer }
@@ -154,7 +156,7 @@ export class GameSession {
     copyPlayerMove(this.mv, you.mv);
     copyWeaponState(this.ws, you.ws);
     const shots: Shot[] = [];
-    for (const cmd of this.pending) simulateCmd(this.world, this.mv, this.ws, cmd, this.seed, !!this.t.cfg.infiniteAmmo || this.t.cfg.mode === 'range', this.latest?.phase === 'ended', shots);
+    for (const cmd of this.pending) simulateCmd(this.world, this.mv, this.ws, cmd, this.seed, !!this.t.cfg.infiniteAmmo || this.t.cfg.mode === 'range', this.frozenNow(), shots);
     const ex = ox - this.mv.pos.x, ey = oy - this.mv.pos.y, ez = oz - this.mv.pos.z;
     const err = Math.hypot(ex, ey, ez);
     if (err > 0.0001) {
@@ -235,6 +237,8 @@ export class GameSession {
           const prev = trialPR(this.t.map.id);
           const isPR = !prev || e.time < prev.time;
           if (isPR) { recordTrial(this.t.map.id, e.time, this.trialSplits); saveGhost(this.t.map.id, this.ghostRec); this.ghost = this.ghostRec.slice(); }
+          const got = award(isPR ? 90 : 30);
+          this.hud.notice(`+${got} CREDITS${isPR ? ' · NEW RECORD' : ''}`);
           audio.play('kill', 1, 1.2, 'ui');
           this.hud.trialEvent('finish', e.index, e.time, prev?.time, isPR);
         } else if (e.kind === 'reset') { this.trialStart = -1; this.trialDone = -1; this.trialSplits = []; this.hud.trialEvent('reset', 0, 0); }
@@ -242,9 +246,15 @@ export class GameSession {
       case EvType.Phase:
         if (e.phase === 'ended') this.finish(e.winner, e.winnerTeam);
         else {
+          if (this.ended) { this.hits = this.shotsFired = this.heads = this.streak = 0; }
           this.ended = false;
-          this.hits = this.shotsFired = this.heads = this.streak = 0;
           this.hud.hideEnd();
+          // duel round decided
+          if (e.phase === 'warmup' && e.winnerTeam >= 0) {
+            const mine = e.winnerTeam === (this.roster.get(me)?.team ?? 0);
+            this.hud.banner(mine ? 'ROUND WON' : 'ROUND LOST', 1800);
+            audio.play(mine ? 'kill' : 'ui_click', 0.8, 1, 'ui');
+          }
         }
         break;
       case EvType.Join:
@@ -256,13 +266,34 @@ export class GameSession {
     }
   }
 
+  private frozenNow() { const l = this.latest; return l ? inputFrozen(this.t.cfg.mode, l.phase, l.roundT) : false; }
+
+  /** 1v1: round countdown / fight / waiting banners driven by the snapshot. */
+  private duelCount = 0;
+  private waitT = 0;
+  private updateDuel(dt: number) {
+    const s = this.latest;
+    if (this.t.cfg.mode !== 'duel' || !s) return;
+    const round = s.teamScores[0] + s.teamScores[1] + 1;
+    if (s.phase === 'warmup' && s.roundT > 0 && s.roundT <= 3) {
+      const n = Math.ceil(s.roundT);
+      if (n !== this.duelCount) { this.duelCount = n; this.hud.banner(`ROUND ${round}  ·  ${n}`, 950); audio.play('ui_click', 1, 1.2, 'ui'); }
+    } else if (s.phase === 'live' && this.duelCount > 0) {
+      this.duelCount = 0; this.hud.banner('FIGHT', 900); audio.play('ui_click', 1, 1.6, 'ui');
+    } else if (s.phase === 'warmup' && s.roundT === 0) {
+      this.waitT -= dt;
+      if (this.waitT <= 0) { this.waitT = 6; this.hud.banner('WAITING FOR AN OPPONENT', 3000); }
+    }
+  }
+
   private finish(winner: number, winnerTeam: number) {
     if (this.ended) return;
     this.ended = true;
     const list = [...this.roster.values()];
     const meE = this.roster.get(this.t.localId);
     const myTeam = meE?.team ?? 0;
-    const won = this.t.cfg.mode === 'tdm' ? winnerTeam === myTeam : winner === this.t.localId;
+    const teams = this.t.cfg.mode === 'tdm' || this.t.cfg.mode === 'duel';
+    const won = teams ? winnerTeam === myTeam : winner === this.t.localId;
     const res: MatchResult = {
       mode: this.t.cfg.mode, mapName: this.t.map.name, won, placement: list.findIndex((e) => e.id === this.t.localId) + 1,
       kills: meE?.kills ?? 0, deaths: meE?.deaths ?? 0, score: meE?.score ?? 0,
@@ -270,6 +301,7 @@ export class GameSession {
       winnerName: this.nameOf(winner), teamScores: this.latest?.teamScores ?? [0, 0], myTeam,
     };
     recordMatch(res, this.shotsFired, this.hits);
+    if (res.mode === 'ffa' || res.mode === 'tdm' || res.mode === 'duel') res.credits = award(matchReward({ mode: res.mode, kills: res.kills, headshots: res.headshots, won, rounds: res.teamScores[myTeam] }));
     audio.stopLoops();
     this.onEnd(res);
   }
@@ -323,6 +355,7 @@ export class GameSession {
     this.vm.update(dt, this.mv, this.ws, this.viewYaw, this.viewPitch, this.wallSide());
     this.r.drawViewmodel = this.alive;
     this.fx.update(dt);
+    this.updateDuel(dt);
     if (this.vm.needsWarm) { this.vm.needsWarm = false; this.r.warm(); }
     this.r.updateShadowCenter(pos.x, pos.y, pos.z);
     this.updateAudio(dt);
@@ -385,7 +418,7 @@ export class GameSession {
     if (this.alive && !this.ended) {
       const shots: Shot[] = [];
       const prevState = this.mv.state;
-      simulateCmd(this.world, this.mv, this.ws, cmd, this.seed, !!this.t.cfg.infiniteAmmo || this.t.cfg.mode === 'range', this.latest?.phase === 'ended', shots);
+      simulateCmd(this.world, this.mv, this.ws, cmd, this.seed, !!this.t.cfg.infiniteAmmo || this.t.cfg.mode === 'range', this.frozenNow(), shots);
       this.onLocalMoveEvents(prevState);
       for (const s of shots) this.onLocalShot(s);
       this.pending.push(cmd);
@@ -511,7 +544,7 @@ export class GameSession {
 
   private updateRemote(dt: number) {
     const renderTick = this.clockTick - this.interpDelay();
-    const list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean }[] = [];
+    const list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; skin?: string; fin?: Partial<Record<WeaponId, string>> }[] = [];
     for (const [id, buf] of this.interp) {
       if (!buf.length) continue;
       let p: NetPlayer;
@@ -531,7 +564,8 @@ export class GameSession {
         }
         this.remoteFootsteps(p, dt);
       }
-      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: id === this.t.localId });
+      const re = this.roster.get(id);
+      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: id === this.t.localId, skin: re?.skin, fin: re?.fin });
     }
     this.players.sync(list, dt, this.r.camera);
   }
@@ -581,7 +615,7 @@ export class GameSession {
       weapon: def.name, cls: def.cls, mag: this.ws.mags[this.ws.active], magSize: def.mag, reload: this.ws.reload > 0,
       reloadK: this.ws.reload > 0 ? 1 - this.ws.reload / (def.perShell ?? (this.ws.mags[this.ws.active] === 0 ? def.reloadEmpty : def.reload)) : 0,
       secondary: WEAPONS[this.ws.slots[this.ws.active === 0 ? 1 : 0]].name,
-      spreadPx: spread * pxPerDeg, ads: this.ws.ads, scope: this.vm.scoped,
+      spreadPx: spread * pxPerDeg, ads: this.ws.ads, scope: this.vm.scoped, scopeKind: this.vm.scopeKind,
       speed: lenXZ(this.mv.vel), state: this.mv.state,
       timeLeft: s?.timeLeft ?? 0, teamScores: s?.teamScores ?? [0, 0], phase: s?.phase ?? 'live',
       ping: this.t.ping, fps: 0, drawCalls: this.r.info.calls, tris: this.r.info.tris, scale: this.r.info.scale,

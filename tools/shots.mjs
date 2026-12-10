@@ -37,12 +37,50 @@ const look = (yaw, pitch) => p.evaluate(([y, pt]) => { const s = window.__vr.ses
 if (scenario === 'weapons' || scenario === 'ads') {
   await start({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true });
   await look(0, -0.01);
-  const pairs = [['kestrel', 0], ['halberd', 0], ['wisp', 0], ['breaker', 0], ['longbow', 0], ['p9', 1], ['rook', 1]];
+  const only = process.argv[4]?.split(',');
+  const pairs = [['kestrel', 0], ['halberd', 0], ['wisp', 0], ['breaker', 0], ['longbow', 0], ['vandal', 0], ['talon', 0], ['p9', 1], ['rook', 1], ['hornet', 1]];
   for (const [w, act] of pairs) {
+    if (only && !only.includes(w)) continue;
     if (act === 0) await setWeapon(w, 'p9', 0); else await setWeapon('kestrel', w, 1);
     await p.waitForTimeout(1200);
     if (scenario === 'weapons') await shot(w);
     else { await ads(true); await p.waitForTimeout(700); await shot(w + '_ads'); await ads(false); await p.waitForTimeout(400); }
+  }
+}
+if (scenario === 'finishes') {
+  const fins = (process.argv[4] ?? 'factory,woodland,tiger,carbon,circuit,gold').split(',');
+  const weapon = process.argv[5] ?? 'kestrel';
+  for (const f of fins) {
+    await p.evaluate(([w, fid]) => { const s = window.__vrShop; s.wallet.owned.push('finish:' + fid); s.equipFinish(w, fid); }, [weapon, f]);
+    await start({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true });
+    await look(0, -0.01);
+    const prim = ['p9', 'rook', 'hornet'].includes(weapon) ? 'kestrel' : weapon;
+    await setWeapon(prim, prim === weapon ? 'p9' : weapon, prim === weapon ? 0 : 1);
+    await p.waitForTimeout(2500);
+    await shot(`${weapon}_${f}`);
+  }
+}
+if (scenario === 'players') {
+  if (process.argv[5]) await p.evaluate((y) => { globalThis.__yaws = y.split(',').map(Number); }, process.argv[5]);
+  // a frozen bot posed in front of the camera, in several skins
+  await start({ mode: 'ffa', mapId: 'crucible', scoreLimit: 50, timeLimit: 600, bots: 1, botSkill: 0 });
+  const skins = (process.argv[4] ?? 'runner,vanguard,warden,cinder,regent').split(',');
+  for (const [i, sk] of skins.entries()) {
+    await p.evaluate(([skin, i]) => {
+      const s = window.__vr.session; const sim = s.t.sim; const me = sim.players.get(s.t.localId);
+      const bot = [...sim.players.values()].find((q) => q.isBot);
+      sim.bots.clear();
+      me.protectT = 99; bot.protectT = 99;
+      me.mv.pos.x = -20; me.mv.pos.z = 0; me.mv.pos.y = 0; me.mv.vel.x = me.mv.vel.y = me.mv.vel.z = 0;
+      bot.mv.pos.x = -16.5; bot.mv.pos.z = 0; bot.mv.pos.y = 0; bot.mv.yaw = (globalThis.__yaws ?? [Math.PI / 2 + 0.5, Math.PI / 2 - 0.9, -Math.PI / 2 + 0.6, Math.PI / 2, Math.PI / 2 + 2.4])[i % 5];
+      bot.mv.pitch = 0; bot.mv.vel.x = bot.mv.vel.z = 0;
+      bot.loadout = ['vandal', 'hornet']; bot.ws.slots[0] = ['kestrel', 'vandal', 'talon', 'wisp', 'longbow'][i % 5]; bot.ws.active = 0;
+      sim.setCosmetics(bot.id, { skin, fin: { [bot.ws.slots[0]]: ['factory', 'woodland', 'tiger', 'ember', 'gold'][i % 5] } });
+      bot.loadout = [bot.ws.slots[0], 'p9'];
+      s.viewYaw = -Math.PI / 2; s.viewPitch = 0.05;
+    }, [sk, i]);
+    await p.waitForTimeout(1800);
+    await shot('player_' + sk);
   }
 }
 if (scenario === 'anim') {
@@ -80,6 +118,16 @@ if (scenario === 'menus' || scenario === 'mobile' || scenario === 'tablet') {
   await p.getByRole('button', { name: /Settings/ }).click(); await p.waitForTimeout(400); await shot('settings');
   await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   await p.getByRole('button', { name: /Profile/ }).click(); await p.waitForTimeout(400); await shot('profile');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  await p.getByRole('button', { name: /Shop/ }).first().click(); await p.waitForTimeout(2000); await shot('shop_weapons');
+  await p.getByRole('button', { name: 'Finishes', exact: true }).click(); await p.waitForTimeout(400);
+  await p.locator('.shop-card').nth(5).click(); await p.waitForTimeout(2000); await shot('shop_finishes');
+  await p.getByRole('button', { name: 'Characters', exact: true }).click(); await p.waitForTimeout(400);
+  await p.locator('.shop-card').nth(3).click(); await p.waitForTimeout(2500); await shot('shop_skins');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  await p.getByRole('button', { name: /Play/ }).click(); await p.waitForTimeout(300);
+  await p.getByRole('button', { name: /1v1 Duel/ }).click(); await p.waitForTimeout(500); await shot('duel_setup');
+  await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await p.waitForTimeout(300);
   if (mobile) { await p.keyboard.press('Escape'); await start({ mode: 'ffa', mapId: 'arena', scoreLimit: 99, timeLimit: 999, bots: 3, botSkill: 0 }); await p.waitForTimeout(1500); await shot('ingame'); await p.evaluate(() => window.__vr.togglePause(true)); await p.waitForTimeout(500); await shot('pause'); }
 }
 console.log('errors:', JSON.stringify(errors));

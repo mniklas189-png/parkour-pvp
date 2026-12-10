@@ -1,3 +1,4 @@
+import { cosmetics } from '../game/shop';
 import { EvType, GameSim, InputCmd, MatchConfig, RosterEntry, Snapshot, WeaponId, MapDef } from '@vr/shared';
 import { Transport } from './transport';
 
@@ -17,7 +18,7 @@ export class LocalTransport implements Transport {
 
   constructor(readonly map: MapDef, public cfg: MatchConfig, name: string, loadout: [WeaponId, WeaponId]) {
     this.sim = new GameSim(map, cfg);
-    const me = this.sim.addPlayer(name, { loadout });
+    const me = this.sim.addPlayer(name, { loadout, cos: cosmetics() });
     this.localId = me.id;
     for (let i = 0; i < cfg.bots; i++) this.sim.addBot();
   }
@@ -29,7 +30,7 @@ export class LocalTransport implements Transport {
     this.onSnapshot(this.sim.snapshotFor(this.localId, this.sim.events.slice()));
   }
 
-  setLoadout(l: [WeaponId, WeaponId]) { this.sim.setLoadout(this.localId, l); }
+  setLoadout(l: [WeaponId, WeaponId]) { this.sim.setLoadout(this.localId, l); this.sim.setCosmetics(this.localId, cosmetics()); }
   update() {}
   close() {}
   restart() { this.sim.restart(); }

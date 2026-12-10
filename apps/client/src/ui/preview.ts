@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { WeaponId } from '@vr/shared';
-import { loadWeapon } from '../render/models';
+import { loadWeapon, loadRunner } from '../render/models';
+import { applyWeaponFinish, applyCharacterSkin } from '../render/finish';
+import { equippedFinish } from '../game/shop';
 
 /**
  * Live turntable of the actual weapon model for the loadout screen (drag to rotate).
@@ -20,6 +22,7 @@ export class WeaponPreview {
   private lastX = 0;
   private raf = 0;
   private alive = true;
+  private showToken = 0;
   private ro: ResizeObserver;
 
   constructor() {
@@ -58,11 +61,35 @@ export class WeaponPreview {
     this.cam.updateProjectionMatrix();
   }
 
-  async show(id: WeaponId) {
-    const src = await loadWeapon(id);
-    if (!this.alive) return;
+  /** Character skin preview (the runner model, standing with arms slightly out). */
+  async showCharacter(skin: string) {
+    const token = ++this.showToken;
+    const src = await loadRunner();
+    if (!this.alive || token !== this.showToken) return;
     if (this.model) this.holder.remove(this.model);
     const m = src.clone(true);
+    applyCharacterSkin(m, skin);
+    const glow = new THREE.MeshStandardMaterial({ color: '#e07a3f', emissive: '#e07a3f', emissiveIntensity: 0.5, roughness: 0.2 });
+    m.traverse((o) => { const me = o as THREE.Mesh; if (!me.isMesh) return; const n = (me.material as THREE.Material).userData?.vrSrc?.name ?? (me.material as THREE.Material).name; if (n === 'Accent' || n === 'Visor') me.material = glow; });
+    for (const [n, z] of [['shL', -0.18], ['shR', 0.18]] as const) { const j = m.getObjectByName(n); if (j) j.rotation.z = z; }
+    const box = new THREE.Box3().setFromObject(m);
+    const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+    m.position.sub(c);
+    const wrap = new THREE.Group();
+    wrap.add(m);
+    wrap.scale.setScalar(0.66 / size.y);
+    wrap.rotation.y = Math.PI; // face the camera
+    this.model = wrap;
+    this.holder.add(wrap);
+  }
+
+  async show(id: WeaponId, finish?: string) {
+    const token = ++this.showToken;
+    const src = await loadWeapon(id);
+    if (!this.alive || token !== this.showToken) return;
+    if (this.model) this.holder.remove(this.model);
+    const m = src.clone(true);
+    applyWeaponFinish(m, id, finish ?? equippedFinish(id));
     m.getObjectByName('arm_r')?.removeFromParent();
     m.getObjectByName('arm_l')?.removeFromParent();
     // centre & fit the weapon

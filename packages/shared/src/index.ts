@@ -15,3 +15,4 @@ export * from './maps/index';
 export * from './bots/nav';
 export * from './bots/brain';
 export * from './net/protocol';
+export * from './cosmetics';

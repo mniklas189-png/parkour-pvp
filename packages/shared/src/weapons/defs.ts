@@ -3,8 +3,8 @@
  * a viewmodel recipe in apps/client/src/render/viewmodels.ts and a sound
  * preset in apps/client/src/audio/sfx.ts. See docs/ADDING_CONTENT.md.
  */
-export type WeaponId = 'kestrel' | 'halberd' | 'wisp' | 'breaker' | 'longbow' | 'p9' | 'rook';
-export type WeaponClass = 'AR' | 'SMG' | 'SHOTGUN' | 'SNIPER' | 'PISTOL';
+export type WeaponId = 'kestrel' | 'halberd' | 'wisp' | 'breaker' | 'longbow' | 'p9' | 'rook' | 'vandal' | 'talon' | 'hornet';
+export type WeaponClass = 'AR' | 'SMG' | 'SHOTGUN' | 'SNIPER' | 'PISTOL' | 'LMG' | 'DMR';
 export type FireMode = 'auto' | 'semi' | 'burst' | 'pump' | 'bolt';
 
 export interface SpreadDef {
@@ -136,6 +136,37 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     recoil: [[3.0, 0.2]],
     recoilRandom: 0.4, recoilRecover: 0.9, adsRecoilMul: 0.85, adsMoveSpeed: 0.85,
     blurb: 'Heavy revolver. Three body shots or a head and a body.',
+  },
+  // ---- shop weapons (appended: weapon indices are part of the wire format)
+  vandal: {
+    id: 'vandal', name: 'VANDAL', cls: 'LMG', slot: 'primary', mode: 'auto',
+    interval: 0.086, damage: 23, pellets: 1, headMul: 1.6, legMul: 0.85,
+    falloffStart: 30, falloffEnd: 60, falloffMin: 0.75, range: 250,
+    mag: 60, reload: 3.4, reloadEmpty: 4.0, adsTime: 0.3, adsFov: 0.7, switchTime: 0.7,
+    spread: { hip: 3.0, ads: 0.2, move: 2.2, air: 4.2, slide: 2.6, bloom: 0.1, bloomMax: 1.4, bloomDecay: 5, adsMoveMul: 0.4 },
+    recoil: climb(20, 0.42, (i) => Math.sin(i * 0.55) * 0.22).concat([[0.32, 0.18], [0.3, -0.2], [0.32, 0.16], [0.3, -0.18]]),
+    recoilRandom: 0.1, recoilRecover: 0.7, adsRecoilMul: 0.7, adsMoveSpeed: 0.55,
+    blurb: 'Belt-fed LMG. Sixty rounds of suppression; heavy and slow to aim.',
+  },
+  talon: {
+    id: 'talon', name: 'TALON', cls: 'DMR', slot: 'primary', mode: 'semi',
+    interval: 0.24, damage: 52, pellets: 1, headMul: 2.0, legMul: 0.85,
+    falloffStart: 60, falloffEnd: 120, falloffMin: 0.85, range: 320,
+    mag: 12, reload: 2.2, reloadEmpty: 2.6, adsTime: 0.26, adsFov: 0.45, switchTime: 0.55,
+    spread: { hip: 3.4, ads: 0.0, move: 2.6, air: 5.0, slide: 3.6, bloom: 0.5, bloomMax: 1.6, bloomDecay: 4, adsMoveMul: 0.4 },
+    recoil: [[1.9, 0.18], [2.0, -0.2]],
+    recoilRandom: 0.25, recoilRecover: 0.92, adsRecoilMul: 0.75, adsMoveSpeed: 0.62,
+    blurb: 'Marksman rifle with a 3x optic. Three body shots, or two to the head.',
+  },
+  hornet: {
+    id: 'hornet', name: 'HORNET', cls: 'PISTOL', slot: 'secondary', mode: 'auto',
+    interval: 0.058, damage: 15, pellets: 1, headMul: 1.5, legMul: 0.9,
+    falloffStart: 10, falloffEnd: 22, falloffMin: 0.6, range: 100,
+    mag: 22, reload: 1.4, reloadEmpty: 1.7, adsTime: 0.13, adsFov: 0.86, switchTime: 0.26,
+    spread: { hip: 1.7, ads: 0.6, move: 0.6, air: 1.3, slide: 0.4, bloom: 0.16, bloomMax: 1.4, bloomDecay: 7, adsMoveMul: 0.5 },
+    recoil: climb(12, 0.4, (i) => Math.sin(i * 1.3) * 0.34).concat([[0.36, 0.3], [0.36, -0.32], [0.34, 0.26], [0.36, -0.3]]),
+    recoilRandom: 0.18, recoilRecover: 0.85, adsRecoilMul: 0.85, adsMoveSpeed: 0.9,
+    blurb: 'Machine pistol. A sidearm that empties fast at close range.',
   },
 };
 

@@ -12,6 +12,7 @@ import {
 } from './types';
 import { BotBrain } from '../bots/brain';
 import { NavGraph, buildNavGraph } from '../bots/nav';
+import { Cosmetics, DEFAULT_COSMETICS, botCosmetics, sanitizeCosmetics } from '../cosmetics';
 
 export const TICK_RATE = MOVE.tickRate;
 export const DT = 1 / TICK_RATE;
@@ -26,6 +27,9 @@ const MAX_PER_TICK = 4;
 const MAX_QUEUE = 24;
 const RESPAWN_TIME = 3;
 const SPAWN_PROTECT = 1.5;
+/** Duel: pause after a round is decided, then the countdown (both phases are 'warmup'). */
+const ROUND_END_PAUSE = 2;
+const ROUND_COUNTDOWN = 3;
 
 const BOT_NAMES = ['Vesper', 'Kilo', 'Rune', 'Mako', 'Juno', 'Talon', 'Nyx', 'Orrin', 'Sable', 'Quill', 'Drift', 'Echo', 'Wren', 'Atlas', 'Ferro', 'Lumen'];
 
@@ -50,7 +54,15 @@ export function simulateCmd(world: World, mv: PlayerMove, ws: WeaponState, cmd: 
   tickWeapon(ws, mv, buttons, prev, DT, tmp, seed, infiniteAmmo, shots);
 }
 
-export interface AddPlayerOpts { isBot?: boolean; isDummy?: boolean; team?: 0 | 1; loadout?: [WeaponId, WeaponId] }
+/**
+ * Players can't move or shoot: after the match, and during a duel's round countdown.
+ * Shared by the server and client prediction so both agree tick-for-tick.
+ */
+export function inputFrozen(mode: string, phase: Phase, roundT: number): boolean {
+  return phase === 'ended' || (mode === 'duel' && phase === 'warmup' && roundT > 0 && roundT <= ROUND_COUNTDOWN);
+}
+
+export interface AddPlayerOpts { isBot?: boolean; isDummy?: boolean; team?: 0 | 1; loadout?: [WeaponId, WeaponId]; cos?: Cosmetics }
 
 export class GameSim {
   readonly world: World;
@@ -62,6 +74,9 @@ export class GameSim {
   phaseT = 0;
   timeLeft: number;
   teamScores: [number, number] = [0, 0];
+  /** Duel round state: countdown to the next round (warmup phase), and whether players still need to be respawned. */
+  roundT = 0;
+  private roundSpawnPending = false;
   players = new Map<number, PlayerEntity>();
   /** Events raised during the most recent step(). */
   events: SimEvent[] = [];
@@ -78,7 +93,12 @@ export class GameSim {
     if (cfg.mode === 'range' && map.targets) {
       for (const t of map.targets) this.addDummy(t.p, t.yaw, t.strafe, t.label);
     }
+    if (cfg.mode === 'duel') this.phase = 'warmup';
   }
+
+  get isDuel() { return this.cfg.mode === 'duel'; }
+  private get teamMode() { return this.cfg.mode === 'tdm' || this.cfg.mode === 'duel'; }
+  private duelists() { return [...this.players.values()].filter((p) => !p.isDummy); }
 
   get navGraph(): NavGraph {
     if (!this.nav) this.nav = buildNavGraph(this.world, this.map);
@@ -88,7 +108,7 @@ export class GameSim {
   addPlayer(name: string, opts: AddPlayerOpts = {}): PlayerEntity {
     const id = this.nextId++;
     let team: 0 | 1 = opts.team ?? 0;
-    if (this.cfg.mode === 'tdm' && opts.team === undefined) {
+    if (this.teamMode && opts.team === undefined) {
       let a = 0, b = 0;
       for (const p of this.players.values()) if (!p.isDummy) p.team === 0 ? a++ : b++;
       team = a <= b ? 0 : 1;
@@ -102,18 +122,25 @@ export class GameSim {
       queue: [], lastCmd: { fwd: 0, right: 0, buttons: 0, yaw: 0, pitch: 0, seq: 0, viewTick: 0 },
       credits: 4, cmdsRun: 0, ack: 0, seed: (id * 2654435761) >>> 0, ping: 0,
       hist: new Float32Array(HIST * 5).fill(-1), trial: { active: false, startTick: 0, next: 0, splits: [] }, lastAttacker: -1,
+      cos: opts.cos ? sanitizeCosmetics(opts.cos) : opts.isBot ? botCosmetics(id + this.tick) : { ...DEFAULT_COSMETICS, fin: {} },
     };
     this.players.set(id, p);
     if (opts.isBot) this.bots.set(id, new BotBrain(id, this.cfg.botSkill));
-    if (!p.isDummy) { this.events.push({ t: EvType.Join, id, name }); this.spawn(p); }
+    if (!p.isDummy) {
+      this.events.push({ t: EvType.Join, id, name });
+      this.spawn(p);
+      // a duel starts (or restarts) as soon as the second duelist arrives
+      if (this.isDuel && this.duelists().length === 2) this.restart();
+    }
     return p;
   }
 
   addBot(): PlayerEntity {
     const used = new Set([...this.players.values()].map((p) => p.name));
     const name = BOT_NAMES.find((n) => !used.has(n)) ?? `Bot ${this.nextId}`;
-    const prim: WeaponId[] = ['kestrel', 'halberd', 'wisp', 'breaker', 'kestrel', 'wisp', 'longbow'];
-    const loadout: [WeaponId, WeaponId] = [prim[(this.nextId * 7) % prim.length], this.nextId % 3 === 0 ? 'rook' : 'p9'];
+    const prim: WeaponId[] = ['kestrel', 'halberd', 'wisp', 'breaker', 'kestrel', 'wisp', 'longbow', 'vandal', 'talon'];
+    const sec: WeaponId[] = ['p9', 'p9', 'rook', 'hornet'];
+    const loadout: [WeaponId, WeaponId] = [prim[(this.nextId * 7) % prim.length], sec[(this.nextId * 5) % sec.length]];
     return this.addPlayer(name, { isBot: true, loadout });
   }
 
@@ -132,6 +159,13 @@ export class GameSim {
     this.players.delete(id);
     this.bots.delete(id);
     this.events.push({ t: EvType.Leave, id, name: p.name });
+    // duel opponent left: back to waiting
+    if (this.isDuel && this.phase !== 'ended') { this.phase = 'warmup'; this.roundT = 0; this.roundSpawnPending = false; this.teamScores = [0, 0]; }
+  }
+
+  setCosmetics(id: number, cos: unknown) {
+    const p = this.players.get(id);
+    if (p) p.cos = sanitizeCosmetics(cos);
   }
 
   setLoadout(id: number, loadout: [WeaponId, WeaponId]) {
@@ -175,6 +209,18 @@ export class GameSim {
       this.phaseT -= DT;
       if (this.phaseT <= 0 && this.cfg.intermission) this.restart();
     }
+    if (this.isDuel && this.phase === 'warmup' && this.roundT > 0) {
+      this.roundT -= DT;
+      if (this.roundSpawnPending && this.roundT <= ROUND_COUNTDOWN) {
+        this.roundSpawnPending = false;
+        this.spawnDuelists();
+      }
+      if (this.roundT <= 0) {
+        this.roundT = 0;
+        this.phase = 'live';
+        this.events.push({ t: EvType.Phase, phase: 'live', winner: -1, winnerTeam: -1 });
+      }
+    }
 
     for (const [id, brain] of this.bots) {
       const p = this.players.get(id);
@@ -197,7 +243,8 @@ export class GameSim {
       }
       if (!p.alive) {
         p.respawnT -= DT;
-        if (p.respawnT <= 0 && this.phase !== 'ended') this.spawn(p);
+        // duels respawn only between rounds (or freely while waiting for an opponent)
+        if (p.respawnT <= 0 && this.phase !== 'ended' && (!this.isDuel || this.duelists().length < 2)) this.spawn(p);
       } else {
         p.protectT = Math.max(0, p.protectT - DT);
         if (this.time - p.lastHurtT > REGEN_DELAY && p.hp < MAX_HEALTH) p.hp = Math.min(MAX_HEALTH, p.hp + REGEN_RATE * DT);
@@ -214,7 +261,8 @@ export class GameSim {
     p.ack = cmd.seq;
     p.lastCmd = cmd;
     if (!p.alive) return;
-    const frozen = this.phase === 'ended';
+    // duel countdown freezes both players in their spawn
+    const frozen = inputFrozen(this.cfg.mode, this.phase, this.roundT);
     if (this.cfg.mode === 'trial' && (cmd.buttons & BTN.USE) && !(p.mv.prevButtons & BTN.USE)) {
       this.resetTrial(p);
       return;
@@ -256,7 +304,7 @@ export class GameSim {
       let zone = HitZone.None;
       for (const q of this.players.values()) {
         if (q === p || !q.alive) continue;
-        if (this.cfg.mode === 'tdm' && q.team === p.team && !q.isDummy) continue;
+        if (this.teamMode && q.team === p.team && !q.isDummy) continue;
         // humans see the world slightly in the past (interpolation), so rewind victims for them; bots see the present
         const crouched = p.isBot ? (rew.x = q.mv.pos.x, rew.y = q.mv.pos.y, rew.z = q.mv.pos.z, q.mv.crouched) : this.posAt(q, rewindTick, rew);
         // cheap reject: distance from ray to player center
@@ -284,6 +332,7 @@ export class GameSim {
 
   damage(q: PlayerEntity, attacker: PlayerEntity, dmg: number, zone: HitZone, weapon: WeaponId, pt: Vec3) {
     if (!q.alive || q.protectT > 0 || this.phase === 'ended') return;
+    if (this.isDuel && this.phase !== 'live' && this.duelists().length === 2) return;
     dmg = Math.round(dmg);
     q.hp -= dmg;
     q.lastHurtT = this.time;
@@ -315,14 +364,43 @@ export class GameSim {
       if (this.cfg.mode === 'ffa' && killer.kills >= this.cfg.scoreLimit) this.endMatch();
       if (this.cfg.mode === 'tdm' && this.teamScores[killer.team] >= this.cfg.scoreLimit) this.endMatch();
     }
+    if (this.isDuel) {
+      victim.respawnT = 1e9;
+      if (this.phase === 'live' && this.duelists().length === 2) {
+        // the survivor takes the round (a fall/suicide hands it to the opponent)
+        const winnerTeam = killer !== victim ? killer.team : (1 - victim.team) as 0 | 1;
+        this.teamScores[winnerTeam]++;
+        if (this.cfg.scoreLimit > 0 && this.teamScores[winnerTeam] >= this.cfg.scoreLimit) this.endMatch();
+        else {
+          this.phase = 'warmup';
+          this.roundT = ROUND_END_PAUSE + ROUND_COUNTDOWN;
+          this.roundSpawnPending = true;
+          this.events.push({ t: EvType.Phase, phase: 'warmup', winner: killer !== victim ? killer.id : -1, winnerTeam });
+        }
+      } else victim.respawnT = RESPAWN_TIME;
+    }
+  }
+
+  /** Duel: both players back to opposite spawns, full health, fresh weapons. */
+  private spawnDuelists() {
+    for (const p of this.duelists()) this.spawn(p);
+  }
+
+  private startRoundCountdown() {
+    this.phase = 'warmup';
+    this.roundT = ROUND_COUNTDOWN;
+    this.roundSpawnPending = false;
+    this.spawnDuelists();
+    this.events.push({ t: EvType.Phase, phase: 'warmup', winner: -1, winnerTeam: -1 });
   }
 
   private endMatch() {
     if (this.phase === 'ended') return;
     this.phase = 'ended';
     this.phaseT = this.cfg.intermission ?? 0;
-    const winner = this.roster()[0]?.id ?? -1;
-    const winnerTeam = this.cfg.mode === 'tdm' ? (this.teamScores[0] === this.teamScores[1] ? -1 : this.teamScores[0] > this.teamScores[1] ? 0 : 1) : -1;
+    const winnerTeam = this.teamMode ? (this.teamScores[0] === this.teamScores[1] ? -1 : this.teamScores[0] > this.teamScores[1] ? 0 : 1) : -1;
+    const winner = this.isDuel ? (this.duelists().find((p) => p.team === winnerTeam)?.id ?? -1) : this.roster()[0]?.id ?? -1;
+    this.roundT = 0;
     this.events.push({ t: EvType.Phase, phase: 'ended', winner, winnerTeam });
   }
 
@@ -333,7 +411,16 @@ export class GameSim {
     for (const p of this.players.values()) {
       if (p.isDummy) continue;
       p.kills = p.deaths = p.score = p.shots = p.hits = p.heads = p.damage = p.streak = 0;
-      this.spawn(p);
+      if (!this.isDuel) this.spawn(p);
+    }
+    if (this.isDuel) {
+      if (this.duelists().length === 2) {
+        // opposite teams for the two duelists
+        const [a, b] = this.duelists();
+        a.team = 0; b.team = 1;
+        this.startRoundCountdown();
+      } else { this.phase = 'warmup'; this.roundT = 0; for (const p of this.duelists()) this.spawn(p); }
+      return;
     }
     this.events.push({ t: EvType.Phase, phase: 'live', winner: -1, winnerTeam: -1 });
   }
@@ -341,7 +428,8 @@ export class GameSim {
   private pickSpawn(p: PlayerEntity): SpawnDef {
     if (this.cfg.mode === 'trial' && this.map.trial) return this.map.trial.start;
     let spawns = this.map.spawns;
-    if (this.cfg.mode === 'tdm') {
+    if (this.cfg.mode === 'duel' && this.map.duelSpawns) return this.map.duelSpawns[p.team] ?? spawns[0];
+    if (this.teamMode) {
       const teamSpawns = spawns.filter((s) => s.team === p.team);
       if (teamSpawns.length) spawns = teamSpawns;
     }
@@ -350,7 +438,7 @@ export class GameSim {
       let minD = 80;
       for (const q of this.players.values()) {
         if (q === p || !q.alive || q.isDummy) continue;
-        if (this.cfg.mode === 'tdm' && q.team === p.team) continue;
+        if (this.teamMode && q.team === p.team) continue;
         tmp.x = s.p[0]; tmp.y = s.p[1]; tmp.z = s.p[2];
         minD = Math.min(minD, dist(tmp, q.mv.pos));
       }
@@ -444,7 +532,7 @@ export class GameSim {
     const players: NetPlayer[] = [];
     for (const p of this.players.values()) players.push(this.netPlayer(p));
     return {
-      tick: this.tick, phase: this.phase, timeLeft: this.timeLeft, teamScores: [this.teamScores[0], this.teamScores[1]], players,
+      tick: this.tick, phase: this.phase, timeLeft: this.timeLeft, roundT: this.roundT, teamScores: [this.teamScores[0], this.teamScores[1]], players,
       you: me ? { id: me.id, ack: me.ack, mv: me.mv, ws: me.ws, hp: me.hp, alive: me.alive, respawnT: me.respawnT } : undefined,
       events,
     };
@@ -454,7 +542,9 @@ export class GameSim {
     const out: RosterEntry[] = [];
     for (const p of this.players.values()) {
       if (p.isDummy) continue;
-      out.push({ id: p.id, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths, score: p.score, ping: p.ping, bot: p.isBot });
+      const fin: Partial<Record<WeaponId, string>> = {};
+      for (const w of p.loadout) if (p.cos.fin[w]) fin[w] = p.cos.fin[w];
+      out.push({ id: p.id, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths, score: p.score, ping: p.ping, bot: p.isBot, skin: p.cos.skin, fin });
     }
     return out.sort((a, b) => this.cfg.mode === 'ffa' ? b.kills - a.kills || b.score - a.score : b.score - a.score || b.kills - a.kills);
   }

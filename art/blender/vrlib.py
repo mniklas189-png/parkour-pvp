@@ -15,18 +15,18 @@ Named nodes the game looks for:
   "sight"     empty on the optical axis at the optic (for ADS alignment)
   "reticle"   empty where the reflex/scope reticle is projected
 """
-import bpy, bmesh, math
+import bpy, bmesh, math, os
 from mathutils import Vector, Matrix, Euler
 
 # ----------------------------------------------------------------------------- scene / materials
 PALETTE = {
     # name: (base color hex, metallic, roughness)
-    'Polymer':    ('42464d', 0.0, 0.58),
-    'PolymerDark': ('2e3136', 0.0, 0.66),
+    'Polymer':    ('42464d', 0.0, 0.64),
+    'PolymerDark': ('2e3136', 0.0, 0.72),
     'PolymerTan': ('6e675c', 0.0, 0.7),
     'OffWhite':   ('cfccc4', 0.0, 0.55),
-    'Metal':      ('5a6068', 0.75, 0.4),
-    'MetalLight': ('9aa0a8', 0.9, 0.28),
+    'Metal':      ('5a6068', 0.88, 0.34),
+    'MetalLight': ('9aa0a8', 0.95, 0.24),
     'Steel':      ('a7adb4', 1.0, 0.22),
     'Accent':     ('4a6684', 0.2, 0.45),
     'Signal':     ('c8632f', 0.0, 0.5),
@@ -39,6 +39,12 @@ PALETTE = {
     'GlovePad':   ('454a52', 0.0, 0.62),
     'Sleeve':     ('3a4250', 0.0, 0.92),
     'SleeveCuff': ('262a31', 0.0, 0.9),
+    # player character
+    'Armor':      ('5d646e', 0.25, 0.5),
+    'ArmorDark':  ('3b4048', 0.3, 0.48),
+    'Suit':       ('2d3138', 0.0, 0.85),
+    'SuitDark':   ('1e2126', 0.0, 0.9),
+    'Visor':      ('e0533f', 0.0, 0.2),
 }
 
 
@@ -477,15 +483,168 @@ def render_fp(prefix, sight_loc, fov=58, hip=(0.19, -0.2, -0.42)):
     sc.render.resolution_x, sc.render.resolution_y = res
 
 
-def export_glb(path, objs):
+def export_glb(path, objs, textures=True):
     for o in bpy.context.scene.objects:
         o.select_set(o in objs)
     bpy.ops.export_scene.gltf(
         filepath=path, export_format='GLB', use_selection=True, export_apply=True,
         export_draco_mesh_compression_enable=True, export_draco_mesh_compression_level=7,
-        export_draco_position_quantization=16, export_draco_normal_quantization=12,
+        export_draco_position_quantization=16, export_draco_normal_quantization=12, export_draco_texcoord_quantization=12,
         export_yup=True, export_materials='EXPORT', export_extras=True,
+        export_image_format='WEBP' if textures else 'NONE', export_image_quality=80, export_texcoords=textures,
     )
+
+
+# ----------------------------------------------------------------------------- detail bake (AO + edge wear)
+def _enable_gpu():
+    try:
+        prefs = bpy.context.preferences.addons['cycles'].preferences
+        for kind in ('OPTIX', 'CUDA', 'HIP', 'ONEAPI'):
+            try:
+                prefs.compute_device_type = kind
+            except Exception:
+                continue
+            prefs.get_devices()
+            devs = [d for d in prefs.devices if d.type == kind]
+            if devs:
+                for d in prefs.devices:
+                    d.use = d.type == kind
+                bpy.context.scene.cycles.device = 'GPU'
+                return kind
+    except Exception as e:
+        print('gpu setup failed', e)
+    bpy.context.scene.cycles.device = 'CPU'
+    return 'CPU'
+
+
+def _gltf_output_group():
+    g = bpy.data.node_groups.get('glTF Material Output')
+    if g:
+        return g
+    g = bpy.data.node_groups.new('glTF Material Output', 'ShaderNodeTree')
+    g.interface.new_socket('Occlusion', in_out='INPUT', socket_type='NodeSocketFloat')
+    g.interface.new_socket('Thickness', in_out='INPUT', socket_type='NodeSocketFloat')
+    return g
+
+
+def bake_detail(objs, size=1024, samples=48, edge_radius=0.0022, tag='detail', ao_dist=0.06):
+    """
+    Shared-atlas detail bake for a set of meshes:
+      R = ambient occlusion (exported as the glTF occlusion texture)
+      G = edge mask from a Bevel-normal comparison (the game uses it for edge wear / chipped paint)
+    Every material on these meshes gets the atlas wired to its glTF occlusion output.
+    Returns the meshes that were baked.
+    """
+    import numpy as np
+    meshes = [o for o in objs if o and o.type == 'MESH' and not any(m and m.name == 'Lens' for m in o.data.materials)]
+    if not meshes:
+        return []
+    sc = bpy.context.scene
+    sc.render.engine = 'CYCLES'
+    dev = _enable_gpu()
+    sc.cycles.samples = samples
+    sc.cycles.use_denoising = False
+    world = sc.world or bpy.data.worlds.new('BakeWorld')
+    world.use_nodes = True
+    sc.world = world
+    world.light_settings.distance = ao_dist  # local cavities only (arms must not shadow the gun)
+    # --- one shared UV atlas
+    for o in meshes:
+        while o.data.uv_layers:
+            o.data.uv_layers.remove(o.data.uv_layers[0])
+        o.data.uv_layers.new(name='UVMap')
+    for o in sc.objects:
+        o.select_set(o in meshes)
+    bpy.context.view_layer.objects.active = meshes[0]
+    bpy.ops.object.mode_set(mode='EDIT')
+    bpy.ops.mesh.select_all(action='SELECT')
+    bpy.ops.uv.smart_project(angle_limit=math.radians(55), island_margin=0.006, area_weight=0.0, correct_aspect=True, scale_to_bounds=False)
+    try:
+        bpy.ops.uv.pack_islands(margin=0.006, rotate=True)
+    except Exception as e:
+        print('pack failed', e)
+    bpy.ops.object.mode_set(mode='OBJECT')
+    mats = []
+    for o in meshes:
+        for m in o.data.materials:
+            if m and m not in mats:
+                mats.append(m)
+    # --- bake targets
+    def target(name):
+        img = bpy.data.images.get(name) or bpy.data.images.new(name, size, size, alpha=False)
+        img.generated_color = (1, 1, 1, 1)
+        for m in mats:
+            nt = m.node_tree
+            n = nt.nodes.get('BakeTarget') or nt.nodes.new('ShaderNodeTexImage')
+            n.name = 'BakeTarget'
+            n.image = img
+            nt.nodes.active = n
+        return img
+    ao = target(tag + '_ao')
+    bpy.ops.object.bake(type='AO', margin=6, use_clear=True)
+    # edge mask: emission = clamp((1 - dot(bevelN, N)) * k)
+    saved = {}
+    for m in mats:
+        nt = m.node_tree
+        out = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL')
+        saved[m] = [l.from_socket for l in nt.links if l.to_socket == out.inputs['Surface']]
+        bev = nt.nodes.new('ShaderNodeBevel'); bev.samples = 8; bev.inputs['Radius'].default_value = edge_radius
+        geo = nt.nodes.new('ShaderNodeNewGeometry')
+        dot = nt.nodes.new('ShaderNodeVectorMath'); dot.operation = 'DOT_PRODUCT'
+        nt.links.new(bev.outputs['Normal'], dot.inputs[0]); nt.links.new(geo.outputs['Normal'], dot.inputs[1])
+        inv = nt.nodes.new('ShaderNodeMath'); inv.operation = 'SUBTRACT'; inv.inputs[0].default_value = 1.0
+        nt.links.new(dot.outputs['Value'], inv.inputs[1])
+        mul = nt.nodes.new('ShaderNodeMath'); mul.operation = 'MULTIPLY'; mul.inputs[1].default_value = 6.0; mul.use_clamp = True
+        nt.links.new(inv.outputs[0], mul.inputs[0])
+        em = nt.nodes.new('ShaderNodeEmission')
+        nt.links.new(mul.outputs[0], em.inputs['Color'])
+        nt.links.new(em.outputs[0], out.inputs['Surface'])
+        for n in (bev, geo, dot, inv, mul, em):
+            n['vr_tmp'] = 1
+    edge = target(tag + '_edge')
+    bpy.ops.object.bake(type='EMIT', margin=6, use_clear=True)
+    for m in mats:
+        nt = m.node_tree
+        for n in [n for n in nt.nodes if n.get('vr_tmp')]:
+            nt.nodes.remove(n)
+        out = next(n for n in nt.nodes if n.type == 'OUTPUT_MATERIAL')
+        for s in saved[m]:
+            nt.links.new(s, out.inputs['Surface'])
+    # --- combine into one RGB atlas
+    n = size * size * 4
+    a = np.empty(n, dtype=np.float32); ao.pixels.foreach_get(a)
+    e = np.empty(n, dtype=np.float32); edge.pixels.foreach_get(e)
+    out_px = np.ones(n, dtype=np.float32)
+    out_px[0::4] = a[0::4]
+    # emission bakes in linear; store the mask as-is
+    out_px[1::4] = e[0::4]
+    out_px[2::4] = 0.0
+    print(f'BAKE stats {tag}: ao mean {a[0::4].mean():.3f} min {a[0::4].min():.3f}, edge mean {e[0::4].mean():.3f} max {e[0::4].max():.3f}')
+    det = bpy.data.images.get(tag) or bpy.data.images.new(tag, size, size, alpha=False)
+    det.colorspace_settings.name = 'Non-Color'
+    det.pixels.foreach_set(out_px)
+    det.update()
+    bake_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'renders', 'bakes')
+    os.makedirs(bake_dir, exist_ok=True)
+    det.filepath_raw = os.path.join(bake_dir, tag + '.png')
+    det.file_format = 'PNG'
+    det.save()
+    det.pack()
+    grp = _gltf_output_group()
+    for m in mats:
+        nt = m.node_tree
+        bt = nt.nodes.get('BakeTarget')
+        if bt:
+            nt.nodes.remove(bt)
+        tex = nt.nodes.new('ShaderNodeTexImage'); tex.image = det; tex.interpolation = 'Linear'
+        sep = nt.nodes.new('ShaderNodeSeparateColor')
+        nt.links.new(tex.outputs['Color'], sep.inputs['Color'])
+        g = nt.nodes.new('ShaderNodeGroup'); g.node_tree = grp
+        nt.links.new(sep.outputs['Red'], g.inputs['Occlusion'])
+    for img in (ao, edge):
+        bpy.data.images.remove(img)
+    print(f'BAKE {tag}: {len(meshes)} meshes, {len(mats)} materials, {size}px on {dev}')
+    return meshes
 
 
 def export_tp(path, body, parts, ratio=0.18):
@@ -500,7 +659,7 @@ def export_tp(path, body, parts, ratio=0.18):
         copies.append(c)
     tp = join(copies, 'body')
     tris = sum(len(p.vertices) - 2 for p in tp.data.polygons)
-    export_glb(path, [tp])
+    export_glb(path, [tp], textures=False)
     bpy.data.objects.remove(tp, do_unlink=True)
     return tris
 

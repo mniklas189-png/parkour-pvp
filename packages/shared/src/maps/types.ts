@@ -53,11 +53,13 @@ export interface MapDef {
   theme: ThemeDef;
   brushes: BrushDef[];
   spawns: SpawnDef[];
+  /** 1v1: one fixed spawn per side (otherwise team spawns are used). */
+  duelSpawns?: [SpawnDef, SpawnDef];
   trial?: TrialDef;
   targets?: TargetDef[];
   killY: number;
   /** Modes this map supports. */
-  modes: ('ffa' | 'tdm' | 'trial' | 'range')[];
+  modes: ('ffa' | 'tdm' | 'duel' | 'trial' | 'range')[];
   /** Camera path for the animated main-menu background: [x,y,z, lookX,lookY,lookZ]. */
   menuCam?: [number, number, number, number, number, number][];
 }

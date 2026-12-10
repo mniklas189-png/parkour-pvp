@@ -1,3 +1,4 @@
+import { cosmetics } from '../game/shop';
 import {
   InputCmd, MatchConfig, RosterEntry, Snapshot, WeaponId, MapDef, getMap, Writer, Reader, encodeInputs, decodeSnapshot,
   MSG_SNAPSHOT, ClientMsg, ServerMsg, PROTOCOL_VERSION, RoomInfo,
@@ -24,7 +25,7 @@ export async function fetchRooms(timeoutMs = 45000): Promise<RoomInfo[]> {
   } finally { clearTimeout(t); }
 }
 
-export type JoinRequest = { kind: 'create'; cfg: Partial<MatchConfig>; public: boolean } | { kind: 'join'; code: string } | { kind: 'quick' };
+export type JoinRequest = { kind: 'create'; cfg: Partial<MatchConfig>; public: boolean } | { kind: 'join'; code: string } | { kind: 'quick'; mode?: 'duel' };
 
 /**
  * Connects to the authoritative server and resolves once we've been placed in a room.
@@ -40,9 +41,10 @@ export function connectOnline(name: string, loadout: [WeaponId, WeaponId], req: 
       onStatus('Joining…');
       const send = (m: ClientMsg) => ws.send(JSON.stringify(m));
       send({ t: 'hello', name, version: PROTOCOL_VERSION });
-      if (req.kind === 'create') send({ t: 'create', cfg: req.cfg, public: req.public, loadout });
-      else if (req.kind === 'join') send({ t: 'join', code: req.code, loadout });
-      else send({ t: 'quick', loadout });
+      const cos = cosmetics();
+      if (req.kind === 'create') send({ t: 'create', cfg: req.cfg, public: req.public, loadout, cos });
+      else if (req.kind === 'join') send({ t: 'join', code: req.code, loadout, cos });
+      else send({ t: 'quick', loadout, cos, mode: req.mode });
     };
     ws.onerror = () => { clearTimeout(timer); reject(new Error('Could not reach the game server.')); };
     ws.onmessage = (ev) => {
@@ -104,6 +106,6 @@ export class OnlineTransport implements Transport {
     if (this.pingT <= 0) { this.pingT = 1; this.send({ t: 'ping', c: performance.now() }); }
   }
 
-  setLoadout(l: [WeaponId, WeaponId]) { this.send({ t: 'loadout', l }); }
+  setLoadout(l: [WeaponId, WeaponId]) { this.send({ t: 'loadout', l, cos: cosmetics() }); }
   close() { this.closed = true; this.send({ t: 'leave' }); this.ws.close(); }
 }

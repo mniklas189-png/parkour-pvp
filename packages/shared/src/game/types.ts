@@ -1,8 +1,9 @@
 import { MoveInput, PlayerMove } from '../movement/types';
 import { WeaponId } from '../weapons/defs';
 import { WeaponState, HitZone } from '../weapons/system';
+import { Cosmetics } from '../cosmetics';
 
-export type ModeId = 'ffa' | 'tdm' | 'trial' | 'range';
+export type ModeId = 'ffa' | 'tdm' | 'duel' | 'trial' | 'range';
 export type Phase = 'warmup' | 'live' | 'ended';
 export type BotSkill = 0 | 1 | 2;
 
@@ -72,6 +73,7 @@ export interface PlayerEntity {
   /** Range dummies: patrol params. */
   dummy?: { ox: number; oz: number; ax: number; az: number; dist: number; speed: number; t: number };
   lastAttacker: number;
+  cos: Cosmetics;
 }
 
 export const enum EvType { Kill = 1, Hit = 2, Shot = 3, Spawn = 4, Trial = 5, Phase = 6, Join = 7, Leave = 8 }
@@ -104,6 +106,8 @@ export interface Snapshot {
   tick: number;
   phase: Phase;
   timeLeft: number;
+  /** Duel: seconds until the round starts (0 when live). */
+  roundT: number;
   teamScores: [number, number];
   players: NetPlayer[];
   /** Full private state for the receiving player (prediction & reconciliation). */
@@ -111,4 +115,4 @@ export interface Snapshot {
   events: SimEvent[];
 }
 
-export interface RosterEntry { id: number; name: string; team: number; kills: number; deaths: number; score: number; ping: number; bot: boolean }
+export interface RosterEntry { id: number; name: string; team: number; kills: number; deaths: number; score: number; ping: number; bot: boolean; skin: string; fin: Partial<Record<WeaponId, string>> }

@@ -16,7 +16,7 @@ export const profile: Profile = load();
 export function saveProfile() { try { localStorage.setItem(KEY, JSON.stringify(profile)); } catch { /* */ } }
 
 export function recordMatch(r: { won: boolean; kills: number; deaths: number; headshots: number; mode: string }, shots: number, hits: number) {
-  if (r.mode !== 'ffa' && r.mode !== 'tdm') return;
+  if (r.mode !== 'ffa' && r.mode !== 'tdm' && r.mode !== 'duel') return;
   profile.matches++;
   if (r.won) profile.wins++;
   profile.kills += r.kills; profile.deaths += r.deaths; profile.shots += shots; profile.hits += hits; profile.headshots += r.headshots;
