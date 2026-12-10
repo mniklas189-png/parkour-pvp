@@ -184,11 +184,20 @@ test('shop: buy a finish with confirmation and see it equipped', async ({ page }
   const errors = await boot(page);
   await page.getByRole('button', { name: /Shop/ }).first().click();
   await page.getByRole('button', { name: 'Finishes', exact: true }).click();
+  // the screen updates in place: same 3D preview canvas, list keeps its scroll position
+  await page.waitForFunction(() => !!document.querySelector('.wpreview canvas'));
+  await page.evaluate(() => { (window as any).__pv = document.querySelector('.wpreview canvas'); const l = document.querySelector('.shop .wlist')!; l.scrollTop = 120; (window as any).__st = l.scrollTop; });
+  await page.locator('.shop-card').nth(4).click();
+  await page.locator('.shop-card').nth(2).click();
+  const kept = await page.evaluate(() => ({ same: document.querySelector('.wpreview canvas') === (window as any).__pv, scroll: document.querySelector('.shop .wlist')!.scrollTop === (window as any).__st }));
+  expect(kept).toEqual({ same: true, scroll: true });
   await page.locator('.shop-card', { hasText: 'Arctic' }).click();
   const buyBtn = page.getByRole('button', { name: /Buy · 300 CR/ });
   await buyBtn.click();
   await page.getByRole('button', { name: /Confirm · 300 CR/ }).click();
   await expect(page.locator('.shop-card', { hasText: 'Arctic' })).toContainText(/ON /);
+  expect(await page.evaluate(() => document.querySelector('.wpreview canvas') === (window as any).__pv)).toBe(true);
+  await expect(page.locator('.chip .cr')).toHaveText('1,200');
   const w = await page.evaluate(() => JSON.parse(localStorage.getItem('vr.shop.v1')!));
   expect(w.owned).toContain('finish:arctic');
   expect(w.credits).toBe(1200);

@@ -27,7 +27,7 @@ import { preloadWeapons } from '../render/models';
 import { wallet, owns, buy, price, equipFinish, equipSkin, equippedFinish, weaponUnlocked, ItemKind } from '../game/shop';
 import { finishSwatch } from '../render/finish';
 
-const VERSION = '1.2.1';
+const VERSION = '1.2.2';
 const LINUX_FIREFOX = /firefox/i.test(navigator.userAgent) && /linux/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent);
 type Screen = () => HTMLElement;
 
@@ -398,28 +398,12 @@ export class App {
   private loadoutView: WeaponId | null = null;
   private preview: WeaponPreview | null = null;
   private loadoutMenu(): HTMLElement {
-    const slot = this.loadoutSlot;
-    const list = slot === 0 ? PRIMARIES : SECONDARIES;
-    const view = this.loadoutView && list.includes(this.loadoutView) ? this.loadoutView : (settings.loadout[slot] as WeaponId);
-    const d = WEAPONS[view];
-    const card = (id: WeaponId) => {
-      const w = WEAPONS[id];
-      const equipped = settings.loadout[slot] === id;
-      const locked = !weaponUnlocked(id);
-      const el = h('button', { class: `wcard${equipped ? ' sel' : ''}${locked ? ' locked' : ''}`, onclick: () => {
-        if (locked) { this.shopTab = 'weapon'; this.shopSel = id; this.go(this.shopMenu); return; }
-        settings.loadout[slot] = id; saveSettings(); this.loadoutView = id; this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]); audio.play('switch', 1); this.render();
-      } },
-        h('img', { src: `${import.meta.env.BASE_URL}models/thumbs/${id}.webp`, alt: w.name, draggable: false }),
-        h('div', null, h('div', { class: 'wc-cls' }, w.cls), h('div', { class: 'wc-name' }, w.name),
-          equipped ? h('div', { class: 'wc-eq' }, 'EQUIPPED') : locked ? h('div', { class: 'wc-lock', innerHTML: `${ICONS.lock}<span>${price('weapon', id).toLocaleString()} CR · SHOP</span>` }) : null));
-      el.addEventListener('pointerenter', () => { if (this.loadoutView !== id) { this.loadoutView = id; this.preview?.show(id); updateDetail(id); } });
-      el.addEventListener('focus', () => { this.loadoutView = id; this.preview?.show(id); updateDetail(id); });
-      return el;
-    };
-    const dps = (w: typeof d) => (w.damage * w.pellets) / w.interval * (w.burstCount ? w.burstCount / (1 + (w.burstCount - 1) * (w.burstInterval ?? 0) / w.interval) : 1);
-    const bar = (label: string, v: number, txt: string) => h('div', { class: 'bar' }, h('span', null, label), h('i', null, h('b', { style: `width:${Math.round(Math.max(0.04, Math.min(1, v)) * 100)}%` })), h('em', null, txt));
+    // Built once; clicks update the list / details in place so the 3D preview and scroll position survive.
+    const tabsEl = h('div', { class: 'slot-tabs' });
+    const listEl = h('div', { class: 'wlist' });
     const detail = h('div');
+    const dps = (w: (typeof WEAPONS)[WeaponId]) => (w.damage * w.pellets) / w.interval * (w.burstCount ? w.burstCount / (1 + (w.burstCount - 1) * (w.burstInterval ?? 0) / w.interval) : 1);
+    const bar = (label: string, v: number, txt: string) => h('div', { class: 'bar' }, h('span', null, label), h('i', null, h('b', { style: `width:${Math.round(Math.max(0.04, Math.min(1, v)) * 100)}%` })), h('em', null, txt));
     const updateDetail = (id: WeaponId) => {
       const w = WEAPONS[id];
       clear(detail);
@@ -436,23 +420,65 @@ export class App {
         h('div', { class: 'specs' }, h('span', null, 'MAG', h('b', null, String(w.mag))), h('span', null, 'RELOAD', h('b', null, `${w.reload}s`)), h('span', null, 'HEADSHOT', h('b', null, `×${w.headMul}`)), h('span', null, 'ADS ZOOM', h('b', null, `${(1 / w.adsFov).toFixed(1)}×`))),
       );
       if (weaponUnlocked(id)) detail.append(this.finishPicker(id, () => { this.preview?.show(id); updateDetail(id); this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]); }));
+      this.uiSounds(detail);
     };
-    updateDetail(view);
+    const showView = (id: WeaponId) => { if (this.loadoutView === id && detail.firstChild) return; this.loadoutView = id; this.preview?.show(id); updateDetail(id); };
+    const update = (resetScroll = false) => {
+      const slot = this.loadoutSlot;
+      const list = slot === 0 ? PRIMARIES : SECONDARIES;
+      const view = this.loadoutView && list.includes(this.loadoutView) ? this.loadoutView : (settings.loadout[slot] as WeaponId);
+      const st = resetScroll ? 0 : listEl.scrollTop, stx = resetScroll ? 0 : listEl.scrollLeft;
+      const focusId = (document.activeElement as HTMLElement | null)?.dataset?.id;
+      clear(tabsEl);
+      tabsEl.append(...([['Primary', 0], ['Sidearm', 1]] as [string, 0 | 1][]).map(([label, sv]) => h('button', { class: `btn small${slot === sv ? ' primary' : ''}`, onclick: () => { if (this.loadoutSlot === sv) return; this.loadoutSlot = sv; this.loadoutView = null; update(true); } }, label)));
+      clear(listEl);
+      for (const id of list) {
+        const w = WEAPONS[id];
+        const equipped = settings.loadout[slot] === id;
+        const locked = !weaponUnlocked(id);
+        const el = h('button', { class: `wcard${equipped ? ' sel' : ''}${locked ? ' locked' : ''}`, 'data-id': id, onclick: () => {
+          if (locked) { this.shopTab = 'weapon'; this.shopSel = id; this.go(this.shopMenu); return; }
+          settings.loadout[slot] = id; saveSettings(); this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]); audio.play('switch', 1);
+          this.loadoutView = null; showView(id); update();
+        } },
+          h('img', { src: `${import.meta.env.BASE_URL}models/thumbs/${id}.webp`, alt: w.name, draggable: false }),
+          h('div', null, h('div', { class: 'wc-cls' }, w.cls), h('div', { class: 'wc-name' }, w.name),
+            equipped ? h('div', { class: 'wc-eq' }, 'EQUIPPED') : locked ? h('div', { class: 'wc-lock', innerHTML: `${ICONS.lock}<span>${price('weapon', id).toLocaleString()} CR · SHOP</span>` }) : null));
+        el.addEventListener('pointerenter', () => showView(id));
+        el.addEventListener('focus', () => showView(id));
+        listEl.appendChild(el);
+      }
+      listEl.scrollTop = st; listEl.scrollLeft = stx;
+      this.uiSounds(tabsEl); this.uiSounds(listEl);
+      this.refocus(listEl, focusId);
+      if (resetScroll || !detail.firstChild) { this.loadoutView = null; showView(view); }
+    };
+    update(true);
     const pv = h('div', { class: 'wpreview' }, h('div', { class: 'hint' }, 'DRAG TO ROTATE'));
     const el = this.sub('Loadout', this.session ? 'Pause / Loadout — applies on next respawn' : 'Main / Loadout',
       h('div', { class: 'loadout' },
-        h('div', { style: 'display:flex;flex-direction:column;min-height:0' },
-          h('div', { class: 'slot-tabs' }, ...([['Primary', 0], ['Sidearm', 1]] as [string, 0 | 1][]).map(([label, sv]) => h('button', { class: `btn small${slot === sv ? ' primary' : ''}`, onclick: () => { this.loadoutSlot = sv; this.loadoutView = null; this.render(); } }, label))),
-          h('div', { class: 'wlist' }, ...list.map(card))),
+        h('div', { style: 'display:flex;flex-direction:column;min-height:0' }, tabsEl, listEl),
         h('div', { class: 'wdetail' }, pv, detail)));
     // the 3D preview needs the canvas in the document to size itself
     requestAnimationFrame(() => {
       if (!pv.isConnected) return;
       this.preview = new WeaponPreview();
       pv.prepend(this.preview.canvas);
-      this.preview.show(view);
+      this.preview.show(this.loadoutView ?? (settings.loadout[this.loadoutSlot] as WeaponId));
     });
     return el;
+  }
+
+  /** Hover/click sounds for buttons created after the screen was rendered. */
+  private uiSounds(root: HTMLElement) {
+    root.querySelectorAll('button').forEach((b) => { if (!(b as any).__snd) { (b as any).__snd = 1; b.addEventListener('pointerenter', () => audio.play('ui_hover', 1, 1, 'ui')); } });
+  }
+
+  /** After an in-place rebuild, give controller focus back to the item that had it. */
+  private refocus(root: HTMLElement, id: string | undefined) {
+    if (!id || this.input.device !== 'pad') return;
+    const el = root.querySelector<HTMLElement>(`[data-id="${id}"]`);
+    if (el) this.nav.focus(el);
   }
 
   /** Row of owned finishes for a weapon (loadout + shop). */
@@ -474,76 +500,107 @@ export class App {
   private shopWeapon: WeaponId = 'kestrel';
   private shopConfirm: string | null = null;
   private shopMenu(): HTMLElement {
-    const tab = this.shopTab;
+    // Built once: tabs, list and details update in place, the 3D preview only swaps its model.
     type Item = { id: string; name: string; sub: string; rarity: string; blurb: string; swatch?: string; thumb?: string };
-    const items: Item[] = tab === 'weapon'
+    const tabsEl = h('div', { class: 'slot-tabs' });
+    const listEl = h('div', { class: 'wlist' });
+    const detailEl = h('div');
+    const pv = h('div', { class: 'wpreview' }, h('div', { class: 'hint' }, 'DRAG TO ROTATE'));
+    let shown = '';
+    const showPreview = () => {
+      const tab = this.shopTab, id = this.shopSel ?? '';
+      const key = `${tab}|${id}|${tab === 'finish' ? this.shopWeapon : ''}`;
+      if (!this.preview || key === shown) return;
+      shown = key;
+      if (tab === 'skin') this.preview.showCharacter(id);
+      else if (tab === 'finish') this.preview.show(this.shopWeapon, id);
+      else this.preview.show(id as WeaponId);
+    };
+    const syncCredits = () => {
+      const txt = wallet.credits.toLocaleString();
+      this.ui.querySelectorAll('.chip .cr, .shop-cr b').forEach((e) => { e.textContent = txt; });
+    };
+    const itemsFor = (tab: ItemKind): Item[] => tab === 'weapon'
       ? (Object.keys(WEAPON_PRICES) as WeaponId[]).map((id) => ({ id, name: WEAPONS[id].name, sub: `${WEAPONS[id].cls} · ${WEAPONS[id].slot === 'primary' ? 'PRIMARY' : 'SIDEARM'}`, rarity: 'epic', blurb: WEAPONS[id].blurb, thumb: `${import.meta.env.BASE_URL}models/thumbs/${id}.webp` }))
       : tab === 'finish'
         ? FINISHES.filter((f) => f.id !== 'factory').map((f) => ({ id: f.id, name: f.name, sub: f.full ? 'FULL FINISH' : 'WEAPON FINISH', rarity: f.rarity, blurb: f.full ? 'Covers the whole weapon, metal parts included. Buy once, apply to any weapon.' : 'Paints the furniture and receiver. Buy once, apply to any weapon.', swatch: finishSwatch(f) }))
         : SKINS.map((s) => ({ id: s.id, name: s.name, sub: 'CHARACTER', rarity: s.rarity, blurb: s.blurb, swatch: s.pattern ? finishSwatch({ pattern: s.pattern, colors: s.patternColors ?? [s.armor] }) : `linear-gradient(135deg, ${s.armor} 0 55%, ${s.armorDark} 55% 78%, ${s.suit} 78%)` }));
-    const sel = items.find((i) => i.id === this.shopSel) ?? items[0];
-    this.shopSel = sel.id;
-    const ownedSel = owns(tab, sel.id);
-    const state = (it: Item) => {
-      if (tab === 'skin' && wallet.skin === it.id) return 'EQUIPPED';
-      if (tab === 'finish' && equippedFinish(this.shopWeapon) === it.id) return `ON ${WEAPONS[this.shopWeapon].name}`;
-      if (tab === 'weapon' && owns(tab, it.id) && settings.loadout.includes(it.id)) return 'EQUIPPED';
-      return owns(tab, it.id) ? 'OWNED' : `${price(tab, it.id).toLocaleString()} CR`;
+    const update = (resetScroll = false) => {
+      const tab = this.shopTab;
+      const items = itemsFor(tab);
+      const sel = items.find((i) => i.id === this.shopSel) ?? items[0];
+      this.shopSel = sel.id;
+      const ownedSel = owns(tab, sel.id);
+      const st = resetScroll ? 0 : listEl.scrollTop, stx = resetScroll ? 0 : listEl.scrollLeft;
+      const focusId = (document.activeElement as HTMLElement | null)?.dataset?.id;
+      const state = (it: Item) => {
+        if (tab === 'skin' && wallet.skin === it.id) return 'EQUIPPED';
+        if (tab === 'finish' && equippedFinish(this.shopWeapon) === it.id) return `ON ${WEAPONS[this.shopWeapon].name}`;
+        if (tab === 'weapon' && owns(tab, it.id) && settings.loadout.includes(it.id)) return 'EQUIPPED';
+        return owns(tab, it.id) ? 'OWNED' : `${price(tab, it.id).toLocaleString()} CR`;
+      };
+      // tabs + credits
+      clear(tabsEl);
+      tabsEl.append(
+        ...([['weapon', 'Weapons'], ['finish', 'Finishes'], ['skin', 'Characters']] as [ItemKind, string][]).map(([k, label]) => h('button', { class: `btn small${tab === k ? ' primary' : ''}`, onclick: () => { if (this.shopTab === k) return; this.shopTab = k; this.shopSel = null; this.shopConfirm = null; update(true); } }, label)),
+        h('div', { class: 'spacer' }),
+        h('div', { class: 'shop-cr', 'aria-label': 'Credits' }, h('span', null, 'CREDITS'), h('b', { class: 'mono' }, wallet.credits.toLocaleString())));
+      // list
+      clear(listEl);
+      for (const it of items) listEl.appendChild(h('button', { class: `wcard shop-card${it.id === sel.id ? ' sel' : ''}${owns(tab, it.id) ? ' owned' : ''}`, 'data-id': it.id, style: `--rar:${RARITY_COLOR[it.rarity]}`, onclick: () => { if (this.shopSel === it.id) return; this.shopSel = it.id; this.shopConfirm = null; audio.play('ui_click', 1, 1, 'ui'); update(); } },
+        it.thumb ? h('img', { src: it.thumb, alt: it.name, draggable: false }) : h('i', { class: 'shop-sw', style: `background:${it.swatch}` }),
+        h('div', null, h('div', { class: 'wc-cls', style: 'color:var(--rar)' }, `${it.rarity.toUpperCase()} · ${it.sub}`), h('div', { class: 'wc-name' }, it.name), h('div', { class: `wc-eq${owns(tab, it.id) ? '' : ' price'}` }, state(it)))));
+      listEl.scrollTop = st; listEl.scrollLeft = stx;
+      // actions
+      const p = price(tab, sel.id);
+      const actions: HTMLElement[] = [];
+      const equipLoadout = () => this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]);
+      if (!ownedSel) {
+        const can = wallet.credits >= p;
+        const confirming = this.shopConfirm === sel.id;
+        actions.push(h('button', { class: `btn primary${can ? '' : ' disabled'}`, 'data-id': 'buy', disabled: !can, onclick: () => {
+          if (!confirming) { this.shopConfirm = sel.id; update(); return; }
+          if (buy(tab, sel.id)) {
+            audio.play('kill', 0.7, 1.2, 'ui');
+            this.toast(`${sel.name} unlocked`);
+            if (tab === 'skin') equipSkin(sel.id);
+            if (tab === 'finish') equipFinish(this.shopWeapon, sel.id);
+            equipLoadout();
+          }
+          this.shopConfirm = null; update(); syncCredits();
+        }, innerHTML: `${ICONS.cart}<span>${can ? (confirming ? `Confirm · ${p.toLocaleString()} CR` : `Buy · ${p.toLocaleString()} CR`) : `Need ${(p - wallet.credits).toLocaleString()} more CR`}</span>` }));
+      } else if (tab === 'skin') {
+        actions.push(wallet.skin === sel.id ? h('span', { class: 'mono dim' }, 'EQUIPPED') : h('button', { class: 'btn primary', 'data-id': 'equip', onclick: () => { equipSkin(sel.id); equipLoadout(); update(); } }, 'Equip'));
+      } else if (tab === 'finish') {
+        actions.push(equippedFinish(this.shopWeapon) === sel.id ? h('span', { class: 'mono dim' }, `ON ${WEAPONS[this.shopWeapon].name}`) : h('button', { class: 'btn primary', 'data-id': 'equip', onclick: () => { equipFinish(this.shopWeapon, sel.id); equipLoadout(); update(); } }, `Apply to ${WEAPONS[this.shopWeapon].name}`));
+      } else {
+        const w = sel.id as WeaponId;
+        const slotIx = WEAPONS[w].slot === 'primary' ? 0 : 1;
+        actions.push(settings.loadout[slotIx] === w ? h('span', { class: 'mono dim' }, 'EQUIPPED') : h('button', { class: 'btn primary', 'data-id': 'equip', onclick: () => { settings.loadout[slotIx] = w; saveSettings(); equipLoadout(); update(); } }, `Equip as ${slotIx === 0 ? 'primary' : 'sidearm'}`));
+      }
+      const weaponRow = tab === 'finish' ? h('div', { class: 'shop-wrow' }, h('label', null, 'PREVIEW ON'),
+        h('div', { class: 'seg' }, ...WEAPON_IDS.filter(weaponUnlocked).map((w) => h('button', { class: w === this.shopWeapon ? 'on' : '', 'data-id': 'w-' + w, onclick: () => { if (this.shopWeapon === w) return; this.shopWeapon = w; update(); } }, WEAPONS[w].name.replace(' SIDEARM', ''))))) : null;
+      clear(detailEl);
+      detailEl.append(
+        h('div', { class: 'wd-head' }, h('div', { class: 'wd-name' }, sel.name), h('div', { class: 'wd-cls', style: `color:${RARITY_COLOR[sel.rarity]}` }, `${sel.rarity.toUpperCase()} · ${sel.sub}`)),
+        h('div', { class: 'wd-blurb' }, sel.blurb),
+        ...(weaponRow ? [weaponRow] : []),
+        h('div', { class: 'row', style: 'margin-top:14px' }, ...actions),
+        h('div', { class: 'dim', style: 'font-size:13px;margin-top:12px' }, 'Earn credits by playing: kills, wins, 1v1 rounds and time-trial runs. Purchases are saved on this device.'));
+      this.uiSounds(tabsEl); this.uiSounds(listEl); this.uiSounds(detailEl);
+      this.refocus(listEl, focusId) ; this.refocus(detailEl, focusId);
+      showPreview();
     };
-    const card = (it: Item) => h('button', { class: `wcard shop-card${it.id === sel.id ? ' sel' : ''}${owns(tab, it.id) ? ' owned' : ''}`, style: `--rar:${RARITY_COLOR[it.rarity]}`, onclick: () => { this.shopSel = it.id; this.shopConfirm = null; audio.play('ui_click', 1, 1, 'ui'); this.render(); } },
-      it.thumb ? h('img', { src: it.thumb, alt: it.name, draggable: false }) : h('i', { class: 'shop-sw', style: `background:${it.swatch}` }),
-      h('div', null, h('div', { class: 'wc-cls', style: 'color:var(--rar)' }, `${it.rarity.toUpperCase()} · ${it.sub}`), h('div', { class: 'wc-name' }, it.name), h('div', { class: `wc-eq${owns(tab, it.id) ? '' : ' price'}` }, state(it))));
-    // action buttons
-    const p = price(tab, sel.id);
-    const actions: (HTMLElement | null)[] = [];
-    if (!ownedSel) {
-      const can = wallet.credits >= p;
-      const confirming = this.shopConfirm === sel.id;
-      actions.push(h('button', { class: `btn primary${can ? '' : ' disabled'}`, disabled: !can, onclick: () => {
-        if (!confirming) { this.shopConfirm = sel.id; this.render(); return; }
-        if (buy(tab, sel.id)) {
-          audio.play('kill', 0.7, 1.2, 'ui');
-          this.toast(`${sel.name} unlocked`);
-          if (tab === 'skin') equipSkin(sel.id);
-          if (tab === 'finish') equipFinish(this.shopWeapon, sel.id);
-          this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]);
-        }
-        this.shopConfirm = null; this.render();
-      }, innerHTML: `${ICONS.cart}<span>${can ? (confirming ? `Confirm · ${p.toLocaleString()} CR` : `Buy · ${p.toLocaleString()} CR`) : `Need ${(p - wallet.credits).toLocaleString()} more CR`}</span>` }));
-    } else if (tab === 'skin') {
-      actions.push(wallet.skin === sel.id ? h('span', { class: 'mono dim' }, 'EQUIPPED') : h('button', { class: 'btn primary', onclick: () => { equipSkin(sel.id); this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]); this.render(); } }, 'Equip'));
-    } else if (tab === 'finish') {
-      actions.push(equippedFinish(this.shopWeapon) === sel.id ? h('span', { class: 'mono dim' }, `ON ${WEAPONS[this.shopWeapon].name}`) : h('button', { class: 'btn primary', onclick: () => { equipFinish(this.shopWeapon, sel.id); this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]); this.render(); } }, `Apply to ${WEAPONS[this.shopWeapon].name}`));
-    } else {
-      const w = sel.id as WeaponId;
-      const slotIx = WEAPONS[w].slot === 'primary' ? 0 : 1;
-      actions.push(settings.loadout[slotIx] === w ? h('span', { class: 'mono dim' }, 'EQUIPPED') : h('button', { class: 'btn primary', onclick: () => { settings.loadout[slotIx] = w; saveSettings(); this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]); this.render(); } }, `Equip as ${slotIx === 0 ? 'primary' : 'sidearm'}`));
-    }
-    // finish tab: choose which weapon to preview / apply on
-    const weaponRow = tab === 'finish' ? h('div', { class: 'shop-wrow' }, h('label', null, 'PREVIEW ON'),
-      h('div', { class: 'seg' }, ...WEAPON_IDS.filter(weaponUnlocked).map((w) => h('button', { class: w === this.shopWeapon ? 'on' : '', onclick: () => { this.shopWeapon = w; this.render(); } }, WEAPONS[w].name.replace(' SIDEARM', ''))))) : null;
-    const pv = h('div', { class: 'wpreview' }, h('div', { class: 'hint' }, 'DRAG TO ROTATE'));
+    update(true);
     const el = this.sub('Shop', this.session ? 'Pause / Shop' : 'Main / Shop',
       h('div', { class: 'loadout shop' },
-        h('div', { style: 'display:flex;flex-direction:column;min-height:0' },
-          h('div', { class: 'slot-tabs' },
-            ...([['weapon', 'Weapons'], ['finish', 'Finishes'], ['skin', 'Characters']] as [ItemKind, string][]).map(([k, label]) => h('button', { class: `btn small${tab === k ? ' primary' : ''}`, onclick: () => { this.shopTab = k; this.shopSel = null; this.shopConfirm = null; this.render(); } }, label)),
-            h('div', { class: 'spacer' }),
-            h('div', { class: 'shop-cr', 'aria-label': 'Credits' }, h('span', null, 'CREDITS'), h('b', { class: 'mono' }, wallet.credits.toLocaleString()))),
-          h('div', { class: 'wlist' }, ...items.map(card))),
-        h('div', { class: 'wdetail' }, pv,
-          h('div', { class: 'wd-head' }, h('div', { class: 'wd-name' }, sel.name), h('div', { class: 'wd-cls', style: `color:${RARITY_COLOR[sel.rarity]}` }, `${sel.rarity.toUpperCase()} · ${sel.sub}`)),
-          h('div', { class: 'wd-blurb' }, sel.blurb),
-          weaponRow,
-          h('div', { class: 'row', style: 'margin-top:14px' }, ...actions.filter(Boolean) as HTMLElement[]),
-          h('div', { class: 'dim', style: 'font-size:13px;margin-top:12px' }, 'Earn credits by playing: kills, wins, 1v1 rounds and time-trial runs. Purchases are saved on this device.'))));
+        h('div', { style: 'display:flex;flex-direction:column;min-height:0' }, tabsEl, listEl),
+        h('div', { class: 'wdetail' }, pv, detailEl)));
     requestAnimationFrame(() => {
       if (!pv.isConnected) return;
       this.preview = new WeaponPreview();
       pv.prepend(this.preview.canvas);
-      if (tab === 'skin') this.preview.showCharacter(sel.id);
-      else if (tab === 'finish') this.preview.show(this.shopWeapon, sel.id);
-      else this.preview.show(sel.id as WeaponId);
+      showPreview();
     });
     return el;
   }
