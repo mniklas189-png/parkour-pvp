@@ -30,8 +30,11 @@ test('main menu navigation works', async ({ page }) => {
 for (const mapId of ['urban', 'industrial', 'arena']) {
   test(`offline bot match runs on ${mapId}`, async ({ page }, info) => {
     const errors = await boot(page);
+    test.setTimeout(120_000);
     await page.evaluate((id) => { const a = (window as any).__vr; a.startLocal({ mode: 'ffa', mapId: id, scoreLimit: 50, timeLimit: 600, bots: 7, botSkill: 2 }); a.resumeNow(); }, mapId);
-    await page.waitForTimeout(10_000);
+    // GPU-less CI renders a few FPS in software and the sim caps catch-up per frame: wait for progress, not a fixed time
+    await page.waitForTimeout(5_000);
+    await page.waitForFunction(() => { const s = (window as any).__vr.session; return (s.latest?.tick ?? 0) > 30 && [...s.t.sim.players.values()].some((p: any) => p.shots > 0); }, null, { timeout: 90_000 });
     const r = await page.evaluate(() => {
       const app = (window as any).__vr; const s = app.session;
       return { players: s.latest?.players.length ?? 0, shots: [...s.t.sim.players.values()].reduce((n: number, p: any) => n + p.shots, 0), tick: s.latest?.tick ?? 0, fps: document.querySelector('.hud-perf')?.textContent, calls: app.renderer.info.calls };
