@@ -13,6 +13,7 @@ import {
 import { BotBrain } from '../bots/brain';
 import { NavGraph, buildNavGraph } from '../bots/nav';
 import { Cosmetics, DEFAULT_COSMETICS, botCosmetics, sanitizeCosmetics } from '../cosmetics';
+import { EMOTES, EMOTE_COOLDOWN } from '../social';
 
 export const TICK_RATE = MOVE.tickRate;
 export const DT = 1 / TICK_RATE;
@@ -62,6 +63,37 @@ export function inputFrozen(mode: string, phase: Phase, roundT: number): boolean
   return phase === 'ended' || (mode === 'duel' && phase === 'warmup' && roundT > 0 && roundT <= ROUND_COUNTDOWN);
 }
 
+/**
+ * Spawn facing: authored yaws sometimes point straight at a wall. If the authored direction is
+ * blocked within 8 m, turn toward the most open direction (preferring the authored one and the
+ * map centre). Deterministic and cached per spawn, so server and offline play agree.
+ */
+const facingCache = new WeakMap<SpawnDef, number>();
+export function spawnYaw(world: World, s: SpawnDef): number {
+  const hit = facingCache.get(s);
+  if (hit !== undefined) return hit;
+  const t = newTrace();
+  const eye = v3(s.p[0], s.p[1] + 1.5, s.p[2]);
+  const free = (yaw: number) => {
+    const end = v3(eye.x - Math.sin(yaw) * 30, eye.y, eye.z - Math.cos(yaw) * 30);
+    world.trace(t, eye, end, HULL_ZERO, HULL_ZERO, MASK_SHOT);
+    return t.fraction * 30;
+  };
+  const authored = (s.yaw * Math.PI) / 180;
+  let best = authored;
+  if (free(authored) < 8) {
+    const toCenter = Math.atan2(s.p[0], s.p[2]); // yaw that faces the origin
+    let bestScore = -Infinity;
+    for (let i = 0; i < 24; i++) {
+      const yaw = authored + (i * Math.PI * 2) / 24;
+      const score = Math.min(free(yaw), 25) + Math.cos(yaw - authored) * 4 + Math.cos(yaw - toCenter) * 3;
+      if (score > bestScore) { bestScore = score; best = yaw; }
+    }
+  }
+  facingCache.set(s, best);
+  return best;
+}
+
 export interface AddPlayerOpts { isBot?: boolean; isDummy?: boolean; team?: 0 | 1; loadout?: [WeaponId, WeaponId]; cos?: Cosmetics }
 
 export class GameSim {
@@ -80,6 +112,8 @@ export class GameSim {
   players = new Map<number, PlayerEntity>();
   /** Events raised during the most recent step(). */
   events: SimEvent[] = [];
+  /** Events raised between ticks (emotes from the network); flushed into the next step's events. */
+  private queued: SimEvent[] = [];
   bots = new Map<number, BotBrain>();
   private nav: NavGraph | null = null;
   private nextId = 1;
@@ -122,6 +156,7 @@ export class GameSim {
       queue: [], lastCmd: { fwd: 0, right: 0, buttons: 0, yaw: 0, pitch: 0, seq: 0, viewTick: 0 },
       credits: 4, cmdsRun: 0, ack: 0, seed: (id * 2654435761) >>> 0, ping: 0,
       hist: new Float32Array(HIST * 5).fill(-1), trial: { active: false, startTick: 0, next: 0, splits: [] }, lastAttacker: -1,
+      emoteReady: 0,
       cos: opts.cos ? sanitizeCosmetics(opts.cos) : opts.isBot ? botCosmetics(id + this.tick) : { ...DEFAULT_COSMETICS, fin: {} },
     };
     this.players.set(id, p);
@@ -163,6 +198,15 @@ export class GameSim {
     if (this.isDuel && this.phase !== 'ended') { this.phase = 'warmup'; this.roundT = 0; this.roundSpawnPending = false; this.teamScores = [0, 0]; }
   }
 
+  /** Play an emote (validated: known emote, alive, cooldown). Returns true when accepted. */
+  emote(id: number, e: number): boolean {
+    const p = this.players.get(id);
+    if (!p || p.isDummy || !p.alive || !Number.isInteger(e) || e < 0 || e >= EMOTES.length || this.time < p.emoteReady) return false;
+    p.emoteReady = this.time + EMOTE_COOLDOWN;
+    this.queued.push({ t: EvType.Emote, id, emote: e });
+    return true;
+  }
+
   setCosmetics(id: number, cos: unknown) {
     const p = this.players.get(id);
     if (p) p.cos = sanitizeCosmetics(cos);
@@ -200,6 +244,7 @@ export class GameSim {
   /** Advance the simulation by one fixed tick. */
   step() {
     this.events.length = 0;
+    if (this.queued.length) { for (const e of this.queued) this.events.push(e); this.queued.length = 0; }
     this.tick++;
     this.time += DT;
     if (this.phase === 'live' && this.cfg.timeLimit > 0 && this.cfg.mode !== 'trial' && this.cfg.mode !== 'range') {
@@ -455,7 +500,7 @@ export class GameSim {
     Object.assign(mv, newPlayerMove());
     mv.prevButtons = keepPrev;
     mv.pos.x = s.p[0]; mv.pos.y = s.p[1] + 0.05; mv.pos.z = s.p[2];
-    mv.yaw = (s.yaw * Math.PI) / 180;
+    mv.yaw = this.cfg.mode === 'trial' || this.cfg.mode === 'duel' ? (s.yaw * Math.PI) / 180 : spawnYaw(this.world, s);
     // nudge out of solids / other players
     if (this.world.testBox(mv.pos, HULL_MINS, hullMax(mv))) mv.pos.y += 0.5;
     p.ws = newWeaponState(p.loadout[0], p.loadout[1]);

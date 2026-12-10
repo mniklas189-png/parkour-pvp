@@ -109,4 +109,28 @@ describe('server', () => {
     const rooms = (await (await fetch(`http://localhost:${PORT}/rooms`)).json()).rooms;
     expect(rooms.find((r: any) => r.code === a.code).max).toBe(2);
   }, 20000);
+
+  it('relays filtered chat to the room, rate-limits spam, and broadcasts emotes', async () => {
+    const a = new TestClient(), b = new TestClient();
+    await a.open(); await b.open();
+    a.send({ t: 'hello', name: 'Talker', version: PROTOCOL_VERSION });
+    a.send({ t: 'create', cfg: { mode: 'ffa', mapId: 'arena', bots: 0 }, public: false, loadout: ['kestrel', 'p9'] });
+    await a.until(() => a.code !== '');
+    b.send({ t: 'hello', name: 'Listener', version: PROTOCOL_VERSION });
+    b.send({ t: 'join', code: a.code, loadout: ['kestrel', 'p9'] });
+    await b.until(() => b.id > 0);
+    a.send({ t: 'chat', text: '  hello   there \u0000 ' });
+    await b.until(() => b.json.some((m) => m.t === 'chat'));
+    const first = b.json.find((m) => m.t === 'chat');
+    expect(first).toMatchObject({ id: a.id, name: 'Talker', text: 'hello there' });
+    a.send({ t: 'chat', text: 'what the shit' });
+    await b.until(() => b.json.filter((m) => m.t === 'chat').length >= 2);
+    expect(b.json.filter((m) => m.t === 'chat')[1].text).toBe('what the ****');
+    for (let i = 0; i < 4; i++) a.send({ t: 'chat', text: 'spam ' + i });
+    await a.until(() => a.json.some((m) => m.t === 'chat' && m.id === -1));
+    expect(b.json.filter((m) => m.t === 'chat' && m.text.startsWith('spam')).length).toBeLessThanOrEqual(1);
+    a.send({ t: 'emote', e: 3 });
+    await b.until(() => b.snaps.some((s) => s.events.some((e: any) => e.t === EvType.Emote && e.id === a.id && e.emote === 3)));
+    a.send({ t: 'emote', e: 99 });
+  }, 20000);
 });

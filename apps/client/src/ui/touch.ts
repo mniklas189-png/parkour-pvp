@@ -34,6 +34,8 @@ export class TouchControls {
   private editing = false;
   onPause: () => void = () => {};
   onBoard: (show: boolean) => void = () => {};
+  onChat: () => void = () => {};
+  onEmote: () => void = () => {};
   private gyroOn = false;
   private defs: BtnDef[];
 
@@ -45,7 +47,9 @@ export class TouchControls {
     const zoneR = h('div', { class: 't-zone', style: 'right:0;width:58%' });
     const top = h('div', { class: 't-top' },
       h('button', { onclick: () => this.onPause(), 'aria-label': 'Pause' }, 'II'),
-      h('button', { onpointerdown: () => this.onBoard(true), onpointerup: () => this.onBoard(false), onpointercancel: () => this.onBoard(false), 'aria-label': 'Scoreboard' }, 'TAB'));
+      h('button', { onpointerdown: () => this.onBoard(true), onpointerup: () => this.onBoard(false), onpointercancel: () => this.onBoard(false), 'aria-label': 'Scoreboard' }, 'TAB'),
+      h('button', { onclick: () => this.onEmote(), 'aria-label': 'Emotes' }, 'EMO'),
+      h('button', { onclick: () => this.onChat(), 'aria-label': 'Chat' }, 'CHAT'));
     this.root = h('div', { class: 'touch hidden' }, zoneL, zoneR, this.stick, top);
     for (const d of this.defs) {
       const el = h('div', { class: `t-btn ${d.id === 'fire' || d.id === 'fire2' ? 'fire' : ''}`, role: 'button', 'aria-label': d.label.toLowerCase() }, d.label);

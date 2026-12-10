@@ -27,7 +27,7 @@ import { preloadWeapons } from '../render/models';
 import { wallet, owns, buy, price, equipFinish, equipSkin, equippedFinish, weaponUnlocked, ItemKind } from '../game/shop';
 import { finishSwatch } from '../render/finish';
 
-const VERSION = '1.2.2';
+const VERSION = '1.3.0';
 const LINUX_FIREFOX = /firefox/i.test(navigator.userAgent) && /linux/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent);
 type Screen = () => HTMLElement;
 
@@ -166,7 +166,17 @@ export class App {
       if (a === 'scoreboard-up') this.hud.showBoard(false);
       if (a === 'debug') this.session.debug = !this.session.debug;
       if (a === 'inspect') this.session.vm.inspect();
+      if (a === 'emote-down') this.session.openWheel();
+      if (a === 'emote-up') this.session.closeWheel(true);
+      if (a === 'chat') this.openChat();
     };
+    // keys 1-6 pick an emote while the wheel is open (before the game sees them as weapon slots)
+    window.addEventListener('keydown', (e) => {
+      if (!this.session?.wheelOpen) return;
+      const m = /^Digit([1-9])$/.exec(e.code);
+      if (m) { e.preventDefault(); e.stopImmediatePropagation(); this.session.wheelKey(+m[1] - 1); }
+      else if (e.code === 'Escape') { this.session.closeWheel(false); }
+    }, true);
     // Protected browser shortcuts (Ctrl+W, Ctrl+T...) can't be blocked by a page; instead ask before leaving a match.
     window.addEventListener('beforeunload', (e) => { if (this.session) { e.preventDefault(); e.returnValue = ''; } });
     document.addEventListener('fullscreenchange', () => this.applyKeyboardLock());
@@ -174,6 +184,8 @@ export class App {
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.session && !this.session.paused && !this.session.ended) this.togglePause(true); });
     this.touch.onPause = () => this.togglePause(true);
     this.touch.onBoard = (v) => this.hud.showBoard(v);
+    this.touch.onChat = () => this.openChat();
+    this.touch.onEmote = () => { if (!this.session) return; if (this.session.wheelOpen) this.session.closeWheel(false); else this.session.openWheel(); };
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'Escape' || this.capturingKey) return;
       if (this.stack.length > 1) { this.back(); return; }
@@ -230,6 +242,24 @@ export class App {
     }
   }
   private hideUi() { this.preview?.dispose(); this.preview = null; clear(this.ui); this.stack = []; }
+
+  /** Open the chat box (game input pauses while typing). */
+  private openChat() {
+    const s = this.session;
+    if (!s || this.hud.chatting || s.paused) return;
+    s.closeWheel(false);
+    const wasLocked = !!document.pointerLockElement;
+    this.input.enabled = false;
+    this.input.releaseAll();
+    this.hud.openChat((text) => this.session?.t.chat(text), () => {
+      if (this.session && !this.session.paused && this.stack.length === 0) {
+        this.input.enabled = true;
+        // Esc in the chat box also releases the mouse in the browser: take it back
+        if (!IS_TOUCH && wasLocked && !document.pointerLockElement) this.requestPlay();
+      }
+      this.input.releaseAll();
+    });
+  }
 
   private toast(msg: string, ms = 2600) {
     const t = h('div', { class: 'toast' }, msg);
@@ -672,7 +702,7 @@ export class App {
         break;
       }
       case 'keys': {
-        const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['inspect', 'Inspect weapon'], ['use', 'Restart trial'], ['scoreboard', 'Scoreboard']];
+        const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['inspect', 'Inspect weapon'], ['emote', 'Emote wheel (hold)'], ['chat', 'Chat'], ['use', 'Restart trial'], ['scoreboard', 'Scoreboard']];
         const counts = new Map<string, number>();
         for (const [k] of names) counts.set(settings.keys[k], (counts.get(settings.keys[k]) ?? 0) + 1);
         const risky = names.filter(([k]) => RISKY_KEYS.has(settings.keys[k]));
@@ -762,6 +792,8 @@ export class App {
           toggle('High-contrast HUD', 'highContrastHud', S, () => this.hud.applyAccessibility(), 'Solid backing behind HUD text'),
           toggle('Visualize sounds', 'soundCues', S, undefined, 'On-screen direction markers for nearby gunfire & footsteps'),
           toggle('Haptic feedback', 'haptics', S, undefined, 'Vibration on hits and damage (supported phones)'),
+          toggle('Show chat', 'chat', S, undefined, 'Messages from other players during matches'),
+          toggle('Chat filter', 'chatFilter', S, undefined, 'Masks common swear words and slurs'),
           toggle('Damage numbers', 'damageNumbers'), toggle('Reduce motion', 'reduceMotion', S, undefined, 'Less camera bob, roll and FOV kick'),
           h('div', { class: 'row', style: 'margin-top:20px' }, h('button', { class: 'btn small', onclick: () => { resetSettings(); this.hud.applyCrosshair(); this.render(); } }, 'Reset all settings')),
         );

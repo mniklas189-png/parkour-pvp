@@ -470,3 +470,28 @@ input[type=text]:focus { border-color: var(--blue); }
   input[type=range]::-webkit-slider-thumb { width: 22px; height: 30px; margin-top: -14px; }
   .mouse-only { display: none !important; }
 }
+
+/* ---- chat */
+.hud-chat { position: absolute; left: calc(28px + var(--safe-l, 0px)); bottom: 128px; width: min(440px, 46vw); pointer-events: none; z-index: 6; }
+.chat-log { display: flex; flex-direction: column; gap: 2px; max-height: 190px; overflow: hidden; }
+.hud-chat.open .chat-log { overflow-y: auto; pointer-events: auto; background: rgba(10,12,15,.55); padding: 6px 8px; }
+.chat-line { font-size: 15px; line-height: 1.3; color: var(--fg); text-shadow: 0 1px 2px rgba(0,0,0,.9); transition: opacity .6s; overflow-wrap: anywhere; }
+.chat-line b { font-weight: 700; }
+.chat-line.me b { color: var(--blue); }
+.chat-line.friend b { color: var(--friend); }
+.chat-line.enemy b { color: var(--enemy); }
+.chat-line.sys { color: var(--dim); font-style: italic; }
+.chat-line.old { opacity: 0; }
+.hud-chat.open .chat-line.old { opacity: .8; }
+.chat-box { display: flex; align-items: center; gap: 8px; margin-top: 6px; pointer-events: auto; background: rgba(10,12,15,.85); border: 1px solid var(--line2); padding: 4px 8px; }
+.chat-to { font-family: var(--mono); font-size: 10px; letter-spacing: .14em; color: var(--signal); }
+.chat-box input { flex: 1; background: none; border: 0; color: var(--fg); font-size: 15px; padding: 6px 0; outline: none; }
+/* ---- emote wheel */
+.emote-wheel { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 7; }
+.ew-ring { position: absolute; left: -150px; top: -150px; width: 300px; height: 300px; border-radius: 50%; background: radial-gradient(circle, rgba(10,12,15,.15) 0 30%, rgba(10,12,15,.7) 31% 70%, rgba(10,12,15,0) 71%); }
+.ew-center { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); font-family: var(--mono); font-size: 11px; letter-spacing: .2em; color: var(--dim); }
+.ew-item { position: absolute; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 84px; padding: 8px 10px; background: rgba(20,23,28,.85); border: 1px solid var(--line2); color: var(--fg); font-size: 16px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; pointer-events: auto; }
+.ew-item .ew-key { font-family: var(--mono); font-size: 10px; color: var(--dim); }
+.ew-item.on { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.ew-item.on .ew-key { color: var(--bg); }
+@media (pointer: coarse) { .hud-chat { bottom: auto; top: calc(64px + var(--safe-t, 0px)); width: min(380px, 40vw); } .chat-line { font-size: 13px; } }

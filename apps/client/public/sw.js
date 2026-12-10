@@ -2,7 +2,7 @@
 //  - hashed build assets: cache-first (immutable)
 //  - weapon models / Draco decoder: stale-while-revalidate (instant load, refreshed after updates)
 //  - HTML & everything else: network-first with offline fallback
-const CACHE = 'vr-v6';
+const CACHE = 'vr-v7';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', (e) => {

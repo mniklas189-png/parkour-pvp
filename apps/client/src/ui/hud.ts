@@ -70,6 +70,11 @@ export class Hud {
       r('debug', h('div', { class: 'hud-debug mono' })),
       this.feed,
       r('notices', h('div', { class: 'hud-notices', role: 'status', 'aria-live': 'polite' })),
+      r('chat', h('div', { class: 'hud-chat', role: 'log', 'aria-live': 'polite', 'aria-label': 'Chat' },
+        r('chatLog', h('div', { class: 'chat-log' })),
+        r('chatBox', h('div', { class: 'chat-box hidden' }, h('span', { class: 'chat-to' }, 'ALL'),
+          r('chatInput', h('input', { type: 'text', maxLength: 120, placeholder: 'Say something…  (Enter to send, Esc to close)', 'aria-label': 'Chat message', autocomplete: 'off', spellcheck: false })))))),
+      r('wheel', h('div', { class: 'emote-wheel hidden', role: 'menu', 'aria-label': 'Emotes' })),
       r('vitals', h('div', { class: 'hud-vitals' },
         r('hpNum', h('div', { class: 'hp-num mono' }, '150')),
         h('div', { class: 'hp-bar' }, r('hpFill', h('div', { class: 'hp-fill' })), r('hpGhost', h('div', { class: 'hp-ghost' }))),
@@ -119,6 +124,70 @@ export class Hud {
 
   /** Short announcement for screen readers (kills, round end). */
   announce(text: string) { this.els.live.textContent = text; }
+
+  // ---------------------------------------------------------------- chat
+  private chatOpen = false;
+  /** kind: 'me' | 'friend' | 'enemy' | 'sys' */
+  chatLine(name: string, text: string, kind: string) {
+    const log = this.els.chatLog;
+    const line = h('div', { class: `chat-line ${kind}` }, kind === 'sys' ? null : h('b', null, name + ': '), text);
+    log.appendChild(line);
+    while (log.children.length > 30) log.firstChild!.remove();
+    // fade out after a while (kept visible while the chat box is open)
+    setTimeout(() => line.classList.add('old'), 9000);
+    log.scrollTop = log.scrollHeight;
+  }
+  get chatting() { return this.chatOpen; }
+  openChat(onSend: (text: string) => void, onClose: () => void) {
+    if (this.chatOpen) return;
+    this.chatOpen = true;
+    const box = this.els.chatBox, input = this.els.chatInput as HTMLInputElement;
+    this.els.chat.classList.add('open');
+    box.classList.remove('hidden');
+    input.value = '';
+    const close = () => {
+      if (!this.chatOpen) return;
+      this.chatOpen = false;
+      box.classList.add('hidden');
+      this.els.chat.classList.remove('open');
+      input.removeEventListener('keydown', onKey);
+      input.removeEventListener('blur', onBlur);
+      input.blur();
+      onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); const t = input.value.trim(); if (t) onSend(t); close(); }
+      else if (e.key === 'Escape') { e.preventDefault(); close(); }
+    };
+    const onBlur = () => setTimeout(close, 0);
+    input.addEventListener('keydown', onKey);
+    input.addEventListener('blur', onBlur);
+    input.focus();
+  }
+  clearChat() { clear(this.els.chatLog); }
+
+  // ---------------------------------------------------------------- emote wheel
+  private wheelItems: HTMLElement[] = [];
+  showWheel(names: string[] | null, sel = -1, onPick?: (i: number) => void) {
+    const w = this.els.wheel;
+    if (!names) { w.classList.add('hidden'); return; }
+    if (!this.wheelItems.length || this.wheelItems.length !== names.length) {
+      clear(w);
+      this.wheelItems = names.map((n, i) => {
+        const a = -Math.PI / 2 + (i / names.length) * Math.PI * 2;
+        const el = h('button', { class: 'ew-item', role: 'menuitem', style: `left:calc(50% + ${Math.cos(a) * 118}px);top:calc(50% + ${Math.sin(a) * 118}px)` },
+          h('span', { class: 'ew-key' }, String(i + 1)), h('span', null, n));
+        el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.wheelPick?.(i); });
+        return el;
+      });
+      w.append(h('div', { class: 'ew-ring' }), ...this.wheelItems, h('div', { class: 'ew-center' }, 'EMOTE'));
+    }
+    this.wheelPick = onPick;
+    this.wheelItems.forEach((el, i) => el.classList.toggle('on', i === sel));
+    w.classList.remove('hidden');
+  }
+  private wheelPick?: (i: number) => void;
 
   /** Team colours are user-configurable (colorblind presets) and drive every friend/enemy cue. */
   applyTeamColors() {

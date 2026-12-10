@@ -14,6 +14,7 @@ A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and
 - **Maps:** *Meridian* (urban district), *Kiln Works* (industrial complex), *Halcyon* (futuristic arena), *Crucible* (compact 1v1 arena), plus the *Proving Grounds* practice range.
 - **Modes:** Free for All, Team Deathmatch, **1v1 Duel** (round-based, offline vs a bot or online via Quick 1v1 / private rooms), Parkour Time Trials (personal records, splits and ghost runs), Practice Range, offline matches vs bots (3 difficulties), and online public and private rooms with codes and invite links.
 - **Shop:** earn credits from kills, wins, duel rounds and time-trial runs; spend them on 3 extra weapons (Vandal LMG, Talon DMR, Hornet machine pistol), 12 weapon finishes (camo, digital, tiger, carbon, glowing circuit, ember fade, damascus, gold…) and 9 character skins. Other players see your skin and finishes online. Purchases are stored on your device.
+- **Social:** text chat in online rooms (Enter; rate-limited, profanity filter, can be hidden) and 6 emotes on a wheel (hold B: wave, salute, cheer, dance, point, clap) that everyone sees, with a third-person camera while you emote. Offline bots chat back a little.
 - **Netcode:** an authoritative 60 Hz server with client-side prediction and reconciliation, entity interpolation, lag-compensated hitscan, input validation and rate limiting.
 - **Cross-platform:** keyboard and mouse (raw input, rebinding), gamepad, and touch (floating stick, drag-look, editable button layout, gyro, aim assist). Plays in landscape on phones and tablets.
 - **Accessibility:** colorblind team colors, an adjustable interface scale, a high-contrast HUD, on-screen sound cues for gunfire and footsteps, reduced motion (follows the OS setting), full keyboard and controller menu navigation, screen-reader labels, and remappable keys with conflict warnings.
@@ -32,6 +33,8 @@ A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and
 | Reload / Swap | R / Q (1, 2) | X / Y | RLD / SWAP |
 | Restart trial | F | R3 | RESET |
 | Inspect weapon | T | — | — |
+| Emote wheel | Hold B (mouse or 1–6 to pick) | Hold D-pad up (right stick) | EMO button |
+| Chat | Enter | — | CHAT button |
 | Scoreboard / Pause | Tab / Esc | Back / Start | TAB / II |
 
 Wall-run happens automatically when you jump at a wall with speed while holding forward. Mantles trigger when you push into a ledge mid-air, and vaults when you jump at waist-high cover while sprinting.

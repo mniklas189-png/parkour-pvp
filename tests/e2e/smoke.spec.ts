@@ -211,3 +211,34 @@ test('shop: buy a finish with confirmation and see it equipped', async ({ page }
   await expect(page.locator('.wd-name')).toHaveText(/VANDAL|TALON/);
   expect(errors).toEqual([]);
 });
+
+test('chat and emotes in an offline match', async ({ page }, info) => {
+  test.skip(info.project.name !== 'desktop', 'desktop keyboard');
+  test.setTimeout(90_000);
+  const errors = await boot(page);
+  await page.evaluate(() => { const a = (window as any).__vr; a.startLocal({ mode: 'ffa', mapId: 'crucible', scoreLimit: 50, timeLimit: 600, bots: 3, botSkill: 0 }); a.resumeNow(); });
+  await page.waitForFunction(() => (window as any).__vr.session?.alive);
+  // chat: Enter opens, typing works (game keys are paused), Enter sends; bots answer "gg"
+  await page.keyboard.press('Enter');
+  const box = page.locator('.chat-box input');
+  await expect(box).toBeFocused();
+  await page.keyboard.type('gg everyone');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.chat-line.me')).toContainText('gg everyone');
+  await expect(page.locator('.chat-line').filter({ hasNotText: 'everyone' }).first()).toBeVisible({ timeout: 15_000 });
+  // emote wheel: hold B, press 3 -> cheer; third-person camera, viewmodel hidden
+  await page.keyboard.down('KeyB');
+  await expect(page.locator('.emote-wheel .ew-item').first()).toBeVisible();
+  await page.keyboard.press('Digit3');
+  await page.keyboard.up('KeyB');
+  await page.waitForFunction(() => (window as any).__vr.session.localEmote?.e === 2);
+  await page.waitForFunction(() => (window as any).__vr.renderer.drawViewmodel === false);
+  const third = await page.evaluate(() => { const s = (window as any).__vr.session; const c = s.r.camera.position; const p = s.renderPos; return { vm: s.r.drawViewmodel, dist: Math.hypot(c.x - p.x, c.z - p.z) }; });
+  expect(third.vm).toBe(false);
+  expect(third.dist).toBeGreaterThan(0.5);
+  // moving cancels it
+  await page.keyboard.down('KeyW');
+  await page.waitForFunction(() => !(window as any).__vr.session.localEmote);
+  await page.keyboard.up('KeyW');
+  expect(errors).toEqual([]);
+});

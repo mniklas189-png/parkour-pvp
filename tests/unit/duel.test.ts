@@ -83,3 +83,29 @@ describe('cosmetics', () => {
     expect(WEAPONS.hornet.slot).toBe('secondary');
   });
 });
+
+import { sanitizeChat, EMOTES, EvType } from '@vr/shared';
+describe('emotes & chat', () => {
+  it('emotes are validated, rate-limited and delivered in the next tick', () => {
+    const sim = new GameSim(MAPS.arena, { mode: 'ffa', mapId: 'arena', scoreLimit: 10, timeLimit: 300, bots: 0, botSkill: 1 });
+    const p = sim.addPlayer('P');
+    expect(sim.emote(p.id, 99)).toBe(false);
+    expect(sim.emote(p.id, 1.5)).toBe(false);
+    expect(sim.emote(p.id, 3)).toBe(true);
+    expect(sim.emote(p.id, 2)).toBe(false); // cooldown
+    sim.step();
+    expect(sim.events.some((e) => e.t === EvType.Emote && e.id === p.id && e.emote === 3)).toBe(true);
+    stepFor(sim, 1.5);
+    expect(sim.emote(p.id, 0)).toBe(true);
+    expect(EMOTES.length).toBe(6);
+  });
+  it('chat is cleaned and filtered', () => {
+    expect(sanitizeChat('  hello\\n\u0000 world  ')).toBe('hello\\n world');
+    expect(sanitizeChat('gg   wp')).toBe('gg wp');
+    expect(sanitizeChat('x'.repeat(300)).length).toBe(120);
+    expect(sanitizeChat('you are a f.u.c.k.i.n.g noob')).not.toMatch(/f\.u\.c\.k/);
+    expect(sanitizeChat('sh1t happens')).toBe('**** happens');
+    expect(sanitizeChat('scunthorpe and dickens are fine')).toBe('scunthorpe and dickens are fine');
+    expect(sanitizeChat(42 as unknown)).toBe('');
+  });
+});

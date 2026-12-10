@@ -44,7 +44,8 @@ const cases = {
   back: { speed: 4.5, state: 0, flags: 1, back: true },
   idle: { speed: 0, state: 0, flags: 1 },
 };
-const c = cases[which];
+const emoteIx = which.startsWith('emote-') ? +which.slice(6) : -1;
+const c = emoteIx >= 0 ? { speed: 0, state: 0, flags: 1, emote: emoteIx } : cases[which];
 await p.evaluate(async ([c, n]) => {
   const { gl, scene, cam, pv } = window.__stage;
   // the avatar faces +X (yaw -90deg); moves along its facing (or sideways / backwards)
@@ -60,12 +61,13 @@ await p.evaluate(async ([c, n]) => {
     x += vx * dt; z += vz * dt;
     const np = { id: 7, x, y: 0, z, vx, vy: c.vy ?? 0, vz, yaw, pitch: 0, state: c.state, flags: c.flags, weapon: 0, ads: 0, hp: 150, team: 1 };
     pv.sync([{ p: np, name: 'Test', friendly: false, isLocal: false, skin: 'vanguard' }], dt, cam);
-    cam.position.set(x, 1.0, z + 5.2); cam.lookAt(x, 0.9, z);
+    if (c.emote !== undefined) { cam.position.set(x + 3.2, 1.3, z + 3.4); cam.lookAt(x, 1.0, z); } else { cam.position.set(x, 1.0, z + 5.2); cam.lookAt(x, 0.9, z); }
     gl.render(scene, cam);
   };
   for (let i = 0; i < 90; i++) frame(); // settle + load the gun
   await new Promise((r) => setTimeout(r, 800));
   for (let i = 0; i < 30; i++) frame();
+  if (c.emote !== undefined) pv.playEmote(7, c.emote);
   window.__step = (k) => { for (let i = 0; i < k; i++) frame(); };
 }, [c, +nFrames]);
 for (let i = 0; i < +nFrames; i++) {

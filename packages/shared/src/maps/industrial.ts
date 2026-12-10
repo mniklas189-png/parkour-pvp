@@ -110,7 +110,7 @@ for (let x = -48; x <= 48; x += 16) { b.push(decor(x, 9, -55.9, 1.2, 0.3, 0.2, '
   // raised container on blocks: slide under it
   b.push(box(-4.5, 0, -24, 1.2, 1.35, 2.4, 'concrete'), box(4.5, 0, -24, 1.2, 1.35, 2.4, 'concrete'));
   b.push(box(0, 1.35, -24, 10, 2.6, 2.4, 'container_blue'));
-  b.push(crate(9, 0, 0, 1.2), crate(-10, 0, 3, 1.2, 'crate_green'), dumpster(10, 0, 22, 0, 'container_blue'));
+  b.push(crate(9, 0, 0, 1.2), crate(-10, 0, 3, 1.2, 'crate_green'), dumpster(7.4, 0, 22, 0, 'container_blue'));
   b.push(box(-2, 0, -2, 1.2, 1.1, 4, 'concrete'), box(2, 0, 9, 4, 1.1, 1.2, 'concrete'));
 }
 

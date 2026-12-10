@@ -7,7 +7,7 @@ export type CrosshairStyle = 'cross' | 'dot' | 'circle' | 'chevron';
 export interface Keybinds {
   forward: string; back: string; left: string; right: string;
   jump: string; crouch: string; sprint: string; reload: string; swap: string; slot1: string; slot2: string;
-  use: string; scoreboard: string; pause: string; inspect: string;
+  use: string; scoreboard: string; pause: string; inspect: string; emote: string; chat: string;
 }
 
 export interface TouchButtonLayout { x: number; y: number; size: number }
@@ -74,6 +74,10 @@ export interface Settings {
   uiScale: number;
   highContrastHud: boolean;
   soundCues: boolean;
+  /** Show chat messages in matches. */
+  chat: boolean;
+  /** Mask profanity in chat. */
+  chatFilter: boolean;
   version: number;
   reduceMotion: boolean;
   tutorialSeen: boolean;
@@ -82,7 +86,7 @@ export interface Settings {
 export const DEFAULT_KEYS: Keybinds = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD',
   jump: 'Space', crouch: 'KeyC', sprint: 'ShiftLeft', reload: 'KeyR', swap: 'KeyQ', slot1: 'Digit1', slot2: 'Digit2',
-  use: 'KeyF', scoreboard: 'Tab', pause: 'Escape', inspect: 'KeyT',
+  use: 'KeyF', scoreboard: 'Tab', pause: 'Escape', inspect: 'KeyT', emote: 'KeyB', chat: 'Enter',
 };
 
 const isTouch = typeof window !== 'undefined' && (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && matchMedia('(pointer: coarse)').matches;
@@ -98,7 +102,7 @@ export const DEFAULT_SETTINGS: Settings = {
   crosshair: { style: 'cross', color: '#f2f0eb', size: 7, gap: 4, thickness: 2, outline: true, dot: false, dynamic: true, opacity: 1 },
   playerName: '', loadout: ['kestrel', 'p9'], damageNumbers: true, colorblind: 'off', reduceMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches, tutorialSeen: false,
   teamColors: { friend: '#5b9bd5', enemy: '#e0533f' }, version: 2,
-  haptics: true, uiScale: 1, highContrastHud: false, soundCues: false,
+  haptics: true, uiScale: 1, highContrastHud: false, soundCues: false, chat: true, chatFilter: true,
 };
 
 const KEY = 'vr.settings.v1';

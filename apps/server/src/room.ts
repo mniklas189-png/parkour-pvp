@@ -16,6 +16,8 @@ export interface Client {
   lastPingSent: number;
   rtt: number;
   strikes: number;
+  chatTokens: number;
+  chatAt: number;
 }
 
 export function sanitizeCfg(c: Partial<MatchConfig>): MatchConfig {
@@ -119,6 +121,13 @@ export class Room {
   broadcastRoster() {
     const msg: ServerMsg = { t: 'roster', list: this.sim.roster() };
     const s = JSON.stringify(msg);
+    for (const c of this.clients.values()) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(s);
+  }
+
+  /** Relay a (sanitised) chat line to everyone in the room. */
+  chat(from: Client, text: string) {
+    const p = this.sim.players.get(from.id);
+    const s = JSON.stringify({ t: 'chat', id: from.id, name: from.name, text, team: p?.team ?? 0 } satisfies ServerMsg);
     for (const c of this.clients.values()) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(s);
   }
 

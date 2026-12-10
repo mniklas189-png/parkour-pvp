@@ -17,4 +17,12 @@ export interface Transport {
   onSnapshot: (s: Snapshot) => void;
   onRoster: (r: RosterEntry[]) => void;
   onDisconnect: (reason: string) => void;
+  /** Play an emote (validated by the authority). */
+  emote(e: number): void;
+  /** Send a chat line. */
+  chat(text: string): void;
+  onChat: (m: ChatLine) => void;
 }
+
+/** id -1 = system message. */
+export interface ChatLine { id: number; name: string; text: string; team: number }

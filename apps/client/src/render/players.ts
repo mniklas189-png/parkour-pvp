@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NetPlayer, MoveState, MOVE, WEAPON_IDS, WEAPONS, SKIN_BY_ID } from '@vr/shared';
+import { NetPlayer, MoveState, MOVE, WEAPON_IDS, WEAPONS, SKIN_BY_ID, EMOTES } from '@vr/shared';
 import { settings } from '../engine/settings';
 import { tpWeaponIfReady, runnerIfReady } from './models';
 import { applyCharacterSkin, applyWeaponFinish } from './finish';
@@ -51,6 +51,7 @@ interface Avatar {
   gunId?: string;
   gunFin?: string;
   pistol?: boolean;
+  emote?: { e: number; t: number };
   /** Built from the Blender runner (false = box fallback while it loads). */
   modeled: boolean;
   skin?: string;
@@ -80,11 +81,41 @@ const HAND_R = new THREE.Vector3(0.03, -0.1, 0.1), HAND_L = new THREE.Vector3(-0
 const POLE_R = new THREE.Vector3(0.6, -0.2, 0.2), POLE_L = new THREE.Vector3(-0.6, -0.5, 0), POLE_LP = new THREE.Vector3(-0.5, -0.4, 0.1);
 const _t = new THREE.Vector3();
 /** Hands follow the gun (which tilts with the aim): IK solved in spine space every frame. */
-function poseArms(P: Record<string, THREE.Object3D>, pistol: boolean) {
+function poseArms(P: Record<string, THREE.Object3D>, pistol: boolean, emote?: { e: number; t: number }) {
   const g = P.gun;
   const toSpine = (v: THREE.Vector3) => _t.copy(v).applyEuler(g.rotation).add(g.position);
-  solveArm(P.shR, P.elR, toSpine(HAND_R).clone(), POLE_R);
-  solveArm(P.shL, P.elL, toSpine(pistol ? HAND_LP : HAND_L).clone(), pistol ? POLE_LP : POLE_L);
+  const r = toSpine(HAND_R).clone(), l = toSpine(pistol ? HAND_LP : HAND_L).clone();
+  let pr = POLE_R, pl = pistol ? POLE_LP : POLE_L;
+  if (emote) {
+    const em = emoteHands(emote.e, emote.t);
+    const w = emoteWeight(emote);
+    r.lerp(em.r, w); l.lerp(em.l, w);
+    if (w > 0.5) { pr = em.pr; pl = em.pl; }
+  }
+  solveArm(P.shR, P.elR, r, pr);
+  solveArm(P.shL, P.elL, l, pl);
+}
+
+/** 0..1 blend in/out of an emote. */
+function emoteWeight(em: { e: number; t: number }) {
+  const def = EMOTES[em.e];
+  const k = Math.min(1, em.t / 0.25, def.loop ? 1 : Math.max(0, (def.dur - em.t) / 0.3));
+  return k * k * (3 - 2 * k);
+}
+
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+const DOWN_R = V(0.27, 0.02, 0.02), DOWN_L = V(-0.27, 0.02, 0.02), DP_R = V(0.5, 0.3, 0.6), DP_L = V(-0.5, 0.3, 0.6);
+/** Hand targets + elbow poles in spine space for each emote over time. */
+function emoteHands(e: number, t: number): { r: THREE.Vector3; l: THREE.Vector3; pr: THREE.Vector3; pl: THREE.Vector3 } {
+  switch (EMOTES[e].id) {
+    case 'wave': return { r: V(0.42 + 0.1 * Math.sin(t * 9), 0.98, -0.08), l: DOWN_L, pr: V(0.9, 0.3, 0.3), pl: DP_L };
+    case 'salute': return { r: V(0.11, 0.75, -0.13), l: DOWN_L, pr: V(0.8, 0.45, -0.1), pl: DP_L };
+    case 'cheer': { const b = 0.05 * Math.abs(Math.sin(t * 8)); return { r: V(0.27, 1.06 + b, -0.06), l: V(-0.27, 1.06 + b, -0.06), pr: V(0.8, 0.6, 0.3), pl: V(-0.8, 0.6, 0.3) }; }
+    case 'dance': { const s = Math.sin(t * 7); return { r: V(0.3, 0.46 + 0.28 * s, -0.26), l: V(-0.3, 0.46 - 0.28 * s, -0.26), pr: V(0.7, -0.2, 0.3), pl: V(-0.7, -0.2, 0.3) }; }
+    case 'point': return { r: V(0.17, 0.56, -0.62), l: V(-0.21, 0.06, -0.06), pr: V(0.6, -0.3, 0.3), pl: V(-0.7, 0.1, 0.2) };
+    case 'clap': { const c = 0.045 + 0.08 * Math.max(0, Math.sin(t * 11)); return { r: V(c, 0.46, -0.33), l: V(-c, 0.46, -0.33), pr: V(0.6, -0.3, 0.2), pl: V(-0.6, -0.3, 0.2) }; }
+    default: return { r: DOWN_R, l: DOWN_L, pr: DP_R, pl: DP_L };
+  }
 }
 
 const farMats = new Map<string, THREE.MeshStandardMaterial>();
@@ -223,6 +254,11 @@ export class PlayerViews {
     return a;
   }
 
+  /** Start an emote on a player's avatar (moving or firing cancels it). */
+  playEmote(id: number, e: number) { const a = this.avatars.get(id); if (a && !a.dummy && EMOTES[e]) a.emote = { e, t: 0 }; }
+  isEmoting(id: number) { return !!this.avatars.get(id)?.emote; }
+  stopEmote(id: number) { const a = this.avatars.get(id); if (a) a.emote = undefined; }
+
   /** Mark a player as recently hit (white flash). */
   flashHit(id: number) { const a = this.avatars.get(id); if (a) a.hitT = 0.08; }
 
@@ -262,6 +298,12 @@ export class PlayerViews {
       if (friendly && !a.label && !dummy) { a.label = nameSprite(name, TEAM_COLORS.friend); a.root.add(a.label); }
       a.root.position.set(p.x, p.y, p.z);
       a.root.rotation.y = p.yaw;
+      if (a.emote) {
+        a.emote.t += dt;
+        const def = EMOTES[a.emote.e];
+        const moving = Math.hypot(p.vx, p.vz) > 1.2 || (p.flags & 4) !== 0 || p.state !== MoveState.Ground;
+        if (moving || (!def.loop && a.emote.t >= def.dur) || (def.loop && a.emote.t >= def.dur)) a.emote = undefined;
+      }
       this.animate(a, p, dt);
       a.lod.update(camera);
       // hit flash
@@ -362,7 +404,21 @@ export class PlayerViews {
     P.neck.rotation.x = p.pitch * 0.5 + leanF * 0.6;
     // the weapon follows the aim, not the torso lean
     if (P.gun) P.gun.rotation.x = p.pitch * 0.55 - (P.hips.rotation.x + P.spine.rotation.x - p.pitch * 0.45);
-    if (a.modeled && P.gun) poseArms(P, !!a.pistol);
+    if (a.modeled && P.gun) poseArms(P, !!a.pistol, a.emote);
+    if (a.gunModel) a.gunModel.visible = !a.emote || emoteWeight(a.emote) < 0.35;
+    if (a.emote && EMOTES[a.emote.e].id === 'dance') {
+      // hips sway, bounce and a twist on the beat
+      const w = emoteWeight(a.emote), t = a.emote.t, b = Math.abs(Math.sin(t * 7));
+      P.hips.rotation.z = 0.16 * Math.sin(t * 7) * w;
+      P.hips.position.y -= 0.05 * b * w;
+      P.spine.rotation.y += 0.3 * Math.sin(t * 3.5) * w;
+      P.kneeL.rotation.x += -0.35 * b * w; P.kneeR.rotation.x += -0.35 * b * w;
+      P.hipL.rotation.x += 0.18 * b * w; P.hipR.rotation.x += 0.18 * b * w;
+    } else if (a.emote && EMOTES[a.emote.e].id === 'cheer') {
+      P.hips.position.y += 0.03 * Math.abs(Math.sin(a.emote.t * 8)) * emoteWeight(a.emote);
+    } else if (a.emote && EMOTES[a.emote.e].id === 'salute') {
+      P.neck.rotation.x += 0.12 * emoteWeight(a.emote);
+    }
     ease(P.hipL, 'x', thighL, Math.min(1, dt * 20)); ease(P.hipR, 'x', thighR, Math.min(1, dt * 20));
     ease(P.kneeL, 'x', kneeL, Math.min(1, dt * 20)); ease(P.kneeR, 'x', kneeR, Math.min(1, dt * 20));
     if (a.dummy) { P.hips.rotation.set(0, 0, 0); P.spine.rotation.set(0, 0, 0); for (const j of [P.hipL, P.hipR, P.kneeL, P.kneeR]) j.rotation.x = 0; }

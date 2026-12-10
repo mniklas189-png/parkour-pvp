@@ -57,7 +57,10 @@ def limb(name, a, b, r1, r2, material, segs=14):
     return ob
 
 
-def rbox(name, size, loc, material, bev=0.012, rot=(0, 0, 0)):
+def rbox(name, size, loc, material, bev=None, rot=(0, 0, 0)):
+    # rounded plates: bevel scales with the smallest dimension (soft armour, not blocks)
+    if bev is None or bev < min(size) * 0.22:
+        bev = max(bev or 0.0, min(0.035, min(size) * 0.3))
     return box(name, size, loc, material, bev=bev, segs=3, rot=rot)
 
 
@@ -70,6 +73,39 @@ def sphere(name, r, loc, material, scale=(1, 1, 1), segs=20, rings=12):
     return ob
 
 
+def shell(name, center, r_out, r_in, length, material, facing=(0, 1), arc=0.55, r2_scale=1.0):
+    """Curved armour plate wrapping a vertical limb: a tube section facing `facing` (x, y in the
+    horizontal plane), covering about `arc` of the circumference, tapered by r2_scale toward the bottom."""
+    bm = bmesh.new()
+    segs = 24
+    th = r_out - r_in
+    fx, fy = facing
+    a0 = math.atan2(fy, fx)
+    half = math.pi * arc
+    rings = []
+    for k, (z, s) in enumerate(((length / 2, 1.0), (-length / 2, r2_scale))):
+        ring_o, ring_i = [], []
+        for i in range(segs + 1):
+            a = a0 - half + 2 * half * i / segs
+            ring_o.append(bm.verts.new((center[0] + math.cos(a) * r_out * s, center[1] + math.sin(a) * r_out * s, center[2] + z)))
+            ring_i.append(bm.verts.new((center[0] + math.cos(a) * (r_out - th) * s, center[1] + math.sin(a) * (r_out - th) * s, center[2] + z)))
+        rings.append((ring_o, ring_i))
+    (to, ti), (bo, bi) = rings
+    for i in range(segs):
+        bm.faces.new((to[i], to[i + 1], bo[i + 1], bo[i]))
+        bm.faces.new((ti[i + 1], ti[i], bi[i], bi[i + 1]))
+        bm.faces.new((to[i + 1], to[i], ti[i], ti[i + 1]))
+        bm.faces.new((bo[i], bo[i + 1], bi[i + 1], bi[i]))
+    for ring in ((to, ti, bo, bi), ):
+        pass
+    bm.faces.new((to[0], ti[0], bi[0], bo[0]))
+    bm.faces.new((to[-1], bo[-1], bi[-1], ti[-1]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    ob = mesh_obj(name, bm, material)
+    bevel(ob, th * 0.45, 2, angle=30)
+    return ob
+
+
 def joint(name, loc, parent=None):
     e = empty(name, loc)
     if parent:
@@ -79,17 +115,23 @@ def joint(name, loc, parent=None):
     return e
 
 
+DECIMATE = 0.16
+
+
 def attach(obs, j):
     """Merge a body segment's pieces into one mesh and parent it to its joint (keeps world placement)."""
     obs = [o for o in obs if o is not None]
     for o in obs:
         with bpy.context.temp_override(object=o, active_object=o, selected_objects=[o], selected_editable_objects=[o]):
             bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+        # one Catmull-Clark level rounds every plate and limb (the bevels keep the shapes crisp enough)
+        sub = o.modifiers.new('Sub', 'SUBSURF'); sub.levels = 1; sub.render_levels = 1
+        apply_mods(o)
     merged = join(obs, 'm_' + j.name)
-    # game budget: ~7k triangles for the whole character
-    dec = merged.modifiers.new('Dec', 'DECIMATE'); dec.ratio = 0.5; dec.use_collapse_triangulate = False
+    # game budget: ~10k triangles for the whole character
+    dec = merged.modifiers.new('Dec', 'DECIMATE'); dec.ratio = DECIMATE; dec.use_collapse_triangulate = False
     apply_mods(merged)
-    smooth(merged, 40)
+    smooth(merged, 70)
     obs = [merged]
     bpy.context.view_layer.update()
     inv = j.matrix_world.inverted()
@@ -138,7 +180,10 @@ def build(render):
 
     # ---------------------------------------------------------------- torso (spine)
     tp = []
-    tp.append(front_profile('torso', [(-0.14, 0.98), (0.14, 0.98), (0.17, 1.14), (0.2, 1.33), (0.18, 1.47), (0.08, 1.54), (-0.08, 1.54), (-0.18, 1.47), (-0.2, 1.33), (-0.17, 1.14)], 0.23, 'Suit', bev=0.04, segs=3))
+    # barrel-shaped torso (ribcage + waist) instead of a flat extrusion
+    tp.append(sphere('ribcage', 1.0, (0, 0.0, 1.31), 'Suit', scale=(0.19, 0.125, 0.2), segs=24, rings=14))
+    tp.append(limb('waist', (0, 0, 1.0), (0, 0, 1.24), 0.135, 0.16, 'Suit', segs=20))
+    tp.append(sphere('shoulders', 1.0, (0, 0.0, 1.46), 'Suit', scale=(0.2, 0.11, 0.075), segs=20, rings=10))
     chest = front_profile('chest', [(-0.155, 1.17), (0.155, 1.17), (0.19, 1.3), (0.175, 1.45), (0.07, 1.5), (-0.07, 1.5), (-0.175, 1.45), (-0.19, 1.3)], 0.07, 'Armor', y=0.1, bev=0.018)
     cut(chest, rbox('cgroove', (0.012, 0.2, 0.5), (0, 0.15, 1.33), 'Armor', bev=0))
     tp.append(chest)
@@ -187,22 +232,23 @@ def build(render):
         lo = []
         lo.append(limb('elbowpad' + s, (el.x, el.y - 0.035, el.z), (el.x, el.y - 0.06, el.z), 0.045, 0.04, 'ArmorDark', segs=14))
         lo.append(limb('forearm' + s, (el.x, el.y, el.z), (el.x, el.y, el.z - 0.24), 0.05, 0.04, 'Suit'))
-        lo.append(rbox('bracer' + s, (0.075, 0.085, 0.15), (el.x, el.y + 0.008, el.z - 0.12), 'Armor', bev=0.018))
-        lo.append(rbox('glove' + s, (0.07, 0.085, 0.095), (el.x, el.y + 0.01, el.z - 0.3), 'SuitDark', bev=0.025))
+        lo.append(shell('bracer' + s, (el.x, el.y, el.z - 0.12), 0.06, 0.047, 0.15, 'Armor', facing=(sx * 0.6, 0.8), arc=0.42, r2_scale=0.88))
+        lo.append(sphere('glove' + s, 0.047, (el.x, el.y + 0.01, el.z - 0.295), 'SuitDark', scale=(0.85, 1.0, 1.15), segs=16, rings=10))
         lo.append(rbox('knuckle' + s, (0.072, 0.03, 0.035), (el.x, el.y + 0.045, el.z - 0.31), 'ArmorDark', bev=0.008))
         attach(lo, J['el' + s])
         th = []
         th.append(limb('thigh' + s, (hip.x, hip.y, hip.z + 0.03), (kn.x, kn.y, kn.z + 0.02), 0.085, 0.064, 'Suit', segs=16))
-        th.append(rbox('thighplate' + s, (0.11, 0.04, 0.2), (hip.x + sx * 0.01, hip.y + 0.07, hip.z - 0.2), 'Armor', bev=0.014))
+        th.append(shell('thighplate' + s, (hip.x, hip.y, hip.z - 0.2), 0.094, 0.08, 0.22, 'Armor', facing=(sx * 0.35, 0.94), arc=0.36, r2_scale=0.86))
         if sx > 0:
             th.append(rbox('holster', (0.05, 0.12, 0.17), (hip.x + 0.085, hip.y - 0.01, hip.z - 0.17), 'ArmorDark', bev=0.014))
         attach(th, J['hip' + s])
         sn = []
-        sn.append(rbox('kneepad' + s, (0.105, 0.06, 0.12), (kn.x, kn.y + 0.055, kn.z), 'ArmorDark', bev=0.025))
+        sn.append(sphere('kneepad' + s, 0.058, (kn.x, kn.y + 0.045, kn.z), 'ArmorDark', scale=(1.0, 0.75, 1.1), segs=16, rings=10))
         sn.append(limb('shin' + s, (kn.x, kn.y, kn.z), (kn.x, kn.y - 0.01, kn.z - 0.34), 0.062, 0.048, 'Suit', segs=16))
-        sn.append(rbox('shinguard' + s, (0.09, 0.04, 0.24), (kn.x, kn.y + 0.05, kn.z - 0.17), 'Armor', bev=0.014))
+        sn.append(shell('shinguard' + s, (kn.x, kn.y, kn.z - 0.18), 0.072, 0.06, 0.24, 'Armor', facing=(0, 1), arc=0.34, r2_scale=0.82))
+        sn.append(sphere('calf' + s, 0.055, (kn.x, kn.y - 0.018, kn.z - 0.12), 'Suit', scale=(0.95, 0.9, 1.6), segs=14, rings=8))
         az = kn.z - 0.36
-        boot = side_profile('boot' + s, [(-0.075, az + 0.1), (0.03, az + 0.1), (0.06, az + 0.06), (0.15, az + 0.04), (0.16, az + 0.005), (0.15, az - 0.035), (-0.08, az - 0.035), (-0.09, az + 0.02)], 0.1, 'SuitDark', x=kn.x, bev=0.014)
+        boot = side_profile('boot' + s, [(-0.075, az + 0.1), (0.03, az + 0.1), (0.06, az + 0.06), (0.15, az + 0.04), (0.16, az + 0.005), (0.15, az - 0.035), (-0.08, az - 0.035), (-0.09, az + 0.02)], 0.1, 'SuitDark', x=kn.x, bev=0.03)
         sole = side_profile('sole' + s, [(-0.085, az - 0.02), (0.155, az - 0.02), (0.15, az - 0.045), (-0.08, az - 0.045)], 0.105, 'Rubber', x=kn.x, bev=0.006)
         sn += [boot, sole, rbox('toecap' + s, (0.095, 0.05, 0.04), (kn.x, kn.y + 0.12, az + 0.01), 'ArmorDark', bev=0.012)]
         attach(sn, J['knee' + s])

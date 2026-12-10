@@ -1,4 +1,5 @@
 import { cosmetics } from '../game/shop';
+import type { ChatLine } from './transport';
 import {
   InputCmd, MatchConfig, RosterEntry, Snapshot, WeaponId, MapDef, getMap, Writer, Reader, encodeInputs, decodeSnapshot,
   MSG_SNAPSHOT, ClientMsg, ServerMsg, PROTOCOL_VERSION, RoomInfo,
@@ -66,6 +67,7 @@ export class OnlineTransport implements Transport {
   onSnapshot: (s: Snapshot) => void = () => {};
   onRoster: (r: RosterEntry[]) => void = () => {};
   onDisconnect: (reason: string) => void = () => {};
+  onChat: (m: ChatLine) => void = () => {};
   private w = new Writer(512);
   private outbox: InputCmd[] = [];
   private pingT = 0;
@@ -84,6 +86,7 @@ export class OnlineTransport implements Transport {
       else if (m.t === 'ping') this.send({ t: 'pong', c: m.c });
       else if (m.t === 'pong') { const rtt = performance.now() - m.c; this.ping = this.ping ? this.ping * 0.7 + rtt * 0.3 : rtt; }
       else if (m.t === 'error') this.onDisconnect(m.msg);
+      else if (m.t === 'chat') this.onChat({ id: m.id, name: m.name, text: m.text, team: m.team });
       return;
     }
     const r = new Reader(ev.data as ArrayBuffer);
@@ -107,5 +110,7 @@ export class OnlineTransport implements Transport {
   }
 
   setLoadout(l: [WeaponId, WeaponId]) { this.send({ t: 'loadout', l, cos: cosmetics() }); }
+  emote(e: number) { this.send({ t: 'emote', e }); }
+  chat(text: string) { this.send({ t: 'chat', text }); }
   close() { this.closed = true; this.send({ t: 'leave' }); this.ws.close(); }
 }

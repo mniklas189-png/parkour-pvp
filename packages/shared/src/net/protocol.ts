@@ -8,7 +8,7 @@ import { Cosmetics } from '../cosmetics';
  * Wire protocol. Hot-path messages (inputs, snapshots) are compact binary;
  * rare control messages are JSON text frames.
  */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 export const MSG_INPUT = 1;
 export const MSG_SNAPSHOT = 2;
 
@@ -19,12 +19,15 @@ export type ClientMsg =
   | { t: 'quick'; loadout: [WeaponId, WeaponId]; cos?: Cosmetics; mode?: 'duel' }
   | { t: 'loadout'; l: [WeaponId, WeaponId]; cos?: Cosmetics }
   | { t: 'leave' }
+  | { t: 'emote'; e: number }
+  | { t: 'chat'; text: string }
   | { t: 'pong'; c: number }
   | { t: 'ping'; c: number };
 
 export type ServerMsg =
   | { t: 'welcome'; id: number; code: string; cfg: MatchConfig; public: boolean }
   | { t: 'roster'; list: RosterEntry[] }
+  | { t: 'chat'; id: number; name: string; text: string; team: number }
   | { t: 'error'; msg: string }
   | { t: 'ping'; c: number }
   | { t: 'pong'; c: number };
@@ -143,6 +146,7 @@ function writeEvent(w: Writer, e: SimEvent) {
     case EvType.Trial: w.u16(e.id); w.u8(TRIAL_KINDS.indexOf(e.kind)); w.u8(e.index); w.f32(e.time); break;
     case EvType.Phase: w.u8(PHASES.indexOf(e.phase)); w.i16(e.winner); w.i8(e.winnerTeam); break;
     case EvType.Join: case EvType.Leave: w.u16(e.id); w.str(e.name); break;
+    case EvType.Emote: w.u16(e.id); w.u8(e.emote); break;
   }
 }
 function readEvent(r: Reader): SimEvent {
@@ -155,6 +159,7 @@ function readEvent(r: Reader): SimEvent {
     case EvType.Trial: return { t, id: r.u16(), kind: TRIAL_KINDS[r.u8()], index: r.u8(), time: r.f32() };
     case EvType.Phase: return { t, phase: PHASES[r.u8()], winner: r.i16(), winnerTeam: r.i8() };
     case EvType.Join: case EvType.Leave: return { t, id: r.u16(), name: r.str() } as SimEvent;
+    case EvType.Emote: return { t, id: r.u16(), emote: r.u8() };
   }
   throw new Error('bad event ' + t);
 }

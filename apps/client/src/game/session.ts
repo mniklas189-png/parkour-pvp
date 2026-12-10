@@ -3,7 +3,7 @@ import {
   World, PlayerMove, WeaponState, InputCmd, Snapshot, NetPlayer, RosterEntry, EvType, SimEvent, Shot,
   newPlayerMove, newWeaponState, copyPlayerMove, copyWeaponState, simulateCmd, eyeHeight, WEAPONS, WEAPON_IDS,
   MoveState, MEV, BTN, DEG, clamp, lenXZ, MOVE, MAX_HEALTH, newTrace, MASK_SHOT, currentSpread, activeDef, HitZone, WeaponId,
-  inputFrozen,
+  inputFrozen, EMOTES,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
@@ -24,6 +24,7 @@ import { QUALITY_PRESETS } from '../engine/settings';
 const DT = 1 / MOVE.tickRate;
 const tr = newTrace();
 const ZERO = { x: 0, y: 0, z: 0 };
+const CAM_ZERO = { x: 0, y: 0, z: 0 };
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3_ = new THREE.Vector3();
 
 export interface MatchResult {
@@ -105,6 +106,15 @@ export class GameSession {
       for (const entry of list) this.roster.set(entry.id, entry);
       hud.setRoster(list, t.localId, t.cfg.mode);
     };
+    t.onChat = (m) => {
+      if (m.id === -1) { hud.chatLine('', m.text, 'sys'); return; }
+      if (!settings.chat && m.id !== t.localId) return;
+      const teams = t.cfg.mode === 'tdm' || t.cfg.mode === 'duel';
+      const kind = m.id === t.localId ? 'me' : teams && m.team === this.teamOf(t.localId) ? 'friend' : teams ? 'enemy' : 'other';
+      hud.chatLine(m.name, m.text, kind);
+      if (m.id !== t.localId) audio.play('ui_hover', 0.6, 1.4, 'ui');
+    };
+    hud.clearChat();
     if (t.cfg.mode === 'trial') {
       this.ghost = loadGhost(map.id);
       this.ghostMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.0, 4, 8), new THREE.MeshBasicMaterial({ color: '#7a9cc0', transparent: true, opacity: 0.25, depthWrite: false }));
@@ -260,11 +270,70 @@ export class GameSession {
       case EvType.Join:
         if (e.id !== me) this.hud.notice(`${e.name} joined`);
         break;
+      case EvType.Emote:
+        if (e.id !== me) this.players.playEmote(e.id, e.emote);
+        break;
       case EvType.Leave:
         this.hud.notice(`${e.name} left`);
         break;
     }
   }
+
+  // ---------------------------------------------------------------- emotes
+  wheelOpen = false;
+  private wheelSel = -1;
+  private wheelVec = { x: 0, y: 0 };
+  private localEmote: { e: number; t: number } | null = null;
+  private emoteYaw = 0;
+  private emoteReady = 0;
+  openWheel() {
+    if (!this.alive || this.paused || this.ended) return;
+    this.wheelOpen = true; this.wheelSel = -1; this.wheelVec.x = this.wheelVec.y = 0;
+    this.hud.showWheel(EMOTES.map((e) => e.name), -1, (i) => { this.wheelSel = i; this.closeWheel(true); });
+  }
+  closeWheel(play: boolean) {
+    if (!this.wheelOpen) return;
+    this.wheelOpen = false;
+    this.hud.showWheel(null);
+    if (play && this.wheelSel >= 0) this.emote(this.wheelSel);
+  }
+  /** Key 1..6 while the wheel is open. */
+  wheelKey(i: number) { if (this.wheelOpen && i >= 0 && i < EMOTES.length) { this.wheelSel = i; this.closeWheel(true); } }
+  emote(e: number) {
+    if (!this.alive || this.paused || this.ended || this.time < this.emoteReady || !EMOTES[e]) return;
+    if (this.mv.state !== MoveState.Ground) return;
+    this.emoteReady = this.time + 1.3;
+    if (!this.localEmote) this.emoteYaw = this.viewYaw;
+    this.localEmote = { e, t: 0 };
+    this.players.playEmote(this.t.localId, e);
+    this.t.emote(e);
+  }
+  private stopLocalEmote() {
+    if (!this.localEmote) return;
+    this.localEmote = null;
+    this.players.stopEmote(this.t.localId);
+    this.viewYaw = this.emoteYaw;
+  }
+  /** Third-person orbit camera while emoting (mouse orbits; walls pull the camera in). */
+  private emoteCamera(dt: number, pos: THREE.Vector3) {
+    const em = this.localEmote!;
+    em.t += dt;
+    const def = EMOTES[em.e];
+    if (em.t >= def.dur) { this.stopLocalEmote(); return; }
+    const cam = this.r.camera;
+    const ang = this.viewYaw;
+    const target = v3_.set(pos.x, pos.y + 1.25, pos.z);
+    const dir = { x: -Math.sin(ang), y: 0.18, z: -Math.cos(ang) };
+    let dist = 3.0;
+    const from = { x: target.x, y: target.y, z: target.z }, to = { x: target.x + dir.x * dist, y: target.y + dir.y * dist, z: target.z + dir.z * dist };
+    this.world.trace(this.camTrace, from, to, CAM_ZERO, CAM_ZERO, MASK_SHOT);
+    dist = Math.max(0.6, dist * this.camTrace.fraction - 0.25);
+    cam.position.set(target.x + dir.x * dist, target.y + dir.y * dist, target.z + dir.z * dist);
+    cam.lookAt(target);
+    cam.updateMatrixWorld();
+  }
+  private camTrace = newTrace();
+  private renderPos = new THREE.Vector3();
 
   private frozenNow() { const l = this.latest; return l ? inputFrozen(this.t.cfg.mode, l.phase, l.roundT) : false; }
 
@@ -328,6 +397,19 @@ export class GameSession {
     const adsMul = 1 + (adsSens * adsDef.adsFov - 1) * this.ws.ads;
     this.input.frame(dt);
     let [lx, ly] = this.input.consumeLook();
+    if (this.wheelOpen) {
+      // the emote wheel steals the look input: mouse direction picks a slot
+      this.wheelVec.x = this.wheelVec.x * 0.85 - lx * 40; this.wheelVec.y = this.wheelVec.y * 0.85 - ly * 40;
+      if (this.input.device === 'pad') { this.wheelVec.x = this.input.pad.lookX * 10; this.wheelVec.y = -this.input.pad.lookY * 10; }
+      const m = Math.hypot(this.wheelVec.x, this.wheelVec.y);
+      if (m > 3) {
+        const a = Math.atan2(-this.wheelVec.y, this.wheelVec.x); // screen angle, 0 = right, -pi/2 = up
+        const n = EMOTES.length;
+        this.wheelSel = ((Math.round(((a + Math.PI / 2) / (Math.PI * 2)) * n) % n) + n) % n;
+      }
+      this.hud.showWheel(EMOTES.map((e) => e.name), this.wheelSel, (i) => { this.wheelSel = i; this.closeWheel(true); });
+      lx = 0; ly = 0;
+    }
     if (this.alive && !this.paused) {
       const assist = this.aimAssist(dt, lx !== 0 || ly !== 0);
       lx *= assist; ly *= assist;
@@ -350,10 +432,12 @@ export class GameSession {
     this.smooth.multiplyScalar(k);
 
     const pos = v1.copy(this.prevPos).lerp(this.curPos, alpha).add(this.smooth);
+    this.renderPos.copy(pos);
     this.updateCamera(dt, pos);
+    if (this.localEmote) this.emoteCamera(dt, pos);
     this.updateRemote(dt);
     this.vm.update(dt, this.mv, this.ws, this.viewYaw, this.viewPitch, this.wallSide());
-    this.r.drawViewmodel = this.alive;
+    this.r.drawViewmodel = this.alive && !this.localEmote;
     this.fx.update(dt);
     this.updateDuel(dt);
     if (this.vm.needsWarm) { this.vm.needsWarm = false; this.r.warm(); }
@@ -413,7 +497,10 @@ export class GameSession {
     const [mx, my] = this.paused || !this.alive ? [0, 0] : this.input.move();
     const buttons = this.paused || !this.alive ? 0 : this.input.buttons();
     const renderTick = this.clockTick - this.interpDelay();
-    const cmd: InputCmd = { fwd: my, right: mx, buttons, yaw: this.viewYaw, pitch: this.viewPitch, seq: ++this.seq, viewTick: renderTick };
+    // moving, jumping, crouching or shooting cancels an emote
+    if (this.localEmote && (mx !== 0 || my !== 0 || (buttons & (BTN.FIRE | BTN.ADS | BTN.JUMP | BTN.CROUCH | BTN.RELOAD)) || !this.alive)) this.stopLocalEmote();
+    const yaw = this.localEmote ? this.emoteYaw : this.viewYaw, pitch = this.localEmote ? 0 : this.viewPitch;
+    const cmd: InputCmd = { fwd: my, right: mx, buttons, yaw, pitch, seq: ++this.seq, viewTick: renderTick };
     this.prevPos.copy(this.curPos);
     if (this.alive && !this.ended) {
       const shots: Shot[] = [];
@@ -565,7 +652,10 @@ export class GameSession {
         this.remoteFootsteps(p, dt);
       }
       const re = this.roster.get(id);
-      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: id === this.t.localId, skin: re?.skin, fin: re?.fin });
+      const self = id === this.t.localId;
+      // emoting: show our own avatar at the predicted position, facing where we started the emote
+      if (self && this.localEmote) p = { ...p, x: this.renderPos.x, y: this.renderPos.y, z: this.renderPos.z, vx: 0, vy: 0, vz: 0, yaw: this.emoteYaw, pitch: 0, state: MoveState.Ground, flags: (p.flags | 1) & ~4 };
+      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: self && !this.localEmote, skin: re?.skin, fin: re?.fin });
     }
     this.players.sync(list, dt, this.r.camera);
   }

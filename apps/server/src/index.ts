@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { WebSocketServer, WebSocket, RawData } from 'ws';
 import {
-  Reader, decodeInputs, MSG_INPUT, ClientMsg, PROTOCOL_VERSION, makeRoomCode, sanitizeName, WEAPONS, WeaponId, DEFAULT_MATCH, TICK_RATE,
+  Reader, decodeInputs, MSG_INPUT, ClientMsg, PROTOCOL_VERSION, sanitizeChat, makeRoomCode, sanitizeName, WEAPONS, WeaponId, DEFAULT_MATCH, TICK_RATE,
 } from '@vr/shared';
 import { Room, Client, sanitizeCfg, MAX_PLAYERS } from './room';
 
@@ -57,7 +57,7 @@ const wss = new WebSocketServer({ server, path: '/play', maxPayload: 4096, perMe
 wss.on('connection', (ws: WebSocket) => {
   if (clientCount >= MAX_CLIENTS) { ws.close(1013, 'server full'); return; }
   clientCount++;
-  const c: Client = { ws, id: -1, name: 'Runner', room: null, tokens: 240, lastPingSent: 0, rtt: 0, strikes: 0 };
+  const c: Client = { ws, id: -1, name: 'Runner', room: null, tokens: 240, lastPingSent: 0, rtt: 0, strikes: 0, chatTokens: 3, chatAt: Date.now() };
   let helloed = false;
   const send = (m: object) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify(m));
 
@@ -107,6 +107,19 @@ wss.on('connection', (ws: WebSocket) => {
         }
         case 'loadout': if (c.room) { c.room.sim.setLoadout(c.id, validLoadout(m.l)); if (m.cos) c.room.sim.setCosmetics(c.id, m.cos); c.room.broadcastRoster(); } break;
         case 'leave': c.room?.leave(c); break;
+        case 'emote': if (c.room) c.room.sim.emote(c.id, Number(m.e)); break;
+        case 'chat': {
+          if (!c.room) return;
+          // chat bucket: 3 messages burst, then one every 2 s
+          const now = Date.now();
+          c.chatTokens = Math.min(3, c.chatTokens + (now - c.chatAt) / 2000); c.chatAt = now;
+          if (c.chatTokens < 1) { send({ t: 'chat', id: -1, name: '', text: 'You are sending messages too fast.', team: -1 }); return; }
+          const text = sanitizeChat(m.text);
+          if (!text) return;
+          c.chatTokens -= 1;
+          c.room.chat(c, text);
+          break;
+        }
         case 'ping': send({ t: 'pong', c: m.c }); break;
         default: {
           // test-only hook (never enabled in production): teleport the caller

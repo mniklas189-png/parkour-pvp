@@ -9,7 +9,7 @@ import { settings } from '../engine/settings';
  * when the browser grants the raw-input lock request.
  */
 export type Device = 'kbm' | 'pad' | 'touch';
-type UiAction = 'pause' | 'scoreboard-down' | 'scoreboard-up' | 'restart' | 'debug' | 'inspect' | 'locked' | 'lock-failed';
+type UiAction = 'pause' | 'scoreboard-down' | 'scoreboard-up' | 'restart' | 'debug' | 'inspect' | 'locked' | 'lock-failed' | 'emote-down' | 'emote-up' | 'chat';
 
 /** Key codes that, combined with Ctrl/Meta/Alt, trigger protected browser shortcuts. */
 export const RISKY_KEYS = new Set(['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'AltLeft', 'AltRight', 'OSLeft', 'OSRight']);
@@ -141,6 +141,8 @@ export class Input {
     if (down && e.code === k.crouch && settings.toggleCrouch) this.crouchToggled = !this.crouchToggled;
     if (down && e.code === k.sprint && settings.toggleSprint) this.sprintToggled = !this.sprintToggled;
     if (down && e.code === k.inspect) this.onAction('inspect');
+    if (e.code === k.emote) this.onAction(down ? 'emote-down' : 'emote-up');
+    if (down && e.code === k.chat) { e.preventDefault(); this.onAction('chat'); }
     if (down && e.code === 'F3') this.onAction('debug');
     if (down && e.code === 'KeyP') this.onAction('pause');
   }
@@ -191,6 +193,10 @@ export class Input {
     if (b(8) && !(prev & 0x20000)) this.onAction('scoreboard-down');
     if (!b(8) && prev & 0x20000) this.onAction('scoreboard-up');
     if (b(8)) P.buttons |= 0x20000;
+    // D-pad up: hold for the emote wheel (right stick picks)
+    if (b(12) && !(prev & 0x40000)) this.onAction('emote-down');
+    if (!b(12) && prev & 0x40000) this.onAction('emote-up');
+    if (b(12)) P.buttons |= 0x40000;
   }
 
   /** Called once per frame: integrates gamepad look into the look accumulators. */
