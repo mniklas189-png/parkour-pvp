@@ -16,6 +16,8 @@ export interface EmotePose {
   thighL: number; thighR: number; kneeL: number; kneeR: number;
   /** Leg spread (positive = outward on both sides). */
   splayL: number; splayR: number;
+  /** Sideways knee fold, positive = shin toward the body's midline (cross-legged). */
+  foldL: number; foldR: number;
   hR: THREE.Vector3; hL: THREE.Vector3; pR: THREE.Vector3; pL: THREE.Vector3;
   /** Whole body: rise (m), backflip (rad, about the hips), turn (rad, about the vertical). */
   lift: number; flip: number; turn: number;
@@ -26,7 +28,7 @@ export interface EmotePose {
 export function newPose(): EmotePose {
   return {
     hipsY: 0.92, hipsX: 0, hipsZ: 0, hipsYaw: 0, spineX: 0, spineY: 0, spineZ: 0, neckX: 0, neckY: 0, neckZ: 0,
-    thighL: 0, thighR: 0, kneeL: -0.06, kneeR: -0.06, splayL: 0.085, splayR: 0.085,
+    thighL: 0, thighR: 0, kneeL: -0.06, kneeR: -0.06, splayL: 0.085, splayR: 0.085, foldL: 0, foldR: 0,
     hR: new THREE.Vector3(), hL: new THREE.Vector3(), pR: new THREE.Vector3(), pL: new THREE.Vector3(),
     lift: 0, flip: 0, turn: 0, knife: null, knifeSpin: 0,
   };
@@ -51,7 +53,7 @@ const DOWN = [0.27, 0.02, 0.02];
 export function emotePose(id: string, t: number, o: EmotePose): EmotePose {
   // neutral stance
   o.hipsY = 0.92; o.hipsX = o.hipsZ = o.hipsYaw = 0; o.spineX = o.spineY = o.spineZ = 0; o.neckX = o.neckY = o.neckZ = 0;
-  legs(o, 0, -0.06); o.splayL = o.splayR = 0.085;
+  legs(o, 0, -0.06); o.splayL = o.splayR = 0.085; o.foldL = o.foldR = 0;
   o.hR.set(0.27, 0.02, 0.02); o.hL.set(-0.27, 0.02, 0.02); poles(o, 0.5, 0.3, 0.6);
   o.lift = o.flip = o.turn = 0; o.knife = null; o.knifeSpin = 0;
   switch (id) {
@@ -98,11 +100,14 @@ export function emotePose(id: string, t: number, o: EmotePose): EmotePose {
       const fold = ss(t, 0.1, 0.7) * (1 - ss(t, 4.3, 4.85));
       o.lift = 0.7 * rise + 0.06 * Math.sin(t * 2.4) * rise;
       o.turn = 2 * Math.PI * ss(t, 0.9, 4.3);
-      legs(o, 1.45 * fold, -0.06 - 2.05 * fold);
-      o.splayL = o.splayR = 0.085 + 0.5 * fold;
+      // thighs level and wide, shins folded sideways across each other (one a little lower)
+      o.thighL = o.thighR = 1.5 * fold;
+      o.kneeL = -0.06 - 0.32 * fold; o.kneeR = -0.06 - 0.12 * fold;
+      o.foldL = o.foldR = 2.2 * fold;
+      o.splayL = o.splayR = 0.085 + 0.45 * fold;
       o.hipsY = 0.92 - 0.05 * fold;
       o.neckX = -0.12 * fold;
-      hands(o, t, [[0, ...DOWN], [0.7, 0.34, -0.1, -0.36], [4.3, 0.34, -0.1, -0.36], [4.9, ...DOWN]]);
+      hands(o, t, [[0, ...DOWN], [0.7, 0.4, -0.12, -0.32], [4.3, 0.4, -0.12, -0.32], [4.9, ...DOWN]]);
       poles(o, 0.9, 0.1, -0.1);
       break;
     }
@@ -119,9 +124,9 @@ export function emotePose(id: string, t: number, o: EmotePose): EmotePose {
       o.thighL = 0.2 * wind + 0.75 * lunge; o.kneeL = -0.06 - 0.35 * wind - 1.0 * lunge;
       o.thighR = 0.2 * wind + 0.55 * spin - 0.45 * lunge; o.kneeR = -0.06 - 0.35 * wind - 1.5 * spin - 0.2 * lunge;
       o.splayR = 0.085 + 0.3 * spin;
-      handR(o, t, [[0, ...DOWN], [0.3, -0.1, 0.42, -0.25], [0.5, 0.6, 0.62, -0.02], [1.95, 0.6, 0.62, -0.02], [2.08, 0.18, 0.75, -0.55], [2.4, 0.18, 0.75, -0.55], [2.7, ...DOWN]]);
-      handL(o, t, [[0, -0.27, 0.02, 0.02], [0.3, -0.35, 0.25, 0.15], [0.5, -0.6, 0.62, -0.02], [1.95, -0.6, 0.62, -0.02], [2.08, -0.4, 0.25, 0.25], [2.4, -0.4, 0.25, 0.25], [2.7, -0.27, 0.02, 0.02]]);
-      poles(o, 0.6, 0.9, 0.3);
+      handR(o, t, [[0, ...DOWN], [0.3, -0.1, 0.42, -0.25], [0.5, 0.82, 0.62, 0.02], [1.95, 0.82, 0.62, 0.02], [2.08, 0.18, 0.75, -0.55], [2.4, 0.18, 0.75, -0.55], [2.7, ...DOWN]]);
+      handL(o, t, [[0, -0.27, 0.02, 0.02], [0.3, -0.35, 0.25, 0.15], [0.5, -0.82, 0.62, 0.02], [1.95, -0.82, 0.62, 0.02], [2.08, -0.4, 0.25, 0.25], [2.4, -0.4, 0.25, 0.25], [2.7, -0.27, 0.02, 0.02]]);
+      poles(o, 0.5, 0.2, 0.9);
       break;
     }
     case 'hype': {

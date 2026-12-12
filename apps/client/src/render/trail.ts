@@ -73,7 +73,8 @@ export class Trail {
       n++;
     }
     this.mesh.visible = n >= 2;
-    if (n < 2) { this.count = 0; return; }
+    if (n === 0) this.count = 0;
+    if (n < 2) return;
     this.geo.setDrawRange(0, (n - 1) * 6);
     this.geo.attributes.position.needsUpdate = true;
     this.geo.attributes.color.needsUpdate = true;

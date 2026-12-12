@@ -8,7 +8,8 @@ import { KNIFE_SWINGS, KNIFE_SWING_TIME, keys, nextSwing, bell } from './anim';
 
 /** Knife inspects: a twirl about the blade, an end-over-end toss, a long look along both faces. */
 const KNIFE_INSPECTS = [2.4, 1.9, 2.4];
-const TIP = new THREE.Vector3(-0.027, 0.377, 0), MID = new THREE.Vector3(-0.005, 0.18, 0);
+// first person: a band along the outer half of the blade (a wedge down to the hand fills the screen)
+const TIP = new THREE.Vector3(-0.027, 0.377, 0), MID = new THREE.Vector3(-0.012, 0.27, 0);
 const KV: number[] = [];
 const _ta = new THREE.Vector3(), _tb = new THREE.Vector3();
 
@@ -112,7 +113,7 @@ export class ViewModel {
   /** Current knife swing (time into it, -1 = none) and which one. */
   private knifeT = -1;
   private knifeV = -1;
-  private trail = new Trail(48, 0.15, '#ff7a2a');
+  private trail = new Trail(48, 0.15, '#c24812');
   private time = 0;
   private tmp = new THREE.Vector3();
   muzzleWorld = new THREE.Vector3();

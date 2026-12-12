@@ -15,6 +15,7 @@ import { createMaterialLib, MaterialLib } from '../render/materials';
 import { createSky } from '../render/sky';
 import { Effects } from '../render/fx';
 import { PlayerViews } from '../render/players';
+import { emotePose, newPose } from '../render/emotes';
 import { ViewModel } from '../render/viewmodels';
 import { audio } from '../audio/audio';
 import { Transport } from '../net/transport';
@@ -24,6 +25,7 @@ import { award, matchReward } from './shop';
 import { QUALITY_PRESETS } from '../engine/settings';
 
 const DT = 1 / MOVE.tickRate;
+const CAM_POSE = newPose();
 const tr = newTrace();
 const ZERO = { x: 0, y: 0, z: 0 };
 const CAM_ZERO = { x: 0, y: 0, z: 0 };
@@ -385,10 +387,13 @@ export class GameSession {
     // the server turned it down (or ended it): stop, so we never show something nobody else sees
     const rtt = this.t.ping / 1000;
     const me = this.interp.get(this.t.localId)?.at(-1)?.p;
-    if (me && em.t > 0.3 + rtt * 2 && em.t < def.dur - 0.3 - rtt && me.emote !== em.e) { this.stopLocalEmote(); return; }
+    // (allow a round trip plus the server's input buffer and snapshot interval before deciding)
+    if (me && em.t > 0.5 + rtt * 2 && em.t < def.dur - 0.3 - rtt && me.emote !== em.e) { this.stopLocalEmote(); return; }
     const cam = this.r.camera;
     const ang = this.viewYaw;
-    const target = v3_.set(pos.x, pos.y + 1.02, pos.z);
+    // follow the body up through flips, jumps and floats
+    const lift = emotePose(def.id, em.t, CAM_POSE).lift;
+    const target = v3_.set(pos.x, pos.y + 1.02 + lift * 0.6, pos.z);
     const dir = { x: -Math.sin(ang), y: 0.18, z: -Math.cos(ang) };
     let dist = 3.0;
     const from = { x: target.x, y: target.y, z: target.z }, to = { x: target.x + dir.x * dist, y: target.y + dir.y * dist, z: target.z + dir.z * dist };

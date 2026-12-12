@@ -65,7 +65,7 @@ interface Avatar {
   run?: EmoteRun;
   teamCol: THREE.Color;
   /** Rest rotations of joints that only emotes turn. */
-  rest: { neckY: number; neckZ: number; spineZ: number };
+  rest: { neckY: number; neckZ: number; spineZ: number; kneeLZ: number; kneeRZ: number };
   /** Built from the Blender runner (false = box fallback while it loads). */
   modeled: boolean;
   skin?: string;
@@ -219,7 +219,7 @@ export class PlayerViews {
     root.add(lod);
     const bodyMats: THREE.Material[] = [];
     this.group.add(root);
-    return { root, lod, parts, accent, phase: Math.random() * 10, deadT: 0, hitT: 0, bodyMats, dummy, modeled: false, slashV: -1, teamCol: new THREE.Color(), rest: { neckY: 0, neckZ: 0, spineZ: 0 } };
+    return { root, lod, parts, accent, phase: Math.random() * 10, deadT: 0, hitT: 0, bodyMats, dummy, modeled: false, slashV: -1, teamCol: new THREE.Color(), rest: { neckY: 0, neckZ: 0, spineZ: 0, kneeLZ: 0, kneeRZ: 0 } };
   }
 
   /** Avatar from the Blender runner: joints by name, team-coloured visor/lights, skin materials. */
@@ -263,7 +263,7 @@ export class PlayerViews {
     }
     this.group.add(root);
     // visor shares the accent colour
-    const rest = { neckY: parts.neck.rotation.y, neckZ: parts.neck.rotation.z, spineZ: parts.spine.rotation.z };
+    const rest = { neckY: parts.neck.rotation.y, neckZ: parts.neck.rotation.z, spineZ: parts.spine.rotation.z, kneeLZ: parts.kneeL.rotation.z, kneeRZ: parts.kneeR.rotation.z };
     const a: Avatar = { root, lod, parts, accent, phase: Math.random() * 10, deadT: 0, hitT: 0, bodyMats: [visor], dummy, modeled: true, skin, model, slashV: -1, teamCol: new THREE.Color(), rest };
     return a;
   }
@@ -520,6 +520,9 @@ export class PlayerViews {
     } else if (a.emote) { a.lod.position.set(0, 0, 0); a.lod.quaternion.identity(); }
     ease(P.hipL, 'x', thighL, kd(Math.min(1, dt * 20))); ease(P.hipR, 'x', thighR, kd(Math.min(1, dt * 20)));
     ease(P.kneeL, 'x', kneeL, kd(Math.min(1, dt * 20))); ease(P.kneeR, 'x', kneeR, kd(Math.min(1, dt * 20)));
+    // with the thigh level, a knee turn about its z folds the shin sideways (left knee +z, right -z)
+    P.kneeL.rotation.z = a.rest.kneeLZ + (E ? E.foldL * w : 0);
+    P.kneeR.rotation.z = a.rest.kneeRZ - (E ? E.foldR * w : 0);
     if (a.dummy) { P.hips.rotation.set(0, 0, 0); P.spine.rotation.set(0, 0, 0); for (const j of [P.hipL, P.hipR, P.kneeL, P.kneeR]) j.rotation.x = 0; }
     return w;
   }
