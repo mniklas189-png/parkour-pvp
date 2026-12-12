@@ -1,3 +1,4 @@
+import { stormWall } from '../render/worlds';
 import { runnerSilhouette } from '../render/runner';
 import { scenery, checkpointMarker } from '../render/scenery';
 import * as THREE from 'three';
@@ -5,7 +6,7 @@ import {
   World, PlayerMove, WeaponState, InputCmd, Snapshot, NetPlayer, RosterEntry, EvType, SimEvent, Shot,
   newPlayerMove, newWeaponState, copyPlayerMove, copyWeaponState, simulateCmd, eyeHeight, WEAPONS, WEAPON_IDS,
   MoveState, MEV, BTN, DEG, clamp, lenXZ, MOVE, MAX_HEALTH, newTrace, MASK_SHOT, currentSpread, activeDef, HitZone, WeaponId,
-  bladeModel, inputFrozen, EMOTES, EMOTE_COOLDOWN, emoteCancelled,
+  stormAt, bladeModel, inputFrozen, EMOTES, EMOTE_COOLDOWN, emoteCancelled,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
@@ -71,6 +72,9 @@ export class GameSession {
   alive = false;
   respawnT = 0;
   private killerId = -1;
+  private storm?: ReturnType<typeof stormWall>;
+  private nextRadar = 0;
+  private spectator?: NetPlayer;
   // camera feel
   private eyeH: number = MOVE.standEye;
   private dip = 0; private dipV = 0;
@@ -98,6 +102,10 @@ export class GameSession {
     const shadows = r.gl.shadowMap.enabled;
     this.mapGroup = buildMapMeshes(map, this.world, this.mats, shadows);
     this.decor = scenery(map);
+    if (t.cfg.mode === 'royale') {
+      this.storm = stormWall();
+      this.decor.add(this.storm);
+    }
     r.scene.add(this.decor);
     this.sky = createSky(map.theme);
     r.scene.add(this.mapGroup, this.sky, this.fx.group, this.players.group);
@@ -249,7 +257,7 @@ export class GameSession {
         if (e.victim === me) {
           this.streak = 0;
           this.killerId = e.killer;
-          this.hud.showDeath(e.killer === me ? 'You eliminated yourself' : killer, WEAPONS[e.weapon].name, e.head, e.killer === me);
+          if (this.t.cfg.mode !== 'royale') this.hud.showDeath(e.killer === me ? 'You eliminated yourself' : killer, WEAPONS[e.weapon].name, e.head, e.killer === me);
           audio.stopLoops();
         }
         break;
@@ -414,6 +422,40 @@ export class GameSession {
   private duelCount = 0;
   private waitT = 0;
   private goT = 0;
+  private updateRoyale(dt: number) {
+    const s = this.latest, wall = this.storm!;
+    if (!s) return;
+    wall.visible = s.phase === 'live';
+    this.hud.root.classList.toggle('spectating', !this.alive && wall.visible);
+    if (!wall.visible) this.hud.royale.root.classList.add('hidden');
+    if (s.phase === 'warmup' && s.roundT > 0) {
+      const n = Math.ceil(s.roundT);
+      if (n !== this.duelCount) audio.play('ready', 1, 1 + (5-n)*.12, 'ui');
+      this.duelCount = n;
+      this.hud.duelClock(s.roundT, 0, 'CALDERA', s.players.length + ' RUNNERS', 'ONE LIFE', true);
+    } else if (s.phase !== 'live') {
+      this.duelCount = this.goT = 0;
+      this.hud.duelClock(-1);
+    } else {
+      if (this.duelCount) {
+        this.duelCount = 0;
+        this.hud.duelClock(0);
+        this.goT = .68;
+        audio.play('launch', 1, 1, 'ui');
+      } else if (this.goT > 0 && (this.goT -= dt) <= 0) this.hud.duelClock(-1);
+      const zone = stormAt(s.timeLeft);
+      wall.scale.set(zone.radius, 1, zone.radius);
+      wall.material.uniforms.time.value = settings.reduceMotion ? 0 : this.time;
+      if (this.time < this.nextRadar) return;
+      this.nextRadar = this.time + .06;
+      const me = this.roster.get(this.t.localId);
+      const target = this.alive ? undefined : this.spectator;
+      const watching = target ? (me?.placement ? '#' + me.placement + '  ·  ' : '') + 'SPECTATING ' + this.nameOf(target.id) : '';
+      this.hud.royale.update(zone, s.players.filter(p => p.flags & 1).length, me?.kills ?? 0,
+        target?.x ?? this.mv.pos.x, target?.z ?? this.mv.pos.z, target?.yaw ?? this.viewYaw, watching);
+    }
+  }
+
   private updateDuel(dt: number) {
     const s = this.latest;
     if (this.t.cfg.mode !== 'duel' || !s) return;
@@ -456,13 +498,13 @@ export class GameSession {
     const teams = this.t.cfg.mode === 'tdm' || this.t.cfg.mode === 'duel';
     const won = teams ? winnerTeam === myTeam : winner === this.t.localId;
     const res: MatchResult = {
-      mode: this.t.cfg.mode, mapName: this.t.map.name, won, placement: list.findIndex((e) => e.id === this.t.localId) + 1,
+      mode: this.t.cfg.mode, mapName: this.t.map.name, won, placement: meE?.placement ?? (list.findIndex((e) => e.id === this.t.localId) + 1),
       kills: meE?.kills ?? 0, deaths: meE?.deaths ?? 0, score: meE?.score ?? 0,
       accuracy: this.shotsFired ? this.hits / this.shotsFired : 0, headshots: this.heads, roster: list,
       winnerName: this.nameOf(winner), teamScores: this.latest?.teamScores ?? [0, 0], myTeam,
     };
     recordMatch(res, this.shotsFired, this.hits);
-    if (res.mode === 'ffa' || res.mode === 'tdm' || res.mode === 'duel') res.credits = award(matchReward({ mode: res.mode, kills: res.kills, headshots: res.headshots, won, rounds: res.teamScores[myTeam] }));
+    if (res.mode === 'royale' || res.mode === 'ffa' || res.mode === 'tdm' || res.mode === 'duel') res.credits = award(matchReward({ mode: res.mode, kills: res.kills, headshots: res.headshots, won, rounds: res.teamScores[myTeam] }));
     audio.stopLoops();
     this.onEnd(res);
   }
@@ -537,7 +579,8 @@ export class GameSession {
     this.vm.update(dt, this.mv, this.ws, this.viewYaw, this.viewPitch, this.wallSide());
     this.r.drawViewmodel = this.alive && !this.localEmote;
     this.fx.update(dt);
-    this.updateDuel(dt);
+    if (this.storm) this.updateRoyale(dt);
+    else this.updateDuel(dt);
     if (this.vm.needsWarm) { this.vm.needsWarm = false; this.r.warm(); }
     this.r.updateShadowCenter(pos.x, pos.y, pos.z);
     if (!this.paused && !this.ended) this.updateAudio(dt);
@@ -713,6 +756,22 @@ export class GameSession {
     const hs = lenXZ(mv.vel);
     if (settings.viewBob && mv.state === MoveState.Ground && hs > 1) bob = Math.sin(this.time * hs * 1.35) * 0.018 * Math.min(1, hs / 8) * motion;
     if (!this.alive) {
+      if (this.storm && this.latest) {
+        const alive = this.latest.players.filter(p => p.flags & 1);
+        const target = this.spectator = alive.find(p => p.id === this.killerId) ?? alive[0];
+        if (target) {
+          this.killerId = target.id;
+          const eye = { x: target.x, y: target.y + 1.4, z: target.z };
+          const dx = Math.sin(target.yaw), dz = Math.cos(target.yaw);
+          const back = { x: eye.x + dx*4, y: eye.y + 1.8, z: eye.z + dz*4 };
+          this.world.trace(this.camTrace, eye, back, CAM_ZERO, CAM_ZERO, MASK_SHOT);
+          const f = Math.max(.02, this.camTrace.fraction - .05);
+          cam.position.set(eye.x + dx*4*f, eye.y + 1.8*f, eye.z + dz*4*f);
+          cam.lookAt(eye.x-dx*5, eye.y, eye.z-dz*5);
+          this.r.setFov(settings.fov);
+          return;
+        }
+      }
       // death cam: rise and look toward the killer
       cam.position.set(pos.x, pos.y + 2.2, pos.z);
       const k = this.latest?.players.find((p) => p.id === this.killerId);

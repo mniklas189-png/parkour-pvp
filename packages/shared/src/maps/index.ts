@@ -1,3 +1,5 @@
+import { CALDERA } from './caldera';
+export { PINES } from './caldera';
 import { ORBIT } from './orbit';
 import { RIPTIDE } from './riptide';
 import { AFTERGLOW } from './afterglow';
@@ -19,6 +21,7 @@ export const MAPS: Record<string, MapDef> = {
   sunfall: SUNFALL,
   riptide: RIPTIDE,
   orbit: ORBIT,
+  caldera: CALDERA,
   range: RANGE,
 };
 export const COMBAT_MAPS = (): MapDef[] => Object.values(MAPS).filter((m) => m.modes.includes('ffa'));

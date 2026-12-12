@@ -60,7 +60,7 @@ export interface MapDef {
   killY: number;
   gravityScale?: number;
   /** Modes this map supports. */
-  modes: ('ffa' | 'tdm' | 'duel' | 'trial' | 'range')[];
+  modes: ('royale' | 'ffa' | 'tdm' | 'duel' | 'trial' | 'range')[];
   /** Camera path for benchmarks and map previews: [x,y,z, lookX,lookY,lookZ]. */
   menuCam?: [number, number, number, number, number, number][];
 }

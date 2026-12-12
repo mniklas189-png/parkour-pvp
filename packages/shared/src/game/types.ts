@@ -3,7 +3,7 @@ import { WeaponId } from '../weapons/defs';
 import { WeaponState, HitZone } from '../weapons/system';
 import { Cosmetics } from '../cosmetics';
 
-export type ModeId = 'ffa' | 'tdm' | 'duel' | 'trial' | 'range';
+export type ModeId = 'royale' | 'ffa' | 'tdm' | 'duel' | 'trial' | 'range';
 export type Phase = 'warmup' | 'live' | 'ended';
 export type BotSkill = 0 | 1 | 2;
 
@@ -48,6 +48,7 @@ export interface PlayerEntity {
   loadout: [WeaponId, WeaponId];
   hp: number;
   alive: boolean;
+  placement?: number;
   respawnT: number;
   lastHurtT: number;
   protectT: number;
@@ -129,4 +130,4 @@ export interface Snapshot {
   events: SimEvent[];
 }
 
-export interface RosterEntry { id: number; name: string; team: number; kills: number; deaths: number; score: number; ping: number; bot: boolean; skin: string; blade?: string; fin: Partial<Record<WeaponId, string>> }
+export interface RosterEntry { id: number; name: string; team: number; kills: number; deaths: number; score: number; ping: number; bot: boolean; placement?: number; skin: string; blade?: string; fin: Partial<Record<WeaponId, string>> }

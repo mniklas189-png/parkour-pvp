@@ -8,7 +8,7 @@ import { Cosmetics } from '../cosmetics';
  * Wire protocol. Hot-path messages (inputs, snapshots) are compact binary;
  * rare control messages are JSON text frames.
  */
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 export const MSG_INPUT = 1;
 export const MSG_SNAPSHOT = 2;
 
@@ -18,6 +18,7 @@ export type ClientMsg =
   | { t: 'join'; code: string; loadout: [WeaponId, WeaponId]; cos?: Cosmetics }
   | { t: 'quick'; loadout: [WeaponId, WeaponId]; cos?: Cosmetics; mode?: 'duel' }
   | { t: 'loadout'; l: [WeaponId, WeaponId]; cos?: Cosmetics }
+  | { t: 'startRoyale' }
   | { t: 'leave' }
   /** `s`: sequence number of the first input command that belongs to the emote. */
   | { t: 'emote'; e: number; s?: number }

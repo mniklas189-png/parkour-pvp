@@ -6,6 +6,7 @@ import { movePlayer, eyeHeight, HULL_MINS, hullMax } from '../movement/controlle
 import { WEAPONS, WeaponId, MAX_HEALTH, REGEN_DELAY, REGEN_RATE } from '../weapons/defs';
 import { WeaponState, newWeaponState, tickWeapon, Shot, shotDamage, HitZone } from '../weapons/system';
 import { MapDef, SpawnDef } from '../maps/types';
+import { ROYALE_COUNTDOWN, ROYALE_SECONDS, stormAt } from './royale';
 import { rayVsPlayer } from './hitbox';
 import {
   MatchConfig, PlayerEntity, SimEvent, EvType, InputCmd, Snapshot, NetPlayer, RosterEntry, Phase,
@@ -60,7 +61,7 @@ export function simulateCmd(world: World, mv: PlayerMove, ws: WeaponState, cmd: 
  * Shared by the server and client prediction so both agree tick-for-tick.
  */
 export function inputFrozen(mode: string, phase: Phase, roundT: number): boolean {
-  return phase === 'ended' || (mode === 'duel' && phase === 'warmup' && roundT > 0 && roundT <= ROUND_COUNTDOWN);
+  return phase === 'ended' || (mode === 'royale' && phase === 'warmup') || (mode === 'duel' && phase === 'warmup' && roundT > 0 && roundT <= ROUND_COUNTDOWN);
 }
 
 /**
@@ -125,7 +126,46 @@ export class GameSim {
     if (cfg.mode === 'range' && map.targets) {
       for (const t of map.targets) this.addDummy(t.p, t.yaw, t.strafe, t.label);
     }
-    if (cfg.mode === 'duel') this.phase = 'warmup';
+    if (cfg.mode === 'royale') this.timeLeft = this.cfg.timeLimit = ROYALE_SECONDS;
+    if (cfg.mode === 'royale' || cfg.mode === 'duel') this.phase = 'warmup';
+  }
+
+  get royaleLobby() { return this.cfg.mode === 'royale' && this.phase === 'warmup' && this.roundT === 0; }
+
+  startRoyale() {
+    if (!this.royaleLobby || this.players.size < 2) return false;
+    this.roundT = ROYALE_COUNTDOWN;
+    return true;
+  }
+
+  private updateRoyale() {
+    const survivors = [...this.players.values()].filter(p => p.alive);
+    if (this.phase === 'warmup') {
+      if (!this.roundT) return;
+      if (survivors.length < 2) { this.roundT = 0; return; }
+      this.roundT = Math.max(0, this.roundT - DT);
+      if (this.roundT > 0) return;
+      this.phase = 'live';
+      this.events.push({ t: EvType.Phase, phase: 'live', winner: -1, winnerTeam: -1 });
+    }
+    if (this.phase !== 'live') return;
+    this.timeLeft = Math.max(0, this.timeLeft - DT);
+    const zone = stormAt(this.timeLeft);
+    const distance = (p: PlayerEntity) => Math.hypot(p.mv.pos.x, p.mv.pos.z);
+    // Resolve simultaneous storm eliminations by health, then proximity to safety.
+    survivors.sort((a,b) => a.hp - b.hp || distance(b) - distance(a) || a.kills - b.kills);
+    let remaining = survivors.length;
+    for (const p of survivors) {
+      if (remaining <= 1) break;
+      if (this.timeLeft > 0 && distance(p) <= zone.radius) continue;
+      p.lastHurtT = this.time;
+      p.hp -= zone.damage * DT;
+      if (p.hp <= 0 || !this.timeLeft) {
+        this.kill(p, p, p.ws.slots[p.ws.active], false);
+        remaining--;
+      }
+    }
+    if (remaining <= 1) this.endMatch();
   }
 
   get isDuel() { return this.cfg.mode === 'duel'; }
@@ -265,7 +305,8 @@ export class GameSim {
     this.events.length = 0;
     this.tick++;
     this.time += DT;
-    if (this.phase === 'live' && this.cfg.timeLimit > 0 && this.cfg.mode !== 'trial' && this.cfg.mode !== 'range') {
+    if (this.cfg.mode === 'royale' && this.phase !== 'ended') this.updateRoyale();
+    else if (this.phase === 'live' && this.cfg.timeLimit > 0 && this.cfg.mode !== 'trial' && this.cfg.mode !== 'range') {
       this.timeLeft -= DT;
       if (this.timeLeft <= 0) { this.timeLeft = 0; this.endMatch(); }
     } else if (this.phase === 'ended') {
@@ -287,7 +328,7 @@ export class GameSim {
 
     for (const [id, brain] of this.bots) {
       const p = this.players.get(id);
-      if (p) this.pushInput(id, brain.think(this, p));
+      if (p && (this.cfg.mode !== 'royale' || (this.phase === 'live' && p.alive))) this.pushInput(id, brain.think(this, p));
     }
 
     for (const p of this.players.values()) {
@@ -309,6 +350,7 @@ export class GameSim {
         if (expired || !p.alive) this.stopEmote(p);
       }
       if (!p.alive) {
+        if (this.cfg.mode === 'royale') continue;
         p.respawnT -= DT;
         // duels respawn only between rounds (or freely while waiting for an opponent)
         if (p.respawnT <= 0 && this.phase !== 'ended' && (!this.isDuel || this.duelists().length < 2)) this.spawn(p);
@@ -425,6 +467,10 @@ export class GameSim {
     this.events.push({ t: EvType.Kill, killer: killer.id, victim: victim.id, weapon, head });
     if (victim.isDummy) return;
     victim.deaths++;
+    if (this.cfg.mode === 'royale') {
+      victim.respawnT = 0;
+      victim.placement = 1 + [...this.players.values()].filter(p => p.alive).length;
+    }
     if (killer !== victim) {
       killer.kills++;
       killer.streak++;
@@ -432,8 +478,9 @@ export class GameSim {
       killer.score += 100 + (head ? 25 : 0);
       if (this.cfg.mode === 'tdm') this.teamScores[killer.team]++;
     } else {
-      killer.score = Math.max(0, killer.score - 50);
+      if (this.cfg.mode !== 'royale') killer.score = Math.max(0, killer.score - 50);
     }
+    if (victim.placement === 2 && this.phase === 'live') this.endMatch();
     if (this.phase === 'live' && this.cfg.scoreLimit > 0) {
       if (this.cfg.mode === 'ffa' && killer.kills >= this.cfg.scoreLimit) this.endMatch();
       if (this.cfg.mode === 'tdm' && this.teamScores[killer.team] >= this.cfg.scoreLimit) this.endMatch();
@@ -473,17 +520,23 @@ export class GameSim {
     this.phase = 'ended';
     this.phaseT = this.cfg.intermission ?? 0;
     const winnerTeam = this.teamMode ? (this.teamScores[0] === this.teamScores[1] ? -1 : this.teamScores[0] > this.teamScores[1] ? 0 : 1) : -1;
+    if (this.cfg.mode === 'royale') {
+      const survivor = [...this.players.values()].find(p => p.alive);
+      if (survivor) survivor.placement = 1;
+    }
     const winner = this.isDuel ? (this.duelists().find((p) => p.team === winnerTeam)?.id ?? -1) : this.roster()[0]?.id ?? -1;
     this.roundT = 0;
     this.events.push({ t: EvType.Phase, phase: 'ended', winner, winnerTeam });
   }
 
   restart() {
-    this.phase = 'live';
+    this.phase = this.cfg.mode === 'royale' ? 'warmup' : 'live';
+    this.roundT = 0;
     this.timeLeft = this.cfg.timeLimit;
     this.teamScores = [0, 0];
     for (const p of this.players.values()) {
       if (p.isDummy) continue;
+      p.placement = undefined;
       p.kills = p.deaths = p.score = p.shots = p.hits = p.heads = p.damage = p.streak = 0;
       if (!this.isDuel) this.spawn(p);
     }
@@ -501,7 +554,7 @@ export class GameSim {
       }
       return;
     }
-    this.events.push({ t: EvType.Phase, phase: 'live', winner: -1, winnerTeam: -1 });
+    this.events.push({ t: EvType.Phase, phase: this.phase, winner: -1, winnerTeam: -1 });
   }
 
   private pickSpawn(p: PlayerEntity): SpawnDef {
@@ -627,8 +680,9 @@ export class GameSim {
       for (const w of p.loadout) if (p.cos.fin[w]) fin[w] = p.cos.fin[w];
       // The permanent third slot isn't part of the selected two-weapon loadout.
       if (p.cos.fin.knife) fin.knife = p.cos.fin.knife;
-      out.push({ id: p.id, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths, score: p.score, ping: p.ping, bot: p.isBot, skin: p.cos.skin, blade: p.cos.blade, fin });
+      out.push({ id: p.id, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths, score: p.score, ping: p.ping, bot: p.isBot, placement: p.placement, skin: p.cos.skin, blade: p.cos.blade, fin });
     }
+    if (this.cfg.mode === 'royale') return out.sort((a,b) => (a.placement ?? 0) - (b.placement ?? 0) || a.id-b.id);
     return out.sort((a, b) => this.cfg.mode === 'ffa' ? b.kills - a.kills || b.score - a.score : b.score - a.score || b.kills - a.kills);
   }
 }

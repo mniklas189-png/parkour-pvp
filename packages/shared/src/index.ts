@@ -9,6 +9,7 @@ export * from './weapons/system';
 export * from './game/types';
 export * from './game/hitbox';
 export * from './game/sim';
+export * from './game/royale';
 export * from './maps/types';
 export * from './maps/kit';
 export * from './maps/coplanar';

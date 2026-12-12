@@ -456,3 +456,64 @@ test('energy loadout supports inspection and switching on Event Horizon', async 
   }
   expect(errors).toEqual([]);
 });
+
+test('Battle Royale hosts share a room code and launch both clients together', async ({page, browser}, info) => {
+  test.skip(info.project.name !== 'desktop', 'requires two WebGL clients');
+  test.setTimeout(150000);
+  const url = new URL('/?server=http://127.0.0.1:18787', info.project.use.baseURL).href;
+  const guest = await browser.newPage({viewport:{width:920,height:560}});
+  try {
+    const errors = await boot(page,url), guestErrors = await boot(guest,url);
+    for(const client of [page,guest]) {
+      await client.getByRole('button',{name:/Play/}).first().click();
+      await client.getByRole('button',{name:/Battle Royale/}).click();
+    }
+    await page.getByRole('button',{name:'Off',exact:true}).click();
+    await page.getByRole('button',{name:'Create room'}).click();
+    await expect(page.locator('.br-code')).toBeVisible({timeout:30000});
+    const code = await page.locator('.br-code').innerText();
+    expect(code).toMatch(/^[A-Z0-9]{5}$/);
+    await expect(page.getByRole('button',{name:'Waiting for players'})).toBeDisabled({timeout:15000});
+    await guest.getByPlaceholder('ROOM CODE').fill(code.toLowerCase());
+    await guest.getByRole('button',{name:'Join',exact:true}).click();
+    await expect(guest.locator('.br-code')).toHaveText(code,{timeout:30000});
+    await expect(guest.locator('.br-member')).toHaveCount(2,{timeout:15000});
+    await expect(guest.getByRole('button',{name:'Start match'})).toHaveCount(0);
+    await page.getByRole('button',{name:'Start match'}).click();
+    for(const client of [page,guest]) {
+      await client.waitForFunction(() => (window as any).__vr.session.latest?.phase === 'live',null,{timeout:35000});
+      await client.evaluate(() => (window as any).__vr.resumeNow());
+      await expect(client.locator('.br-status')).toContainText('2 ALIVE',{timeout:15000});
+      await expect(client.locator('.br-radar canvas')).toBeVisible();
+    }
+    await guest.close();
+    await expect(page.locator('.end-res')).toContainText('LAST RUNNER STANDING',{timeout:15000});
+    expect([...errors,...guestErrors]).toEqual([]);
+  } finally { if (!guest.isClosed()) await guest.close(); }
+});
+
+test('Battle Royale solo starts on Caldera and eliminated players can spectate', async ({page}) => {
+  const errors = await boot(page);
+  await page.getByRole('button',{name:/Play/}).first().click();
+  await page.getByRole('button',{name:/Battle Royale/}).click();
+  await page.getByRole('button',{name:/Play solo/}).click();
+  await page.evaluate(() => {
+    const app = (window as any).__vr;
+    app.resumeNow();
+    const sim = app.session.t.sim;
+    if (sim.map.id !== 'caldera' || sim.players.size !== 12) throw new Error('Bad royale setup');
+    sim.bots.clear();
+    sim.roundT = .1;
+  });
+  await expect(page.locator('.br-status')).toContainText('12 ALIVE',{timeout:30000});
+  await page.evaluate(() => {
+    const s = (window as any).__vr.session;
+    const sim = s.t.sim;
+    sim.timeLeft = 36;
+    sim.players.get(s.t.localId).hp = .01;
+  });
+  await expect(page.locator('.br-watch')).toContainText('SPECTATING',{timeout:15000});
+  await expect(page.locator('.br-status')).toContainText('11 ALIVE');
+  await expect(page.locator('.death')).toBeHidden();
+  expect(errors).toEqual([]);
+});

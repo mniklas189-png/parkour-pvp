@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoyaleHud } from './royale';
 import { emoteIcon } from './emoteIcons';
 import { wallet } from '../game/shop';
 import { bladeModel, EMOTES, MapDef, ModeId, RosterEntry, WEAPONS, WeaponId, MAX_HEALTH, MoveState } from '@vr/shared';
@@ -35,6 +36,7 @@ export class Hud {
   private lastState: Partial<Record<string, string>> = {};
   private dmgNums: { el: HTMLElement; pos: THREE.Vector3; t: number }[] = [];
   private indicators: { el: HTMLElement; t: number }[] = [];
+  readonly royale = new RoyaleHud();
   private trialRows: HTMLElement;
 
   constructor(parent: HTMLElement) {
@@ -61,6 +63,7 @@ export class Hud {
         r('trialTime', h('div', { class: 'trial-time mono' }, '0:00.000')),
         r('trialSub', h('div', { class: 'trial-sub' }, 'Move to start')),
       )),
+      this.royale.root,
       this.trialRows,
       r('range', h('div', { class: 'hud-range hidden' },
         h('div', { class: 'stat' }, h('label', null, 'DPS'), r('dps', h('b', { class: 'mono' }, '0'))),
@@ -236,6 +239,8 @@ export class Hud {
 
   setMode(mode: ModeId, map: MapDef) {
     this.mode = mode;
+    this.royale.setMap(map);
+    this.root.classList.remove('spectating');
     this.lastState = {};
     this.roster = [];
     this.localId = -1;
@@ -251,7 +256,7 @@ export class Hud {
     this.els.trial.classList.toggle('hidden', mode !== 'trial');
     this.trialRows.classList.toggle('hidden', mode !== 'trial');
     this.els.range.classList.toggle('hidden', mode !== 'range');
-    this.els.top.classList.toggle('hidden', mode === 'trial' || mode === 'range');
+    this.els.top.classList.toggle('hidden', mode === 'trial' || mode === 'range' || mode === 'royale');
     clear(this.trialRows);
     if (mode === 'trial' && map.trial) {
       map.trial.checkpoints.forEach((_, i) => this.trialRows.appendChild(h('div', { class: 'split' }, h('span', null, i === map.trial!.checkpoints.length - 1 ? 'FINISH' : `CP ${i + 1}`), h('b', { class: 'mono' }, '—'), h('i', { class: 'mono' }, ''))));
@@ -273,7 +278,7 @@ export class Hud {
   private renderBoard() {
     clear(this.board);
     const row = (e: RosterEntry, i: number) => h('div', { class: `sb-row${e.id === this.localId ? ' me' : ''}${this.mode === 'tdm' ? ' t' + e.team : ''}` },
-      h('span', { class: 'mono rank' }, String(i + 1)), h('span', { class: 'sb-name' }, e.name, e.bot ? h('em', null, 'BOT') : null),
+      h('span', { class: 'mono rank' }, this.mode === 'royale' ? (e.placement ? String(e.placement) : '•') : String(i + 1)), h('span', { class: 'sb-name' }, e.name, e.bot ? h('em', null, 'BOT') : null),
       h('span', { class: 'mono' }, String(e.kills)), h('span', { class: 'mono' }, String(e.deaths)), h('span', { class: 'mono' }, String(e.score)), h('span', { class: 'mono dim' }, e.bot ? '—' : String(e.ping)));
     const head = h('div', { class: 'sb-row head' }, h('span', null, '#'), h('span', null, 'PLAYER'), h('span', null, 'K'), h('span', null, 'D'), h('span', null, 'SCORE'), h('span', null, 'PING'));
     if (this.mode === 'tdm') {
@@ -281,7 +286,7 @@ export class Hud {
         const ls = this.roster.filter((e) => e.team === t);
         this.board.appendChild(h('div', { class: `sb-team t${t}` }, h('div', { class: 'sb-title' }, t === 0 ? 'TEAM VOLT' : 'TEAM EMBER'), head.cloneNode(true), ...ls.map(row)));
       }
-    } else this.board.appendChild(h('div', { class: 'sb-team' }, h('div', { class: 'sb-title' }, { ffa: 'FREE FOR ALL', trial: 'TIME TRIALS', duel: '1V1 DUEL', range: 'PRACTICE RANGE' }[this.mode]), head, ...this.roster.map(row)));
+    } else this.board.appendChild(h('div', { class: 'sb-team' }, h('div', { class: 'sb-title' }, { royale: 'BATTLE ROYALE', ffa: 'FREE FOR ALL', trial: 'TIME TRIALS', duel: '1V1 DUEL', range: 'PRACTICE RANGE' }[this.mode]), head, ...this.roster.map(row)));
   }
 
   hitmarker(head: boolean, killed: boolean) {
@@ -303,7 +308,7 @@ export class Hud {
   killfeed(killer: string, victim: string, weapon: WeaponId, head: boolean, meKiller: boolean, meVictim: boolean, fK: boolean, fV: boolean, suicide: boolean) {
     const row = h('div', { class: `kf${meKiller ? ' me' : ''}${meVictim ? ' dead' : ''}` },
       suicide ? null : h('span', { class: fK ? 'f' : 'e' }, killer),
-      h('span', { class: 'kf-w' }, suicide ? 'FELL' : WEAPONS[weapon].name, head ? h('i', { class: 'hs' }, '◆') : null),
+      h('span', { class: 'kf-w' }, suicide ? (this.mode === 'royale' ? 'STORM' : 'FELL') : WEAPONS[weapon].name, head ? h('i', { class: 'hs' }, '◆') : null),
       h('span', { class: fV ? 'f' : 'e' }, victim));
     this.feed.prepend(row);
     while (this.feed.children.length > 5) this.feed.lastChild!.remove();
@@ -317,7 +322,7 @@ export class Hud {
     setTimeout(() => n.remove(), 3500);
   }
 
-  duelClock(seconds: number, round = 0, me = '', rival = '', goal = '') {
+  duelClock(seconds: number, round = 0, me = '', rival = '', goal = '', royale = false) {
     const clock = this.els.duel;
     clock.classList.toggle('hidden', seconds < 0);
     if (seconds < 0) return;
@@ -326,8 +331,8 @@ export class Hud {
     clock.classList.toggle('go', !digit);
     clock.classList.toggle('still', settings.reduceMotion);
     clock.classList.toggle('point', goal === 'MATCH POINT');
-    clock.style.setProperty('--arc', (seconds / 3 * 360) + 'deg');
-    this.set('roundLabel', 'ROUND ' + String(round).padStart(2, '0'));
+    clock.style.setProperty('--arc', (seconds / (royale ? 5 : 3) * 360) + 'deg');
+    this.set('roundLabel', royale ? 'BATTLE ROYALE' : 'ROUND ' + String(round).padStart(2, '0'));
     this.set('duelMe', me);
     this.set('duelRival', rival);
     this.set('goal', goal);

@@ -22,6 +22,8 @@ export interface MatDef {
 }
 
 export const MATS: Record<string, MatDef> = {
+  snow: { tex: 'concrete', color: '#e1efff', scale: 8, rough: .9 },
+  ice: { tex: 'concrete', color: '#73c3ee', scale: 6, rough: .27 },
   lagoon: { tex: 'plain', color: '#14a5b1', scale: 4, rough: .22 },
   reef: { tex: 'concrete', color: '#a76a45', scale: 5, rough: .96 },
   timber: { tex: 'roof', color: '#ab693d', scale: 3.5, rough: .86 },

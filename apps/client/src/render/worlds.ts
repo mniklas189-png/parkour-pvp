@@ -1,3 +1,4 @@
+import { PINES } from '@vr/shared';
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -168,4 +169,68 @@ export function orbitScenery() {
     globe.rotation.y=t*.015;
   };
   return group;
+}
+
+export function alpineScenery() {
+  const group = new T.Group(), land = landscape(group), rand = randomStream(267);
+  // Jagged layers of snow and exposed basalt beyond the fences.
+  for (let i=0; i<55; i++) {
+    const a=i/55*tau, x=Math.cos(a), z=Math.sin(a);
+    const d=(135+rand()*22)/Math.max(Math.abs(x),Math.abs(z));
+    const h=32+rand()*62, width=22+rand()*26;
+    const peak = new T.ConeGeometry(1,1,7).rotateY(a).scale(width,h,width).translate(x*d,h/2-3,z*d);
+    land.add(peak,'#7385a1');
+    const cap = new T.ConeGeometry(1,1,7).rotateY(a).scale(width*.57,h*.53,width*.57).translate(x*d,h*.74-3,z*d);
+    land.add(cap,'#e4f6ff');
+  }
+  for(const [x,z,height] of PINES) {
+    land.line(v(x,0,z),v(x,height,z),.52,'#543740');
+    for(let i=0;i<4;i++) {
+      const r=height*(.26-.042*i), h=height*.36, y=height*(.43+.164*i);
+      land.add(new T.ConeGeometry(r,h,7).translate(x,y,z),'#124257');
+      land.add(new T.ConeGeometry(r*.95,h*.93,7).translate(x,y+h*.09,z),'#e0faff');
+    }
+  }
+  // Observatory dome, orange bands and a sky-blue lit slit.
+  land.add(new T.SphereGeometry(6.7,20,10,0,tau,0,Math.PI/2).translate(-58,14.25,57),'#e8fafc');
+  land.add(new T.TorusGeometry(6.75,.54,6,24,Math.PI).translate(-58,14.25,57),'#2d5366');
+  land.add(new T.TorusGeometry(7.26,.12,6,24,Math.PI).translate(-58,14.25,57),'#24edff');
+  for(const y of [16,20,24]) land.add(new T.TorusGeometry((28-y)*.34,.27,6,12).rotateX(Math.PI/2).translate(0,y,0),'#ff6721');
+  for(const side of [-1,1]) {
+    // Suspended gondolas spanning the central concourse.
+    const z=side*17;
+    land.line(v(-110,26,z),v(110,26,z),.085,'#192f52');
+    for(const x of [-77,-34,18,65]) {
+      const px=x*side;
+      land.line(v(px,23,z),v(px,26,z),.11,'#293750');
+      land.add(new T.BoxGeometry(4,3,3).translate(px,21.5,z),'#da481c');
+      land.add(new T.BoxGeometry(4.1,1.3,3.1).translate(px,21.9,z),'#0a3846');
+      land.add(new T.BoxGeometry(4.2,.3,3.2).translate(px,23,z),'#ffffff');
+    }
+  }
+  land.finish();
+  return group;
+}
+
+/** A translucent double-sided curtain visible from either side of the safe circle. */
+export function stormWall() {
+  const mat = new T.ShaderMaterial({
+    uniforms: { time: { value: 0 } }, side:T.DoubleSide, transparent:true, depthWrite:false,
+    vertexShader:`varying vec2 tex; void main(){
+      tex=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }`,
+    fragmentShader:`uniform float time; varying vec2 tex;
+    void main(){
+      float y=tex.y;
+      float stripes=pow(.5+.5*cos(tex.x*502.655 + y*6. - time*1.6),9.);
+      float wave=pow(.5+.5*cos(y*103. -time*2.8),18.);
+      float glow=exp(-max(0.,y-.023)*43.);
+      vec3 color=mix(vec3(.33,.16,1.),vec3(.39,.91,1.),glow+stripes*.46+wave*.3);
+      gl_FragColor=vec4(color,(.31+glow*.52+stripes*.16+wave*.24)*(1.-smoothstep(.38,1.,y)));
+    }`,
+  });
+  const wall = new T.Mesh(new T.CylinderGeometry(1,1,80,160,1,true),mat);
+  wall.position.y = 38;
+  wall.visible = false;
+  return wall;
 }

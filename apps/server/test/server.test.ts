@@ -37,7 +37,7 @@ describe('server', () => {
 
   it('creates a private room, second player joins by code, both are simulated and can hit each other', async () => {
     const a = new TestClient(), b = new TestClient();
-    await a.open(); await b.open();
+    await Promise.all([a.open(), b.open()]);
     a.send({ t: 'hello', name: 'Alpha<script>', version: PROTOCOL_VERSION });
     a.send({ t: 'create', cfg: { mode: 'ffa', mapId: 'arena', bots: 0 }, public: false, loadout: ['kestrel', 'p9'] });
     await a.until(() => a.code !== '');
@@ -88,7 +88,7 @@ describe('server', () => {
 
   it('quick 1v1 pairs two players in a two-slot room, without bots, and relays skins', async () => {
     const a = new TestClient(), b = new TestClient();
-    await a.open(); await b.open();
+    await Promise.all([a.open(), b.open()]);
     a.send({ t: 'hello', name: 'Duelist A', version: PROTOCOL_VERSION });
     a.send({ t: 'quick', mode: 'duel', loadout: ['vandal', 'hornet'], cos: { skin: 'regent', fin: { vandal: 'gold' } } });
     await a.until(() => a.code !== '');
@@ -124,7 +124,7 @@ describe('server', () => {
 
   it('relays filtered chat to the room, rate-limits spam, and broadcasts emotes', async () => {
     const a = new TestClient(), b = new TestClient();
-    await a.open(); await b.open();
+    await Promise.all([a.open(), b.open()]);
     a.send({ t: 'hello', name: 'Talker', version: PROTOCOL_VERSION });
     a.send({ t: 'create', cfg: { mode: 'ffa', mapId: 'arena', bots: 0 }, public: false, loadout: ['kestrel', 'p9'] });
     await a.until(() => a.code !== '');

@@ -119,6 +119,7 @@ export class OnlineTransport implements Transport {
     if (this.pingT <= 0) { this.pingT = 1; this.send({ t: 'ping', c: performance.now() }); }
   }
 
+  startRoyale() { this.send({ t: 'startRoyale' }); }
   setLoadout(l: [WeaponId, WeaponId]) { this.send({ t: 'loadout', l, cos: cosmetics() }); }
   emote(e: number, fromSeq: number) { this.send({ t: 'emote', e, s: fromSeq }); }
   chat(text: string) { this.send({ t: 'chat', text }); }

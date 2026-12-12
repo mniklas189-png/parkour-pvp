@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, MapDef, BotSkill,
+  ROYALE_MAP, ROYALE_SECONDS, ROYALE_MAX, MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, MapDef, BotSkill,
   FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS, EMOTES, FLUX_SKINS, BLADE_MODELS, bladeModel,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
@@ -30,6 +30,7 @@ const LINUX_FIREFOX = /firefox/i.test(navigator.userAgent) && /linux/i.test(navi
 type Screen = () => HTMLElement;
 
 const MODE_INFO: Record<string, { name: string; desc: string; icon: string }> = {
+  royale: { name: 'Battle Royale', desc: 'One life. Stay inside the storm circle. Last runner wins.', icon: ICONS.target },
   ffa: { name: 'Free for All', desc: 'Everyone for themselves. First to the score limit wins.', icon: ICONS.target },
   tdm: { name: 'Team Deathmatch', desc: 'Two squads of runners. Pool kills with your team.', icon: ICONS.user },
   duel: { name: '1v1 Duel', desc: 'Rounds, one life each. First to the round limit wins.', icon: ICONS.duel },
@@ -37,7 +38,7 @@ const MODE_INFO: Record<string, { name: string; desc: string; icon: string }> = 
   range: { name: 'Practice Range', desc: 'Targets at marked distances and a full movement course.', icon: ICONS.gun },
 };
 
-const MAP_KIND: Record<string, string> = { urban: 'URBAN DISTRICT', industrial: 'INDUSTRIAL COMPLEX', arena: 'FUTURISTIC ARENA', range: 'TRAINING', crucible: 'DUEL ARENA', afterglow: 'SKY STATION', sunfall: 'HILLTOP GARDENS', orbit: 'LOW GRAVITY', riptide: 'SHIPWRECK LAGOON' };
+const MAP_KIND: Record<string, string> = { caldera: 'ALPINE VALLEY', urban: 'URBAN DISTRICT', industrial: 'INDUSTRIAL COMPLEX', arena: 'FUTURISTIC ARENA', range: 'TRAINING', crucible: 'DUEL ARENA', afterglow: 'SKY STATION', sunfall: 'HILLTOP GARDENS', orbit: 'LOW GRAVITY', riptide: 'SHIPWRECK LAGOON' };
 const RARITY_COLOR: Record<string, string> = { common: '#9aa0a8', rare: '#7a9cc0', epic: '#b48ad6', legendary: '#e0a84a' };
 function keyLabel(code: string) { return code.replace(/^Key|^Digit/, '').replace('ControlLeft', 'L-CTRL').replace('ControlRight', 'R-CTRL').replace('ShiftLeft', 'L-SHIFT').replace('ShiftRight', 'R-SHIFT').replace('AltLeft', 'L-ALT').replace('Space', 'SPACE').toUpperCase(); }
 
@@ -199,6 +200,7 @@ export class App {
     if (!this.session) return;
     this.profiler?.begin();
     this.session.frame(dt);
+    if (this.session.t.kind === 'online' && this.session.t.cfg.mode === 'royale') this.syncRoyaleLobby(this.session);
     // Resizing clears the WebGL drawing buffer. Draw the new frame before presentation.
     this.renderer.updateDynamicResolution(dt, now / 1000);
     this.renderer.render();
@@ -327,7 +329,8 @@ export class App {
         tile('06', 'Quick Match', 'Jump into the busiest public lobby.', ICONS.play, 'PUBLIC', () => this.startOnline({ kind: 'quick' })),
         tile('07', 'Quick 1v1', 'Find a real opponent. Explore the arena while you wait. First to five rounds wins.', ICONS.duel, 'UNRANKED', () => this.startOnline({ kind: 'quick', mode: 'duel' })),
         tile('08', 'Server Browser', 'Pick a public room by mode and map.', ICONS.globe, 'BROWSE', () => this.go(this.browserMenu)),
-        tile('09', 'Private Match', 'Create a room and share the code with friends.', ICONS.copy, 'ROOM CODES', () => this.go(this.privateMenu)),
+        tile('09', 'Battle Royale', 'Last runner standing in Caldera. Create a room, join by code or play solo.', ICONS.target, 'UP TO 12 · ONE LIFE', () => this.go(this.royaleMenu)),
+        tile('10', 'Private Match', 'Create a room and share the code with friends.', ICONS.copy, 'ROOM CODES', () => this.go(this.privateMenu)),
       ),
     );
   }
@@ -352,7 +355,7 @@ export class App {
   private savedSetup<T extends { mode: ModeId; mapId: string }>(key: string, defaults: T): T {
     try {
       const saved = JSON.parse(localStorage.getItem('vr.setup.' + key) ?? 'null');
-      if (saved && ['ffa', 'tdm', 'duel'].includes(saved.mode) && MAPS[saved.mapId]?.modes.includes(saved.mode)) {
+      if (saved && ['ffa', 'tdm', 'duel', 'royale'].includes(saved.mode) && MAPS[saved.mapId]?.modes.includes(saved.mode)) {
         for (const k of Object.keys(defaults) as (keyof T)[]) {
           if (typeof saved[k] === typeof defaults[k]) defaults[k] = saved[k];
         }
@@ -429,19 +432,106 @@ export class App {
     );
   }
 
+  private royaleFill = 12;
+  private lobbyKey = '';
+
+  private joinCode() {
+    const code = h('input', { type: 'text', placeholder: 'ROOM CODE', 'aria-label': 'Room code', maxLength: 5, style: 'width:170px;text-transform:uppercase' });
+    const join = () => {
+      const value = code.value.trim().toUpperCase();
+      if (value.length < 4) { this.toast('Enter the room code from your host'); return; }
+      this.startOnline({ kind: 'join', code: value });
+    };
+    code.addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
+    return h('div', { class: 'row' }, code, h('button', { class: 'btn primary', onclick: join }, 'Join'));
+  }
+
+  private royaleMenu(): HTMLElement {
+    const cfg: MatchConfig = { mode: 'royale', mapId: ROYALE_MAP, bots: this.royaleFill,
+      botSkill: 1, timeLimit: ROYALE_SECONDS, scoreLimit: 0 };
+    return this.sub('Battle Royale', 'Play / Battle Royale',
+      h('div', { class: 'br-setup' },
+        h('div', { class: 'br-cover' },
+          h('span', { class: 'mono' }, 'ALPINE VALLEY   /   192 × 192 M'),
+          h('b', null, 'CALDERA'),
+          h('p', null, 'One life. Stay inside the shrinking circle. The last runner wins.')),
+        h('div', { class: 'br-options' },
+          h('div', { class: 'h2' }, 'Join with a code'), this.joinCode(),
+          h('div', { class: 'h2' }, 'Host a private room'),
+          h('p', null, 'Share the code in the lobby and start when everyone is ready. Friends replace bots as they join.'),
+          h('div', { class: 'br-fill' }, 'Fill with bots up to',
+            this.seg([[0,'Off'],[4,'4'],[8,'8'],[12,'12']], this.royaleFill, n => this.royaleFill = n)),
+          h('button', { class: 'btn primary', onclick: () => this.startOnline({ kind: 'create', cfg, public: false }) }, 'Create room'),
+          h('div', { class: 'h2' }, 'Offline'),
+          h('button', { class: 'btn', onclick: () => this.startLocal({ ...cfg, bots: ROYALE_MAX - 1 }) }, 'Play solo · 11 bots'))));
+  }
+
+  private syncRoyaleLobby(s: GameSession) {
+    const snap = s.latest;
+    const open = this.stack[0] === this.royaleLobby;
+    if (!snap || (snap.phase === 'warmup' && snap.roundT === 0)) {
+      const key = [...s.roster.keys()].join(',');
+      if (open && key === this.lobbyKey) return;
+      this.lobbyKey = key;
+      if (!open) {
+        this.awaitingLock = false;
+        this.showClickPrompt(false);
+        s.setPaused(true);
+        this.input.enabled = false;
+        this.input.unlock();
+        this.touch.show(false);
+        this.hud.show(false);
+        this.stack = [this.royaleLobby];
+      }
+      this.render();
+    } else if (open) {
+      this.hud.show(true);
+      this.input.enabled = true;
+      this.requestPlay();
+    }
+  }
+
+  private royaleLobby(): HTMLElement {
+    const s = this.session!, code = s.t.roomCode!;
+    const players = [...s.roster.values()];
+    const humans = players.filter(p => !p.bot).sort((a,b) => a.id-b.id);
+    const host = humans[0]?.id;
+    const copy = async (invite: boolean) => {
+      const link = new URL(location.href);
+      link.searchParams.set('room', code);
+      try {
+        await navigator.clipboard.writeText(invite ? link.href : code);
+        this.toast(invite ? 'Invite link copied' : 'Room code copied');
+      } catch { this.toast('Share this room code · ' + code); }
+    };
+    return h('div', { class: 'screen br-lobby' },
+      h('div', {class:'br-panel'},
+        h('div', { class: 'br-host' },
+          h('div', { class: 'mono' }, 'BATTLE ROYALE   /   CALDERA'),
+          h('h2', null, 'Room code'), h('strong', {class:'br-code'}, code),
+          h('div', {class:'row'},h('button', {class:'btn small', onclick:()=>copy(false)},'Copy code'),
+            h('button', {class:'btn small', onclick:()=>copy(true)},'Copy invite')),
+          h('p', null, 'Friends can enter this code in Play → Battle Royale. Joining closes at countdown.'),
+          h('div', {class:'row'}, host === s.t.localId
+            ? h('button', { class:'btn primary', disabled:players.length < 2, onclick:()=>s.t.startRoyale?.() }, players.length < 2 ? 'Waiting for players' : 'Start match')
+            : h('span', {class:'mono'}, 'WAITING FOR HOST'),
+            h('button',{class:'btn', onclick:()=>this.leave()},'Leave'))),
+        h('div', {class:'br-roster'},
+          h('div',{class:'mono'}, humans.length + ' / ' + ROYALE_MAX + ' PLAYERS   ·   ' + (players.length-humans.length) + ' BOTS'),
+          ...players.map(p=>h('div', {class: 'br-member' + (p.id === s.t.localId ? ' me' : '')},
+            h('b',null,p.name), h('span',{class:'mono'},p.bot ? 'BOT' : p.id===host ? 'HOST' : 'READY'))))));
+  }
+
   private privateMenu(): HTMLElement {
     const o = this.onlineCfg;
     if (!getMap(o.mapId).modes.includes(o.mode)) o.mapId = Object.values(MAPS).find((m) => m.modes.includes(o.mode))!.id;
     this.saveSetup('room', o);
-    const code = h('input', { type: 'text', placeholder: 'ROOM CODE', maxLength: 5, style: 'width:170px;text-transform:uppercase' }) as HTMLInputElement;
-    code.addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
-    const join = () => { if (code.value.trim().length >= 4) this.startOnline({ kind: 'join', code: code.value.trim().toUpperCase() }); };
     return this.sub('Private Match', 'Play / Online',
       h('div', { class: 'h2' }, 'Join with a code'),
-      h('div', { class: 'row' }, code, h('button', { class: 'btn primary', onclick: join }, 'Join')),
+      this.joinCode(),
       h('div', { class: 'h2' }, 'Create a room'),
       h('div', { style: 'max-width:860px' },
-        h('div', { class: 'field' }, h('label', null, 'Mode'), this.seg([['ffa', 'Free for All'], ['tdm', 'Team DM'], ['duel', '1v1 Duel']], o.mode, (v) => (o.mode = v as ModeId)), h('span')),
+        h('div', { class: 'field' }, h('label', null, 'Mode'), this.seg([['ffa', 'Free for All'], ['tdm', 'Team DM'], ['duel', '1v1 Duel'], ['royale','Battle Royale']], o.mode, (v) => (o.mode = v as ModeId)), h('span')),
         o.mode === 'duel' ? h('div', { class: 'field' }, h('label', null, 'Bots'), h('span', { class: 'dim', style: 'font-size:14px' }, 'A bot spars with you until your friend joins.'), h('span'))
           : h('div', { class: 'field' }, h('label', null, 'Fill with bots up to'), this.seg([[0, 'None'], [4, '4'], [6, '6'], [8, '8']], o.bots, (v) => (o.bots = v)), h('span')),
         h('div', { class: 'field' }, h('label', null, 'Visibility'), this.seg([[0, 'Private'], [1, 'Public']], o.public ? 1 : 0, (v) => (o.public = v === 1)), h('span')),
@@ -912,8 +1002,8 @@ export class App {
   private endMenu(): HTMLElement {
     const r = this.lastResult!;
     const tdm = r.mode === 'tdm' || r.mode === 'duel';
-    const title = r.won ? 'VICTORY' : tdm && r.teamScores[0] === r.teamScores[1] ? 'DRAW' : 'DEFEAT';
-    return h('div', { class: 'screen scrim-full' }, h('div', { class: 'end' },
+    const title = r.mode === 'royale' ? (r.won ? 'LAST RUNNER STANDING' : '#' + r.placement + ' FINISH') : r.won ? 'VICTORY' : tdm && r.teamScores[0] === r.teamScores[1] ? 'DRAW' : 'DEFEAT';
+    return h('div', { class: 'screen scrim-full results-screen' }, h('div', { class: 'end' },
       h('div', { class: `end-res${r.won ? ' win' : ''}` }, title),
       h('div', { class: 'end-sub' }, `${r.mapName} · ${MODE_INFO[r.mode].name} · ${tdm ? `${r.teamScores[r.myTeam]} – ${r.teamScores[1 - r.myTeam]}` : `#${r.placement} · Winner ${r.winnerName}`}`),
       h('div', { class: 'stats' },
@@ -924,11 +1014,11 @@ export class App {
         r.credits ? h('div', { class: 'stat-c cr-earned' }, h('label', null, 'Credits'), h('b', null, `+${r.credits}`)) : null),
       h('div', { class: 'list', style: 'margin-top:22px' },
         h('div', { class: 'list-row head' }, h('span', null, 'Player'), h('span', null, 'Kills'), h('span', null, 'Deaths'), h('span', null, 'Score')),
-        ...r.roster.slice(0, 8).map((e) => h('div', { class: 'list-row', style: e.name === settings.playerName ? 'font-weight:700' : tdm ? `color:${e.team === r.myTeam ? 'var(--friend)' : 'var(--enemy)'}` : '' },
-          h('span', null, e.name), h('span', { class: 'mono' }, String(e.kills)), h('span', { class: 'mono' }, String(e.deaths)), h('span', { class: 'mono' }, String(e.score))))),
+        ...r.roster.slice(0, r.mode === 'royale' ? ROYALE_MAX : 8).map((e) => h('div', { class: 'list-row', style: e.name === settings.playerName ? 'font-weight:700' : tdm ? `color:${e.team === r.myTeam ? 'var(--friend)' : 'var(--enemy)'}` : '' },
+          h('span', null, e.placement ? '#' + e.placement + '  ' + e.name : e.name), h('span', { class: 'mono' }, String(e.kills)), h('span', { class: 'mono' }, String(e.deaths)), h('span', { class: 'mono' }, String(e.score))))),
       h('div', { class: 'row', style: 'margin-top:26px' },
-        this.session?.t.kind === 'local' ? h('button', { class: 'btn primary', onclick: () => this.restartLocal() }, 'Play again') : h('span', { class: 'mono dim', style: 'font-size:12px' }, 'NEXT MATCH STARTS SHORTLY…'),
-        this.session?.t.kind === 'online' ? h('button', { class: 'btn primary', onclick: () => this.requestPlay() }, 'Stay') : null,
+        this.session?.t.kind === 'local' ? h('button', { class: 'btn primary', onclick: () => this.restartLocal() }, 'Play again') : h('span', { class: 'mono dim', style: 'font-size:12px' }, r.mode === 'royale' ? 'RETURNING TO LOBBY…' : 'NEXT MATCH STARTS SHORTLY…'),
+        this.session?.t.kind === 'online' && r.mode !== 'royale' ? h('button', { class: 'btn primary', onclick: () => this.requestPlay() }, 'Stay') : null,
         h('button', { class: 'btn', onclick: () => this.leave() }, 'Main menu')),
     ));
   }
@@ -961,7 +1051,7 @@ export class App {
       this.lastMatch = null;
       t.onDisconnect = (reason) => { if (this.session?.t === t) { this.endSession(); this.home(); this.toast(reason); } };
       this.beginSession(t);
-      if (req.kind === 'create') this.toast(`Room ${t.roomCode} — share the code or the invite link`, 5000);
+      if (req.kind === 'create' && t.cfg.mode !== 'royale') this.toast(`Room ${t.roomCode} — share the code or the invite link`, 5000);
     } catch (e: any) {
       this.render();
       if (!ctl.signal.aborted) this.toast(e?.message ?? 'Connection failed', 4000);
@@ -983,7 +1073,7 @@ export class App {
       this.touch.show(false);
       this.stack = [this.endMenu];
       this.render();
-      if (t.kind === 'online') {
+      if (t.kind === 'online' && t.cfg.mode !== 'royale') {
         // match restarts on the server after intermission
         const check = setInterval(() => { if (!this.session || this.session.t !== t) { clearInterval(check); return; } if (!this.session.ended) { clearInterval(check); this.input.enabled = true; this.requestPlay(); } }, 500);
       }
@@ -994,7 +1084,8 @@ export class App {
     document.body.classList.add('ingame');
     this.input.enabled = true;
     if (settings.fullscreen && !document.fullscreenElement) this.toggleFullscreen(true);
-    if (!IS_TOUCH) { s.setPaused(true); this.requestPlay(); }
+    if (t.kind === 'online' && t.cfg.mode === 'royale') this.syncRoyaleLobby(s);
+    else if (!IS_TOUCH) { s.setPaused(true); this.requestPlay(); }
     if (t.cfg.mode === 'range' && !settings.tutorialSeen) { this.hud.banner('TARGETS LEFT · MOVEMENT COURSE RIGHT', 4000); settings.tutorialSeen = true; saveSettings(); }
     if (t.cfg.mode === 'trial') this.hud.banner('MOVE TO START · ' + (IS_TOUCH ? 'TAP RESET' : keyLabel(settings.keys.use) + ' TO RESET'), 2500);
   }

@@ -89,6 +89,9 @@ wss.on('connection', (ws: WebSocket) => {
           if (!helloed || c.room) return;
           const room = rooms.get(String(m.code ?? '').toUpperCase().trim());
           if (!room) { send({ t: 'error', msg: 'Room not found. Check the code.' }); return; }
+          if (room.cfg.mode === 'royale' && !room.sim.royaleLobby) {
+            send({ t: 'error', msg: 'Battle Royale is in progress. Join with this code after the round.' }); return;
+          }
           if (!room.join(c, validLoadout(m.loadout), m.cos)) send({ t: 'error', msg: 'Room is full.' });
           break;
         }
@@ -106,10 +109,11 @@ wss.on('connection', (ws: WebSocket) => {
             break;
           }
           ensureDefaultRooms();
-          const best = [...rooms.values()].filter((r) => r.isPublic && r.cfg.mode !== 'duel' && r.humanCount < r.max).sort((a, b) => b.humanCount - a.humanCount)[0];
+          const best = [...rooms.values()].filter((r) => r.isPublic && r.cfg.mode !== 'duel' && r.cfg.mode !== 'royale' && r.humanCount < r.max).sort((a, b) => b.humanCount - a.humanCount)[0];
           if (!best || !best.join(c, validLoadout(m.loadout), m.cos)) send({ t: 'error', msg: 'No room available.' });
           break;
         }
+        case 'startRoyale': c.room?.startRoyale(c); break;
         case 'loadout': if (c.room) { c.room.sim.setLoadout(c.id, validLoadout(m.l)); if (m.cos) c.room.sim.setCosmetics(c.id, m.cos); c.room.broadcastRoster(); } break;
         case 'leave': c.room?.leave(c); break;
         case 'emote': if (c.room) c.room.sim.emote(c.id, Number(m.e), Number(m.s) || 0); break;

@@ -27,6 +27,7 @@ export class LocalTransport implements Transport {
     const me = this.sim.addPlayer(name, { loadout, cos: cosmetics() });
     this.localId = me.id;
     for (let i = 0; i < cfg.bots; i++) this.sim.addBot();
+    if (cfg.mode === 'royale') this.sim.startRoyale();
   }
 
   sendInput(cmd: InputCmd) {

@@ -1,10 +1,11 @@
 import * as T from 'three';
-import { lagoonScenery, orbitScenery } from './worlds';
+import { alpineScenery, lagoonScenery, orbitScenery } from './worlds';
 import { BF, MapDef } from '@vr/shared';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /** Non-colliding scenery. The city is outside the clip walls. Signs sit flush on existing surfaces. */
 export function scenery(map: MapDef) {
+  if (map.id === 'caldera') return alpineScenery();
   if (map.id === 'riptide') return lagoonScenery();
   if (map.id === 'orbit') return orbitScenery();
   const group = new T.Group();

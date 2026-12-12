@@ -1,0 +1,60 @@
+import { BF, MapDef, stormAt } from '@vr/shared';
+import { h } from './dom';
+
+export class RoyaleHud {
+  private map = h('canvas', { width: 400, height: 400, 'aria-label':'Caldera safe zone' });
+  private terrain = h('canvas', { width: 400, height: 400 });
+  private counter = h('b');
+  private clock = h('span');
+  private danger = h('div', { class:'br-danger' });
+  private watch = h('div', { class:'br-watch' });
+  readonly root = h('div', {class:'br-hud hidden'},
+    h('div',{class:'br-radar'},this.map), h('div',{class:'br-status mono'},this.counter,this.clock),this.danger,this.watch);
+
+  setMap(map: MapDef) {
+    this.root.className = 'br-hud hidden';
+    if (map.id !== 'caldera') return;
+    const c = this.terrain.getContext('2d')!;
+    c.setTransform(2,0,0,2,200,200);
+    c.fillStyle='#192e43';
+    c.fillRect(-100,-100,200,200);
+    c.fillStyle='#41596e';
+    c.fillRect(-4,-96,8,192); c.fillRect(-96,-4,192,8);
+    for (const b of map.brushes) {
+      if (b.p[1]<0 || (b.flags ?? 0) & (BF.DECOR | BF.INVISIBLE)) continue;
+      c.save();
+      c.translate(b.p[0], b.p[2]); c.rotate(-(b.yaw ?? 0)*Math.PI/180);
+      c.fillStyle = (b.flags ?? 0) & BF.JUMPPAD ? '#ff8b38' : b.mat==='ice' ? '#649fc3' : '#8298af';
+      c.fillRect(-b.s[0]/2,-b.s[2]/2,b.s[0],b.s[2]);
+      c.restore();
+    }
+    c.font='bold 10px sans-serif'; c.textAlign='center'; c.lineWidth=2;
+    for (const [label,x,z] of [['LODGE',-52,-53],['YARD',53,-53],['DOME',-54,56],['ICE',53,56]] as const) {
+      c.strokeStyle='#0c243d'; c.fillStyle='#fff';
+      c.strokeText(label,x,z); c.fillText(label,x,z);
+    }
+  }
+
+  update(zone: ReturnType<typeof stormAt>, alive: number, kills: number, x: number, z: number, yaw: number, watching: string) {
+    const distance = Math.hypot(x,z) - zone.radius;
+    this.root.classList.remove('hidden');
+    this.root.classList.toggle('outside', distance > 0 && !watching);
+    this.counter.textContent = alive+' ALIVE  ·  '+kills+' KILLS';
+    this.clock.textContent = 'ZONE '+zone.stage+(zone.closing ? ' CLOSING' : ' IN')+' '+Math.ceil(zone.seconds)+'s';
+    this.danger.textContent = 'OUTSIDE ZONE  ·  '+Math.ceil(distance)+' M TO SAFETY';
+    this.watch.textContent = watching;
+    const c = this.map.getContext('2d')!;
+    c.setTransform(1,0,0,1,0,0);
+    c.drawImage(this.terrain,0,0);
+    c.setTransform(2,0,0,2,200,200);
+    c.beginPath(); c.rect(-100,-100,200,200); c.arc(0,0,zone.radius,0,Math.PI*2);
+    c.fillStyle='#895bfa94'; c.fill('evenodd');
+    c.strokeStyle='#85ecff'; c.lineWidth=2;
+    c.beginPath(); c.arc(0,0,zone.radius,0,Math.PI*2); c.stroke();
+    c.strokeStyle='#fff'; c.lineWidth=1.5; c.setLineDash([4,3]);
+    c.beginPath(); c.arc(0,0,zone.target,0,Math.PI*2); c.stroke(); c.setLineDash([]);
+    c.translate(x,z); c.rotate(-yaw);
+    c.beginPath(); c.moveTo(0,-10); c.lineTo(7,7); c.lineTo(0,4); c.lineTo(-7,7); c.closePath();
+    c.strokeStyle='#181427'; c.lineWidth=3; c.stroke(); c.fillStyle='#ffbc42'; c.fill();
+  }
+}

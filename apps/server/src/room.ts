@@ -1,6 +1,6 @@
 import { WebSocket } from 'ws';
 import {
-  EvType, GameSim, getMap, MatchConfig, DEFAULT_MATCH, Writer, encodeSnapshot, SimEvent, ServerMsg, RoomInfo, WeaponId, MAPS, BotSkill, Cosmetics,
+  ROYALE_MAX, ROYALE_MAP, ROYALE_SECONDS, EvType, GameSim, getMap, MatchConfig, DEFAULT_MATCH, Writer, encodeSnapshot, SimEvent, ServerMsg, RoomInfo, WeaponId, MAPS, BotSkill, Cosmetics,
 } from '@vr/shared';
 
 export const MAX_PLAYERS = 12;
@@ -21,6 +21,11 @@ export interface Client {
 }
 
 export function sanitizeCfg(c: Partial<MatchConfig>): MatchConfig {
+  if (c.mode === 'royale') return {
+    mode: 'royale', mapId: ROYALE_MAP, scoreLimit: 0, timeLimit: ROYALE_SECONDS, intermission: 12,
+    bots: Math.min(ROYALE_MAX, Math.max(0, Math.round(Number(c.bots) || 0))),
+    botSkill: c.botSkill === 0 || c.botSkill === 2 ? c.botSkill : 1,
+  };
   const mapId = typeof c.mapId === 'string' && MAPS[c.mapId] && MAPS[c.mapId].modes.includes((c.mode as any) ?? 'ffa') ? c.mapId : DEFAULT_MATCH.mapId;
   const mode = c.mode === 'tdm' ? 'tdm' : c.mode === 'duel' ? 'duel' : 'ffa';
   const duel = mode === 'duel';
@@ -57,10 +62,11 @@ export class Room {
   }
 
   /** Player capacity (a 1v1 room holds exactly two). */
-  get max() { return this.cfg.mode === 'duel' ? 2 : MAX_PLAYERS; }
+  get max() { return this.cfg.mode === 'royale' ? ROYALE_MAX : this.cfg.mode === 'duel' ? 2 : MAX_PLAYERS; }
   get humanCount() { return this.clients.size; }
 
   join(c: Client, loadout: [WeaponId, WeaponId], cos?: Cosmetics): boolean {
+    if (this.cfg.mode === 'royale' && !this.sim.royaleLobby) return false;
     if (this.clients.size >= this.max) return false;
     // make room by removing a bot if full
     if (this.sim.players.size >= this.max) {
@@ -77,18 +83,31 @@ export class Room {
     return true;
   }
 
+  startRoyale(c: Client) {
+    // Insertion order transfers hosting to the next human when the host leaves.
+    if (this.clients.values().next().value !== c) return false;
+    return this.sim.startRoyale();
+  }
+
   leave(c: Client) {
     if (!this.clients.has(c.id)) return;
     this.clients.delete(c.id);
     this.sim.removePlayer(c.id);
     c.room = null;
-    if (this.clients.size === 0) this.emptySince = Date.now();
+    if (this.clients.size === 0) {
+      this.emptySince = Date.now();
+      if (this.cfg.mode === 'royale') {
+        this.sim.restart();
+        this.pendingEvents.length = 0;
+      }
+    }
     this.balanceBots();
     this.broadcastRoster();
   }
 
   /** Keep the lobby at least `cfg.bots` strong by filling with bots. */
   private balanceBots() {
+    if (this.cfg.mode === 'royale' && !this.sim.royaleLobby) return;
     const target = Math.min(this.cfg.bots, this.max);
     const players = [...this.sim.players.values()].filter((p) => !p.isDummy);
     const bots = players.filter((p) => p.isBot);
@@ -100,7 +119,9 @@ export class Room {
   }
 
   tick() {
+    const waiting = this.sim.royaleLobby;
     this.sim.step();
+    if (!waiting && this.sim.royaleLobby) this.balanceBots();
     for (const e of this.sim.events) this.pendingEvents.push(e);
     if (++this.rosterT >= 60 || this.sim.events.some(e => e.t === EvType.Phase)) {
       this.rosterT = 0;

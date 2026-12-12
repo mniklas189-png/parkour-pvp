@@ -6,6 +6,7 @@ import { WEAPONS } from '../weapons/defs';
 import type { GameSim } from '../game/sim';
 import type { InputCmd, PlayerEntity, BotSkill } from '../game/types';
 import { nearestNode, findPath, linkKind, Link } from './nav';
+import { stormAt } from '../game/royale';
 import { EMOTES } from '../social';
 
 interface SkillProfile { reaction: number; turnRate: number; noise: number; fov: number; headChance: number; strafe: number; sight: number }
@@ -114,8 +115,10 @@ export class BotBrain {
       }
     }
     if (tgt && !tgt.alive) { tgt = undefined; this.target = -1; }
-    const engaged = !!tgt && sim.time - this.seenT < 0.5;
+    let engaged = !!tgt && sim.time - this.seenT < 0.5;
 
+    const escape = sim.cfg.mode === 'royale' && Math.hypot(mv.pos.x, mv.pos.z) > Math.max(2, stormAt(sim.timeLeft).radius - 14);
+    if (escape) { engaged = false; this.tauntBy = this.tauntUntil = 0; }
     // ---- victory emote: stand still for it; any enemy in sight ends it (moving cancels the emote)
     if (engaged) this.tauntBy = this.tauntUntil = 0;
     else if (this.tauntUntil > sim.time) return cmd;
@@ -132,7 +135,8 @@ export class BotBrain {
       this.replanT = 2.5 + this.rand() * 1.5;
       const from = nearestNode(nav, mv.pos);
       let goal = -1;
-      if (this.target >= 0 && !engaged) goal = nearestNode(nav, this.lastSeenPos);
+      if (escape) goal = nearestNode(nav, v3(0,0,0));
+      else if (this.target >= 0 && !engaged) goal = nearestNode(nav, this.lastSeenPos);
       if (goal < 0) {
         // hunt the nearest enemy loosely, or roam
         let hunt: PlayerEntity | undefined, hd = Infinity;
