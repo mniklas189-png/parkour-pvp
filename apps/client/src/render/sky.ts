@@ -26,7 +26,7 @@ export function createSky(theme: ThemeDef): THREE.Mesh {
       void main(){
         vec3 d = normalize(vDir);
         float h = d.y;
-        vec3 col = h > 0.0 ? mix(horizon, top, pow(clamp(h,0.0,1.0), 0.55)) : mix(horizon, bottom, pow(clamp(-h,0.0,1.0), 0.4));
+        vec3 col = h > 0.0 ? mix(horizon, top, pow(clamp(h,0.0,1.0), 0.78)) : mix(horizon, bottom, pow(clamp(-h,0.0,1.0), 0.4));
         float s = max(dot(d, sunDir), 0.0);
         // stratified cloud deck projected onto a plane; lit from the sun side, fades toward the horizon
         if (h > 0.0) {
@@ -38,7 +38,7 @@ export function createSky(theme: ThemeDef): THREE.Mesh {
         }
         // horizon haze band
         col = mix(col, horizon, (1.0 - smoothstep(0.0, 0.08, abs(h))) * 0.35);
-        col += sunColor * (pow(s, 900.0) * 6.0 + pow(s, 24.0) * 0.18 + pow(s, 4.0) * 0.06);
+        col += sunColor * (smoothstep(.995, .996, s) * 3.8 + pow(s, 135.0) * .75 + pow(s, 24.0) * 0.18 + pow(s, 4.0) * 0.06);
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }`,

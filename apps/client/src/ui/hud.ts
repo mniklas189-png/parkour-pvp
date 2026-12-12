@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { MapDef, ModeId, RosterEntry, WEAPONS, WeaponId, MAX_HEALTH, MoveState } from '@vr/shared';
+import { emoteIcon } from './emoteIcons';
+import { EMOTES, MapDef, ModeId, RosterEntry, WEAPONS, WeaponId, MAX_HEALTH, MoveState } from '@vr/shared';
 import { h, clear, fmtTime } from './dom';
 import { settings } from '../engine/settings';
-import { ICONS } from './icons';
 
 export interface HudState {
   hp: number; alive: boolean; respawnT: number;
@@ -13,7 +13,7 @@ export interface HudState {
   ping: number; fps: number; drawCalls: number; tris: number; scale: number;
   trialTime: number; trialCp: number; trialTotal: number;
   dps: number; debug: string;
-  weaponSlots: [WeaponId, WeaponId]; active: number;
+  weaponSlots: WeaponId[]; active: number; emoting: boolean;
   wallrun: number; airJumps: number;
 }
 
@@ -80,6 +80,7 @@ export class Hud {
         h('div', { class: 'hp-bar' }, r('hpFill', h('div', { class: 'hp-fill' })), r('hpGhost', h('div', { class: 'hp-ghost' }))),
         h('div', { class: 'move-row' },
           r('jumpPips', h('div', { class: 'pips' }, h('i'))),
+          r('runState', h('span', { class: 'run-state' })),
           r('wallBar', h('div', { class: 'wall-bar' }, h('div'))),
           r('speed', h('div', { class: 'speed mono' }, '')),
         ),
@@ -88,8 +89,8 @@ export class Hud {
         h('div', { class: 'ammo' }, r('mag', h('span', { class: 'mag mono' }, '28')), r('magSize', h('span', { class: 'mag-size mono' }, '/28'))),
         r('wname', h('div', { class: 'wname' }, 'KESTREL')),
         r('reload', h('div', { class: 'reload-bar' }, h('div'))),
-        r('wslots', h('div', { class: 'wslots' })),
       )),
+      r('wslots', h('div', { class: 'hotbar', role: 'group', 'aria-label': 'Weapons' })),
       r('waypoint', h('div', { class: 'waypoint hidden' }, r('wpLabel', h('b')), r('wpDist', h('span', { class: 'mono' })))),
       r('death', h('div', { class: 'death hidden' },
         h('div', { class: 'death-title' }, 'ELIMINATED'),
@@ -169,25 +170,41 @@ export class Hud {
 
   // ---------------------------------------------------------------- emote wheel
   private wheelItems: HTMLElement[] = [];
-  showWheel(names: string[] | null, sel = -1, onPick?: (i: number) => void) {
+  private wheelPick?: (i: number) => void;
+  onSlot?: (i: number) => void;
+
+  showWheel(pick: (i: number) => void, device: string) {
     const w = this.els.wheel;
-    if (!names) { w.classList.add('hidden'); return; }
-    if (!this.wheelItems.length || this.wheelItems.length !== names.length) {
-      clear(w);
-      this.wheelItems = names.map((n, i) => {
-        const a = -Math.PI / 2 + (i / names.length) * Math.PI * 2;
-        const el = h('button', { class: 'ew-item', role: 'menuitem', style: `left:calc(50% + ${Math.cos(a) * 118}px);top:calc(50% + ${Math.sin(a) * 118}px)` },
-          h('span', { class: 'ew-key' }, String(i + 1)), h('span', null, n));
-        el.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); this.wheelPick?.(i); });
+    this.wheelPick = pick;
+    if (!this.wheelItems.length) {
+      this.wheelItems = EMOTES.map((em, i) => {
+        const name = em.name;
+        const el = h('button', { class: 'ew-item', role: 'menuitem', 'aria-label': name,
+          style: '--angle:' + i * 60 + 'deg', onclick: () => this.wheelPick?.(i) },
+          h('span', { class: 'ew-content' },
+            h('i', { innerHTML: emoteIcon(em.id) }),
+            h('span', { class: 'ew-label' }, h('kbd', null, String(i + 1)), name)));
+        el.addEventListener('pointerenter', () => { if (!document.pointerLockElement) this.highlightEmote(i); });
         return el;
       });
-      w.append(h('div', { class: 'ew-ring' }), ...this.wheelItems, h('div', { class: 'ew-center' }, 'EMOTE'));
+      this.els.wheelTitle = h('b', { 'aria-live': 'polite' });
+      this.els.wheelHint = h('small');
+      w.append(h('div', { class: 'ew-ring' }, ...this.wheelItems,
+        h('button', { class: 'ew-center', 'aria-label': 'Cancel emote', onclick: () => this.wheelPick?.(-1) },
+          this.els.wheelTitle, this.els.wheelHint)));
+      w.addEventListener('click', e => { if (e.target === w) this.wheelPick?.(-1); });
     }
-    this.wheelPick = onPick;
-    this.wheelItems.forEach((el, i) => el.classList.toggle('on', i === sel));
+    this.els.wheelHint.textContent = device === 'touch' ? 'Tap to pick' : device === 'pad' ? 'Right stick' : 'Mouse or 1–6';
+    this.highlightEmote(-1);
     w.classList.remove('hidden');
   }
-  private wheelPick?: (i: number) => void;
+
+  highlightEmote(sel: number) {
+    this.wheelItems.forEach((el, i) => el.classList.toggle('on', sel === i));
+    this.els.wheelTitle.textContent = EMOTES[sel]?.name ?? 'Emotes';
+  }
+
+  hideWheel() { this.wheelPick = undefined; this.els.wheel.classList.add('hidden'); }
 
   /** Team colours are user-configurable (colorblind presets) and drive every friend/enemy cue. */
   applyTeamColors() {
@@ -210,6 +227,18 @@ export class Hud {
 
   setMode(mode: ModeId, map: MapDef) {
     this.mode = mode;
+    this.lastState = {};
+    this.roster = [];
+    this.localId = -1;
+    this.els.lastHit.textContent = this.els.lastDist.textContent = '—';
+    this.els.trialSub.textContent = 'Move to start';
+    for (const key of ['waypoint','death','banner','wheel']) this.els[key].classList.add('hidden');
+    for (const key of ['hit','kill']) this.els[key].classList.remove('on');
+    for (const list of [this.cues, this.indicators, this.dmgNums]) {
+      list.forEach(item => item.el.remove());
+      list.length = 0;
+    }
+    clear(this.els.notices);
     this.els.trial.classList.toggle('hidden', mode !== 'trial');
     this.trialRows.classList.toggle('hidden', mode !== 'trial');
     this.els.range.classList.toggle('hidden', mode !== 'range');
@@ -222,6 +251,10 @@ export class Hud {
   }
 
   setRoster(list: RosterEntry[], localId: number, mode: ModeId) {
+    if (this.roster.find(e => e.id === this.localId)?.team !== list.find(e => e.id === localId)?.team ||
+        (mode === 'duel' && this.roster.find(e => e.id !== this.localId)?.name !== list.find(e => e.id !== localId)?.name)) {
+      delete this.lastState.scores;
+    }
     this.roster = list; this.localId = localId; this.mode = mode;
     if (!this.board.classList.contains('hidden')) this.renderBoard();
   }
@@ -239,7 +272,7 @@ export class Hud {
         const ls = this.roster.filter((e) => e.team === t);
         this.board.appendChild(h('div', { class: `sb-team t${t}` }, h('div', { class: 'sb-title' }, t === 0 ? 'TEAM VOLT' : 'TEAM EMBER'), head.cloneNode(true), ...ls.map(row)));
       }
-    } else this.board.appendChild(h('div', { class: 'sb-team' }, h('div', { class: 'sb-title' }, 'FREE FOR ALL'), head, ...this.roster.map(row)));
+    } else this.board.appendChild(h('div', { class: 'sb-team' }, h('div', { class: 'sb-title' }, { ffa: 'FREE FOR ALL', trial: 'TIME TRIALS', duel: '1V1 DUEL', range: 'PRACTICE RANGE' }[this.mode]), head, ...this.roster.map(row)));
   }
 
   hitmarker(head: boolean, killed: boolean) {
@@ -335,10 +368,10 @@ export class Hud {
     const el = this.els.waypoint;
     if (!pos) { el.classList.add('hidden'); return; }
     proj.copy(pos).project(cam);
-    const behind = proj.z > 1;
-    let x = (proj.x * 0.5 + 0.5) * window.innerWidth, y = (-proj.y * 0.5 + 0.5) * window.innerHeight;
-    if (behind) { x = window.innerWidth - x; y = window.innerHeight - 40; }
-    x = Math.max(40, Math.min(window.innerWidth - 40, x)); y = Math.max(60, Math.min(window.innerHeight - 60, y));
+    const behind = proj.z > 1 || proj.z < -1;
+    let x = (proj.x * 0.5 + 0.5) * (window.innerWidth / settings.uiScale), y = (-proj.y * 0.5 + 0.5) * (window.innerHeight / settings.uiScale);
+    if (behind) { x = (window.innerWidth / settings.uiScale) - x; y = (window.innerHeight / settings.uiScale) - 40; }
+    x = Math.max(40, Math.min((window.innerWidth / settings.uiScale) - 40, x)); y = Math.max(60, Math.min((window.innerHeight / settings.uiScale) - 60, y));
     el.classList.remove('hidden');
     el.style.transform = `translate(${x}px, ${y}px)`;
     this.els.wpLabel.textContent = label;
@@ -367,26 +400,42 @@ export class Hud {
     this.els.hpFill.style.transform = `scaleX(${hp / MAX_HEALTH})`;
     this.els.vitals.classList.toggle('low', hp < 50 && s.alive);
     this.els.vignette.style.opacity = String(s.alive ? Math.max(0, (70 - hp) / 70) * 0.9 : 0);
-    this.set('speed', settings.showSpeed ? `${s.speed.toFixed(1)} m/s` : '');
+    this.set('runState', ['','AIR','SLIDE','WALL RUN','MANTLE'][s.state] ?? '');
+    this.set('speed', settings.showSpeed || this.mode === 'trial' ? `${s.speed.toFixed(1)} m/s` : '');
     this.els.jumpPips.classList.toggle('spent', s.airJumps <= 0);
     this.els.wallBar.classList.toggle('on', s.wallrun >= 0);
     if (s.wallrun >= 0) (this.els.wallBar.firstChild as HTMLElement).style.transform = `scaleX(${s.wallrun})`;
     // speed lines at high speed
     this.els.speedlines.style.opacity = String(settings.reduceMotion ? 0 : Math.max(0, Math.min(1, (s.speed - 11) / 8)) * 0.8);
     // weapon
-    this.set('mag', String(s.mag));
-    this.set('magSize', `/${s.magSize}`);
+    const melee = s.cls === 'MELEE';
+    this.set('mag', melee ? '∞' : String(s.mag));
+    this.set('magSize', melee ? '' : `/${s.magSize}`);
     this.set('wname', s.weapon);
-    this.els.weapon.classList.toggle('empty', s.mag === 0);
+    this.els.weapon.classList.toggle('empty', !melee && s.mag === 0);
     this.els.weapon.classList.toggle('low', s.mag > 0 && s.mag <= Math.ceil(s.magSize * 0.25));
     this.els.reload.classList.toggle('on', s.reload);
     if (s.reload) (this.els.reload.firstChild as HTMLElement).style.transform = `scaleX(${s.reloadK})`;
-    const slotKey = s.weaponSlots.join(',') + s.active;
+    const keys = [settings.keys.slot1, settings.keys.slot2, settings.keys.slot3];
+    const slotKey = s.weaponSlots.join(',') + keys.join(',');
     if (this.lastState.slots !== slotKey) {
       this.lastState.slots = slotKey;
       clear(this.els.wslots);
-      s.weaponSlots.forEach((w, i) => this.els.wslots.appendChild(h('span', { class: i === s.active ? 'on' : '' }, h('kbd', null, String(i + 1)), WEAPONS[w].name)));
+      s.weaponSlots.forEach((id, i) => {
+        const src = import.meta.env.BASE_URL + (id === 'knife' ? 'flux.svg' : 'models/thumbs/' + id + '.webp');
+        this.els.wslots.appendChild(h('button', { class: 'hot-slot', 'aria-label': WEAPONS[id].name,
+          onclick: () => this.onSlot?.(i) },
+          h('kbd', null, keys[i].replace(/^(Digit|Key)/, '')),
+          h('img', { alt: '', src, draggable: 'false' }),
+          h('span', null, WEAPONS[id].name.replace(' SIDEARM', ''))));
+      });
+      delete this.lastState.active;
     }
+    if (this.lastState.active !== String(s.active)) {
+      this.lastState.active = String(s.active);
+      Array.from(this.els.wslots.children).forEach((el, i) => el.setAttribute('aria-pressed', String(i === s.active)));
+    }
+    this.root.classList.toggle('emoting', s.emoting);
     // crosshair
     const c = settings.crosshair;
     const gap = c.gap + (c.dynamic ? Math.min(60, s.spreadPx) : 0);
@@ -401,7 +450,7 @@ export class Hud {
       if (this.mode === 'tdm' || this.mode === 'duel') sc = `${s.teamScores[0]}|${s.teamScores[1]}`;
       else {
         const me = this.roster.find((e) => e.id === this.localId);
-        const lead = this.roster.find((e) => e.id !== this.localId);
+        const lead = this.roster[0];
         sc = `${me?.kills ?? 0}|${lead?.kills ?? 0}`;
       }
       if (this.lastState.scores !== sc) {
@@ -439,11 +488,11 @@ export class Hud {
       d.pos.y += dt * 0.8;
       if (cam) {
         proj.copy(d.pos).project(cam);
-        if (proj.z < 1) d.el.style.transform = `translate(${(proj.x * 0.5 + 0.5) * window.innerWidth}px, ${(-proj.y * 0.5 + 0.5) * window.innerHeight}px)`;
+        d.el.hidden = proj.z >= 1;
+        if (proj.z < 1) d.el.style.transform = `translate(${(proj.x * 0.5 + 0.5) * (window.innerWidth / settings.uiScale)}px, ${(-proj.y * 0.5 + 0.5) * (window.innerHeight / settings.uiScale)}px)`;
       }
       d.el.style.opacity = String(Math.min(1, d.t * 3));
       if (d.t <= 0) { d.el.remove(); this.dmgNums.splice(i, 1); }
     }
   }
 }
-void ICONS;

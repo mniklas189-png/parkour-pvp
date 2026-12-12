@@ -101,6 +101,8 @@ export class TouchControls {
     this.stick.style.opacity = '';
   }
 
+  clearAim() { this.adsLatched = false; this.updateButtons(); }
+
   private reset() {
     this.stickId = -1; this.lookTouches.clear(); this.held.clear(); this.adsLatched = false;
     this.input.touch.moveX = 0; this.input.touch.moveY = 0; this.input.touch.buttons = 0; this.input.touch.sprint = false;

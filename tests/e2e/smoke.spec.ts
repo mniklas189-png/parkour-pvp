@@ -74,14 +74,17 @@ test('touch controls appear on mobile', async ({ page }, info) => {
   await page.evaluate(() => (window as any).__vr.startLocal({ mode: 'trial', mapId: 'urban', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1 }));
   await page.waitForTimeout(1000);
   await expect(page.locator('.touch')).toBeVisible();
+  const toolbar = (await page.locator('.t-top').boundingBox())!;
+  const ammo = (await page.locator('.ammo').boundingBox())!;
+  expect(toolbar.y + toolbar.height).toBeLessThanOrEqual(ammo.y);
+  expect(toolbar.x + toolbar.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   for (const label of ['JUMP', 'SLIDE', 'AIM', 'RESET']) await expect(page.locator('.t-btn', { hasText: label })).toBeVisible();
-  // jump button drives the simulation
+  // Wait for the first grounded tick, then observe the jump even on slow software renderers.
+  await page.waitForFunction(() => (window as any).__vr.session.mv.grounded);
   const y0 = await page.evaluate(() => (window as any).__vr.session.mv.pos.y);
   const box = (await page.locator('.t-btn', { hasText: 'JUMP' }).boundingBox())!;
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-  await page.waitForTimeout(150);
-  const y1 = await page.evaluate(() => (window as any).__vr.session.mv.pos.y);
-  expect(y1).toBeGreaterThan(y0 + 0.1);
+  await page.waitForFunction(y => (window as any).__vr.session.mv.pos.y > y + 0.1, y0, { timeout: 5000 });
 });
 
 test('desktop mouse turns the camera during ADS and draws after resolution changes', async ({ page }, info) => {
@@ -240,5 +243,78 @@ test('chat and emotes in an offline match', async ({ page }, info) => {
   await page.keyboard.down('KeyW');
   await page.waitForFunction(() => !(window as any).__vr.session.localEmote);
   await page.keyboard.up('KeyW');
+  expect(errors).toEqual([]);
+});
+
+test('trial starts facing the course, pauses and clears markers on mode change', async ({page}, info) => {
+  test.skip(info.project.name !== 'desktop', 'desktop pause controls');
+  const errors = await boot(page);
+  await page.evaluate(() => {
+    const game = (window as any).__vr;
+    game.startLocal({ mode: 'trial', mapId: 'urban', bots: 0, botSkill: 0, scoreLimit: 0, timeLimit: 0 });
+    game.resumeNow();
+  });
+  await expect(page.locator('.waypoint')).toBeVisible();
+  const state = await page.evaluate(() => {
+    const game = (window as any).__vr, s = game.session;
+    game.togglePause(true);
+    return { tick: s.latest.tick, yaw: s.viewYaw, bounds: s.checkpoint.box.scale.toArray(), expected: s.t.map.trial.checkpoints[0].s };
+  });
+  expect(state.yaw).toBeCloseTo(Math.PI / 2);
+  expect(state.bounds).toEqual(state.expected);
+  await page.keyboard.press('KeyW');
+  expect(await page.evaluate(() => (window as any).__vr.session.latest.tick)).toBe(state.tick);
+  await page.getByRole('button', { name: /Leave match/ }).click();
+  await page.getByRole('button', { name: /Play/ }).click();
+  await page.getByRole('button', { name: /Practice Range/ }).click();
+  await expect(page.locator('.hud-range')).toBeVisible();
+  await expect(page.locator('.waypoint')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('hotbar and emote wheel keep their controls separate', async ({ page }, info) => {
+  const errors = await boot(page);
+  await page.getByRole('button', { name: /Play/ }).click();
+  await page.getByRole('button', { name: /Practice Range/ }).click();
+  const active = page.locator('.hot-slot[aria-pressed=true]');
+  await expect(page.locator('.hot-slot')).toHaveCount(3);
+  const mobile = info.project.name === 'mobile';
+  if (mobile) {
+    await page.locator('.hot-slot').last().tap();
+  } else {
+    await page.waitForFunction(() => !!document.pointerLockElement);
+    await page.mouse.wheel(0, -100);
+  }
+  await expect(active).toHaveText(/FLUX KNIFE/);
+  await page.waitForFunction(() => {
+    const s = (window as any).__vr.session;
+    return s.vm.rigs.get('knife')?.root.visible && s.ws.switchT === 0;
+  });
+  if (mobile) {
+    await page.getByRole('button', { name: 'Emotes' }).tap();
+    await page.getByRole('menuitem', { name: 'Dance' }).tap();
+  } else {
+    await page.mouse.wheel(0, 100);
+    await expect(active).toHaveText(/KESTREL/);
+    await page.keyboard.press('Digit3');
+    await expect(active).toHaveText(/FLUX KNIFE/);
+    await page.keyboard.press('KeyB');
+    await page.mouse.wheel(0, 100);
+    await expect(page.locator('.ew-item.on')).toHaveAttribute('aria-label', 'Wave');
+    // Simulate a downward raw mouse delta under pointer lock, then click to confirm.
+    await page.evaluate(() => document.dispatchEvent(new MouseEvent('mousemove', { movementY: 62 })));
+    await expect(page.locator('.ew-item.on')).toHaveAttribute('aria-label', 'Dance');
+    await page.mouse.down();
+    await page.mouse.up();
+  }
+  await page.waitForFunction(() => {
+    const s = (window as any).__vr.session;
+    return s.localEmote?.e === 3 && s.players.isEmoting(s.t.localId);
+  });
+  await expect(page.locator('.emote-wheel')).toBeHidden();
+  expect(await page.evaluate(() => {
+    const s = (window as any).__vr.session;
+    return [s.ws.active, s.ws.shotCounter];
+  })).toEqual([2, 0]);
   expect(errors).toEqual([]);
 });

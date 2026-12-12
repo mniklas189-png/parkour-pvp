@@ -8,7 +8,7 @@ import { Cosmetics } from '../cosmetics';
  * Wire protocol. Hot-path messages (inputs, snapshots) are compact binary;
  * rare control messages are JSON text frames.
  */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 export const MSG_INPUT = 1;
 export const MSG_SNAPSHOT = 2;
 
@@ -120,6 +120,7 @@ function readMove(r: Reader, m: PlayerMove) {
   }
 }
 function writeWs(w: Writer, s: WeaponState) {
+  // The fixed third slot has no mutable ammo or loadout data.
   w.u8(WEAPON_IDS.indexOf(s.slots[0])); w.u8(WEAPON_IDS.indexOf(s.slots[1]));
   w.u8(s.mags[0]); w.u8(s.mags[1]); w.u8(s.active);
   w.f64(s.cooldown); w.f64(s.reload); w.f64(s.switchT); w.u8(s.burstLeft); w.u16(s.shotIndex);
@@ -127,7 +128,7 @@ function writeWs(w: Writer, s: WeaponState) {
 }
 function readWs(r: Reader, s: WeaponState) {
   s.slots[0] = WEAPON_IDS[r.u8()]; s.slots[1] = WEAPON_IDS[r.u8()];
-  s.mags[0] = r.u8(); s.mags[1] = r.u8(); s.active = r.u8() as 0 | 1;
+  s.mags[0] = r.u8(); s.mags[1] = r.u8(); s.active = r.u8() as WeaponState['active'];
   s.cooldown = r.f64(); s.reload = r.f64(); s.switchT = r.f64(); s.burstLeft = r.u8(); s.shotIndex = r.u16();
   s.bloom = r.f64(); s.ads = r.f64(); s.shotCounter = r.u32(); s.sinceShot = r.f64(); s.fireQueued = r.f64();
 }

@@ -337,17 +337,21 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
   // --- crouch / uncrouch (in air: keep head fixed, lift feet) ---
   if (wantCrouch && !s.crouched) {
     s.crouched = true;
-    if (!s.grounded && s.state !== MoveState.WallRun) {
+    if (!s.grounded) {
       tmpA.x = s.pos.x; tmpA.y = s.pos.y + (C.standHeight - C.crouchHeight); tmpA.z = s.pos.z;
       world.trace(tr, s.pos, tmpA, HULL_MINS, HULL_CROUCH);
       s.pos.y = tr.end.y;
     }
   } else if (!wantCrouch && s.crouched && s.state !== MoveState.Slide) {
-    if (canStand(world, s, s.pos)) s.crouched = false;
-    else if (!s.grounded) {
+    // Undo the airborne foot lift before expanding the hull. Stop at any ledge
+    // underfoot so a crouch jump can still land on top of it.
+    tmpB.x = s.pos.x; tmpB.y = s.pos.y; tmpB.z = s.pos.z;
+    if (!s.grounded) {
       tmpA.x = s.pos.x; tmpA.y = s.pos.y - (C.standHeight - C.crouchHeight); tmpA.z = s.pos.z;
-      if (canStand(world, s, tmpA)) { s.pos.y = tmpA.y; s.crouched = false; }
+      world.trace(tr, s.pos, tmpA, HULL_MINS, HULL_CROUCH);
+      tmpB.y = tr.end.y;
     }
+    if (canStand(world, s, tmpB)) { s.pos.y = tmpB.y; s.crouched = false; }
   }
 
   const wasGrounded = s.grounded;
@@ -377,6 +381,7 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
       s.vel.y = gb.def.pad ?? 14;
       if (gb.def.padDir) { s.vel.x = gb.def.padDir[0]; s.vel.z = gb.def.padDir[1]; }
       s.grounded = false; s.state = MoveState.Air; s.airJumps = C.airJumps; s.hasLastWall = false;
+      s.jumpBuffer = 0; s.coyote = 0;
       s.events |= MEV.PAD;
     }
   }

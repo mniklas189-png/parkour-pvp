@@ -310,6 +310,7 @@ export class GameSim {
     const frozen = inputFrozen(this.cfg.mode, this.phase, this.roundT);
     if (this.cfg.mode === 'trial' && (cmd.buttons & BTN.USE) && !(p.mv.prevButtons & BTN.USE)) {
       this.resetTrial(p);
+      p.mv.prevButtons |= BTN.USE;
       return;
     }
     this.shots.length = 0;
@@ -363,11 +364,13 @@ export class GameSim {
       }
       ends.push(shot.origin.x + dir.x * best, shot.origin.y + dir.y * best, shot.origin.z + dir.z * best);
       if (victim) {
+        if (d.slot === 'melee') zone = HitZone.Body;
         const dmg = shotDamage(d, best, zone);
         const e = dmgBy.get(victim);
         const pt = { x: shot.origin.x + dir.x * best, y: shot.origin.y + dir.y * best, z: shot.origin.z + dir.z * best };
         if (e) { e.dmg += dmg; if (zone === HitZone.Head) e.zone = HitZone.Head; }
         else dmgBy.set(victim, { dmg, zone, pt });
+        if (d.slot === 'melee') break;
       }
     }
     this.events.push({ t: EvType.Shot, id: p.id, weapon: shot.weapon, ox: shot.origin.x, oy: shot.origin.y, oz: shot.origin.z, ends, seed: shot.seed });

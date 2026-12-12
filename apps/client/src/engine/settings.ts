@@ -6,7 +6,7 @@ export type CrosshairStyle = 'cross' | 'dot' | 'circle' | 'chevron';
 
 export interface Keybinds {
   forward: string; back: string; left: string; right: string;
-  jump: string; crouch: string; sprint: string; reload: string; swap: string; slot1: string; slot2: string;
+  jump: string; crouch: string; sprint: string; reload: string; swap: string; slot1: string; slot2: string; slot3: string;
   use: string; scoreboard: string; pause: string; inspect: string; emote: string; chat: string;
 }
 
@@ -85,7 +85,7 @@ export interface Settings {
 
 export const DEFAULT_KEYS: Keybinds = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD',
-  jump: 'Space', crouch: 'KeyC', sprint: 'ShiftLeft', reload: 'KeyR', swap: 'KeyQ', slot1: 'Digit1', slot2: 'Digit2',
+  jump: 'Space', crouch: 'KeyC', sprint: 'ShiftLeft', reload: 'KeyR', swap: 'KeyQ', slot1: 'Digit1', slot2: 'Digit2', slot3: 'Digit3',
   use: 'KeyF', scoreboard: 'Tab', pause: 'Escape', inspect: 'KeyT', emote: 'KeyB', chat: 'Enter',
 };
 
@@ -97,7 +97,7 @@ export const DEFAULT_SETTINGS: Settings = {
   padSensitivity: 1.0, padDeadzone: 0.15, aimAssist: true,
   touchSensitivity: 1.0, touchOpacity: 0.55, touchScale: 1.0, gyro: false, gyroSensitivity: 1.0, touchLayout: {},
   quality: isTouch ? 'low' : 'high', fov: 103, renderScale: isTouch ? 0.8 : 1.0, dynamicResolution: true, tracers: 'off', targetFps: isTouch ? 60 : 144, fpsCap: 0,
-  shadows: !isTouch, viewBob: true, speedFov: true, showFps: true, showPing: true, showSpeed: false, renderer: 'webgl', fullscreen: false, ambientOcclusion: !isTouch, bloom: !isTouch,
+  shadows: !isTouch, viewBob: true, speedFov: true, showFps: true, showPing: true, showSpeed: true, renderer: 'webgl', fullscreen: false, ambientOcclusion: !isTouch, bloom: !isTouch,
   masterVolume: 0.8, sfxVolume: 0.9, musicVolume: 0.5, hitSoundVolume: 0.8,
   crosshair: { style: 'cross', color: '#f2f0eb', size: 7, gap: 4, thickness: 2, outline: true, dot: false, dynamic: true, opacity: 1 },
   playerName: '', loadout: ['kestrel', 'p9'], damageNumbers: true, colorblind: 'off', reduceMotion: typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches, tutorialSeen: false,
@@ -122,7 +122,7 @@ function deepMerge<T>(base: T, over: any): T {
 function load(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return deepMerge(DEFAULT_SETTINGS, JSON.parse(raw));
+    if (raw) return deepMerge(structuredClone(DEFAULT_SETTINGS), JSON.parse(raw));
   } catch { /* ignore */ }
   return structuredClone(DEFAULT_SETTINGS);
 }

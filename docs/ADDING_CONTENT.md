@@ -18,7 +18,7 @@ Add an entry to `FINISHES` or `SKINS` in `packages/shared/src/cosmetics.ts` (id,
 
 `art/blender/runner.py` builds the runner from rigid parts parented to named joints (`hips`, `spine`, `neck`, `shL/R`, `elL/R`, `hipL/R`, `kneeL/R`), merges each segment into one mesh, decimates it to roughly 7k triangles and bakes the detail atlas:
 `~/.local/opt/blender/blender -b --factory-startup --python art/blender/runner.py -- --render`.
-Skins recolour the `Armor`, `ArmorDark`, `Suit` and `SuitDark` materials. `Accent` and `Visor` take the team colour.
+The client adds the helmet, scarf and racing armour to the cached rig in `apps/client/src/render/runner.ts`. Preserve the joint names when exporting the model. Skins recolour the `Armor`, `ArmorDark`, `Suit` and `SuitDark` materials. `Accent` and `Visor` take the team colour.
 
 ## Detail bake (all Blender models)
 
@@ -31,7 +31,7 @@ Skins recolour the `Armor`, `ArmorDark`, `Suit` and `SuitDark` materials. `Accen
 ## A new map
 1. Create `packages/shared/src/maps/<name>.ts` exporting a `MapDef`. Build it with the kit in `maps/kit.ts` (`box`, `ramp`, `wall` with openings, `stairs`, `tower`, `catwalk`, `container`, `pad`, `lamp`, `car`, `tree`, …). Positions are the footprint centre with `y` = bottom of the brush.
 2. Register it in `maps/index.ts`.
-3. Provide `spawns` (with `team: 0 | 1` for TDM), an optional `trial` (ordered checkpoint volumes and medal times), `theme` (sky, fog, lighting and palette overrides), and `menuCam` (camera path for the menu backdrop).
+3. Provide `spawns` (with `team: 0 | 1` for TDM), an optional `trial` (ordered checkpoint volumes and medal times), `theme` (sky, fog, lighting and palette overrides), and `menuCam` (camera path for benchmarks and screenshots). For maps in the match picker, save a landscape preview to `apps/client/public/maps/<id>.webp`.
 4. Run `npm run validate:maps`. It flags floating brushes (mark intentional ones `BF.HANGING`), spawns inside geometry or without ground, too few team spawns, and areas bots can't reach.
 5. Brush flags: `DECOR` (render only), `NO_WALLRUN`, `JUMPPAD` (+`pad`, `padDir`), `BULLET_PASS`, `PLAYER_CLIP` + `INVISIBLE` (boundaries).
 

@@ -1,3 +1,5 @@
+import { fluxKnife } from './flux';
+import { addBracers, buildRunnerArmor } from './runner';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
@@ -29,8 +31,9 @@ export const lensMaterial = new THREE.MeshStandardMaterial({
 export function loadWeapon(id: WeaponId): Promise<THREE.Group> {
   let p = cache.get(id);
   if (!p) {
-    p = getLoader().loadAsync(`${BASE}models/weapons/${id}.glb`).then((g) => {
+    p = id === 'knife' ? Promise.resolve(fluxKnife(true)) : getLoader().loadAsync(`${BASE}models/weapons/${id}.glb`).then((g) => {
       const root = g.scene;
+      addBracers(root);
       root.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh) return;
@@ -69,6 +72,7 @@ export function tpWeaponIfReady(id: WeaponId): THREE.Group | null {
   const c = tpCache.get(id);
   if (c && c !== 'loading') return c;
   if (!c) {
+    if (id === 'knife') { const model = fluxKnife(false); tpCache.set(id, model); return model; }
     tpCache.set(id, 'loading');
     getLoader().loadAsync(`${BASE}models/weapons/${id}_tp.glb`).then((g) => {
       g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; } });
@@ -85,6 +89,7 @@ export function loadRunner(): Promise<THREE.Group> {
   if (!runnerP) {
     runnerP = getLoader().loadAsync(`${BASE}models/runner.glb`).then((g) => {
       g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; m.frustumCulled = false; } });
+      buildRunnerArmor(g.scene);
       runnerReady = g.scene;
       return g.scene;
     });

@@ -3,6 +3,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { WeaponId } from '@vr/shared';
 import { loadWeapon, loadRunner } from '../render/models';
 import { applyWeaponFinish, applyCharacterSkin } from '../render/finish';
+import { settings } from '../engine/settings';
 import { equippedFinish } from '../game/shop';
 
 /**
@@ -22,6 +23,8 @@ export class WeaponPreview {
   private lastX = 0;
   private raf = 0;
   private alive = true;
+  private environment: THREE.WebGLRenderTarget;
+  private glow = new THREE.MeshStandardMaterial({ color: '#ff4714', emissive: '#ff4714', emissiveIntensity: 0.5, roughness: 0.2 });
   private showToken = 0;
   private ro: ResizeObserver;
 
@@ -32,7 +35,11 @@ export class WeaponPreview {
     this.r.toneMappingExposure = 1.05;
     this.r.setPixelRatio(Math.min(2, devicePixelRatio));
     const pm = new THREE.PMREMGenerator(this.r);
-    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    const room = new RoomEnvironment();
+    this.environment = pm.fromScene(room, 0.04);
+    this.scene.environment = this.environment.texture;
+    room.dispose();
+    pm.dispose();
     const key = new THREE.DirectionalLight(0xfff2e6, 2.4); key.position.set(2, 3, 2);
     const rim = new THREE.DirectionalLight(0x9fbbe0, 1.6); rim.position.set(-2, 1, -3);
     this.scene.add(key, rim, this.holder);
@@ -40,17 +47,20 @@ export class WeaponPreview {
     this.cam.lookAt(0, 0, 0);
     this.canvas.addEventListener('pointerdown', (e) => { this.dragging = true; this.lastX = e.clientX; this.canvas.setPointerCapture(e.pointerId); });
     this.canvas.addEventListener('pointermove', (e) => { if (!this.dragging) return; const dx = e.clientX - this.lastX; this.lastX = e.clientX; this.yaw += dx * 0.01; this.vel = dx * 0.01; });
-    this.canvas.addEventListener('pointerup', () => { this.dragging = false; });
+    this.canvas.addEventListener('lostpointercapture', () => { this.dragging = false; });
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(this.canvas);
-    const loop = () => {
+    let last = performance.now();
+    const loop = (now: number) => {
       if (!this.alive) return;
       this.raf = requestAnimationFrame(loop);
-      if (!this.dragging) { this.yaw += 0.004 + this.vel; this.vel *= 0.94; }
+      const frames = Math.min(4, (now - last) * .06);
+      last = now;
+      if (!this.dragging && !settings.reduceMotion) { this.yaw += frames * (.003 + this.vel); this.vel *= .94 ** frames; }
       this.holder.rotation.y = this.yaw;
       this.r.render(this.scene, this.cam);
     };
-    loop();
+    loop(last);
   }
 
   private resize() {
@@ -69,9 +79,15 @@ export class WeaponPreview {
     if (this.model) this.holder.remove(this.model);
     const m = src.clone(true);
     applyCharacterSkin(m, skin);
-    const glow = new THREE.MeshStandardMaterial({ color: '#e07a3f', emissive: '#e07a3f', emissiveIntensity: 0.5, roughness: 0.2 });
+    m.getObjectByName('scarf')!.rotation.x = -.58;
+    const glow = this.glow;
     m.traverse((o) => { const me = o as THREE.Mesh; if (!me.isMesh) return; const n = (me.material as THREE.Material).userData?.vrSrc?.name ?? (me.material as THREE.Material).name; if (n === 'Accent' || n === 'Visor') me.material = glow; });
-    for (const [n, z] of [['shL', -0.18], ['shR', 0.18]] as const) { const j = m.getObjectByName(n); if (j) j.rotation.z = z; }
+    m.getObjectByName('neck')!.rotation.y = -.16;
+    m.getObjectByName('elR')!.rotation.x = .27;
+    m.getObjectByName('elL')!.rotation.x = .12;
+    m.getObjectByName('hipL')!.rotation.x = .12;
+    m.getObjectByName('hipR')!.rotation.x = -.09;
+    for (const [n, z] of [['shL', -0.18], ['shR', 0.18], ['hipL', -.1], ['hipR', .1]] as const) { const j = m.getObjectByName(n); if (j) j.rotation.z = z; }
     const box = new THREE.Box3().setFromObject(m);
     const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
     m.position.sub(c);
@@ -109,6 +125,8 @@ export class WeaponPreview {
     this.alive = false;
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
+    this.glow.dispose();
+    this.environment.dispose();
     this.r.dispose();
   }
 }

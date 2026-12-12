@@ -19,7 +19,8 @@ describe('weapons', () => {
   it('every weapon has sane data', () => {
     for (const id of WEAPON_IDS) {
       const d = WEAPONS[id];
-      expect(d.mag).toBeGreaterThan(0);
+      if (d.slot === 'melee') expect(d.mag).toBe(0);
+      else expect(d.mag).toBeGreaterThan(0);
       expect(d.interval).toBeGreaterThan(0.03);
       expect(d.recoil.length).toBeGreaterThan(0);
       expect(d.falloffEnd).toBeGreaterThanOrEqual(d.falloffStart);
@@ -73,6 +74,7 @@ describe('weapons', () => {
     const rows: string[] = [];
     for (const id of WEAPON_IDS) {
       const d = WEAPONS[id];
+      if (d.slot === 'melee') { rows.push(d.name + '    melee'); continue; }
       const per = (dist: number) => shotDamage(d, dist, HitZone.Body) * d.pellets * (d.pellets > 1 ? 0.8 : 1);
       const ttk = (dist: number) => {
         const shots = Math.ceil(MAX_HEALTH / per(dist));

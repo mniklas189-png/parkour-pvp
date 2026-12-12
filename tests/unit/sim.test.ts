@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { GameSim, MAPS, COMBAT_MAPS, EvType } from '@vr/shared';
+import { GameSim, BTN, MAPS, COMBAT_MAPS, EvType } from '@vr/shared';
 
 describe('bot matches (headless)', () => {
   for (const map of COMBAT_MAPS()) {
@@ -41,4 +41,40 @@ describe('bot matches (headless)', () => {
     expect(tk).toBe(0);
     expect(sim.teamScores[0] + sim.teamScores[1]).toBeGreaterThan(0);
   }, 60000);
+});
+
+it('holding the trial reset key restarts only once per press', () => {
+  const sim = new GameSim(MAPS.arena, { mode: 'trial', mapId: 'arena', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 0 });
+  const p = sim.addPlayer('Runner');
+  let resets = 0;
+  for (const [seq, buttons] of [0, BTN.USE, BTN.USE, BTN.USE, 0, BTN.USE].entries()) {
+    sim.pushInput(p.id, { seq: seq + 1, viewTick: sim.tick, fwd: 0, right: 0, yaw: 0, pitch: 0, buttons });
+    sim.step();
+    resets += sim.events.filter(e => e.t === EvType.Trial && e.kind === 'reset').length;
+  }
+  expect(resets).toBe(2);
+});
+
+it('a Flux swing registers one close opponent once and respects solid walls', () => {
+  function swing(z: number, targetZ: number) {
+    const sim = new GameSim(MAPS.crucible, { mode: 'ffa', mapId: 'crucible', scoreLimit: 20, timeLimit: 300, bots: 0, botSkill: 0 });
+    const runner = sim.addPlayer('Runner'), other = sim.addPlayer('Other');
+    Object.assign(runner.mv.pos, { x: -9, y: 0, z });
+    Object.assign(other.mv.pos, { x: -9, y: 0, z: targetZ });
+    other.protectT = 0;
+    for (let seq = 1; seq <= 22; seq++) {
+      const buttons = seq === 1 ? BTN.MELEE : seq >= 18 ? BTN.FIRE | BTN.ADS | BTN.RELOAD : 0;
+      sim.pushInput(runner.id, { seq, viewTick: sim.tick, fwd: 0, right: 0, yaw: 0, pitch: -.15, buttons });
+      sim.step();
+    }
+    expect(runner.ws.active).toBe(2);
+    expect(runner.ws.ads).toBe(0);
+    expect(runner.ws.reload).toBe(0);
+    expect(runner.ws.mags).toEqual([28, 15, 0]);
+    expect(runner.shots).toBe(1);
+    return runner.damage;
+  }
+  expect(swing(0, -1.5)).toBe(75);
+  expect(swing(0, -3.5)).toBe(0);
+  expect(swing(-5.6, -7.4)).toBe(0);
 });

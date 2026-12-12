@@ -173,6 +173,7 @@ export function applyWeaponFinish(root: THREE.Object3D, wid: WeaponId, finishId:
     if (!mesh.isMesh) return;
     const swap = (mat: THREE.Material) => {
       const src = (mat.userData.vrSrc as THREE.MeshStandardMaterial | undefined) ?? (mat as THREE.MeshStandardMaterial);
+      if (mesh.parent?.name === 'bracer') return mat;
       if (!src.isMeshStandardMaterial || src.name === 'Lens' || src.transparent) return mat;
       const out = detailMaterial(src, weaponPaint(fin, src.name, wid), NEVER.has(src.name) ? 0.45 : 0.85);
       out.userData.vrSrc = src;

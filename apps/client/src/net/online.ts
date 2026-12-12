@@ -31,12 +31,21 @@ export type JoinRequest = { kind: 'create'; cfg: Partial<MatchConfig>; public: b
 /**
  * Connects to the authoritative server and resolves once we've been placed in a room.
  */
-export function connectOnline(name: string, loadout: [WeaponId, WeaponId], req: JoinRequest, onStatus: (s: string) => void): Promise<OnlineTransport> {
+export function connectOnline(name: string, loadout: [WeaponId, WeaponId], req: JoinRequest, onStatus: (s: string) => void, signal?: AbortSignal): Promise<OnlineTransport> {
   return new Promise((resolve, reject) => {
     let ws: WebSocket;
     try { ws = new WebSocket(wsUrl()); } catch (e) { reject(new Error('Invalid server URL')); return; }
     ws.binaryType = 'arraybuffer';
     const timer = setTimeout(() => { ws.close(); reject(new Error('Server did not respond. It may be waking up — try again in a few seconds.')); }, 50000);
+    const cancel = () => {
+      clearTimeout(timer);
+      ws.onopen = ws.onmessage = null;
+      ws.close();
+      reject(new Error('Cancelled'));
+    };
+    if (signal?.aborted) { cancel(); return; }
+    signal?.addEventListener('abort', cancel, { once: true });
+    ws.onclose = () => { clearTimeout(timer); reject(new Error('Connection closed before joining.')); };
     onStatus('Connecting…');
     ws.onopen = () => {
       onStatus('Joining…');
@@ -54,6 +63,7 @@ export function connectOnline(name: string, loadout: [WeaponId, WeaponId], req: 
       if (m.t === 'error') { clearTimeout(timer); ws.close(); reject(new Error(m.msg)); }
       if (m.t === 'welcome') {
         clearTimeout(timer);
+        signal?.removeEventListener('abort', cancel);
         resolve(new OnlineTransport(ws, m.id, m.code, m.cfg, loadout));
       }
     };

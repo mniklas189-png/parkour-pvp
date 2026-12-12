@@ -32,7 +32,7 @@ const lp = (st: any, k: string, x: number, a: number) => (st[k] = (st[k] ?? 0) +
 const env = (t: number, a: number, d: number) => (t < a ? t / a : Math.exp(-(t - a) / d));
 
 interface GunVoice { body: number; decay: number; tail: number; crack: number; thump: number; gain: number }
-const GUN: Record<WeaponId, GunVoice> = {
+const GUN: Record<Exclude<WeaponId, 'knife'>, GunVoice> = {
   kestrel: { body: 0.35, decay: 0.06, tail: 0.32, crack: 0.8, thump: 110, gain: 0.85 },
   halberd: { body: 0.32, decay: 0.07, tail: 0.38, crack: 0.9, thump: 95, gain: 0.9 },
   wisp: { body: 0.45, decay: 0.04, tail: 0.2, crack: 0.6, thump: 140, gain: 0.7 },
@@ -101,6 +101,7 @@ export class AudioEngine {
     this.bufs.set('mag_in', click(500, 0.03, 22, 0.6));
     this.bufs.set('rack', synth(c, 0.25, (t, r, st) => (t < 0.08 ? lp(st, 'a', r(), 0.4) * env(t, 0.001, 0.02) : lp(st, 'b', r(), 0.6) * env(t - 0.11, 0.001, 0.025) * (t > 0.11 ? 1 : 0)), 23, 0.6));
     this.bufs.set('shell', click(1400, 0.015, 24, 0.4));
+    this.bufs.set('slash', synth(c, 0.31, (t, r, st) => (lp(st, 'a', r(), .14 + t) + .09 * Math.sin(st.ph += 2 * Math.PI * (980 - t * 2800) / SR)) * env(t, .045, .055), 17, .65));
     this.bufs.set('switch', synth(c, 0.18, (t, r, st) => lp(st, 'a', r(), 0.25) * env(t, 0.01, 0.05), 25, 0.35));
     for (let v = 0; v < 4; v++) this.bufs.set(`step_${v}`, synth(c, 0.14, (t, r, st) => lp(st, 'a', r(), 0.18 + v * 0.03) * env(t, 0.002, 0.03) + Math.sin(t * 2 * Math.PI * (70 + v * 8)) * env(t, 0.001, 0.025) * 0.6, 30 + v, 0.45));
     this.bufs.set('jump', synth(c, 0.25, (t, r, st) => lp(st, 'a', r(), 0.08 + t * 0.3) * env(t, 0.02, 0.07), 40, 0.35));

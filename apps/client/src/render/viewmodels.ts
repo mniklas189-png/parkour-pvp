@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { WeaponId, WEAPONS, MoveState, PlayerMove, WeaponState, lenXZ, MOVE } from '@vr/shared';
 import { loadWeapon } from './models';
-import { applyWeaponFinish } from './finish';
-import { equippedFinish } from '../game/shop';
+import { applyCharacterSkin, applyWeaponFinish } from './finish';
+import { wallet, equippedFinish } from '../game/shop';
 
 /**
  * First-person weapons built from the Blender GLBs (art/blender/weapons.py).
@@ -28,6 +28,7 @@ interface Tune {
 }
 
 const TUNE: Record<WeaponId, Tune> = {
+  knife: { hip: [.22, -.125, -.46], eye: .2, reticle: 'none', reticleColor: '#ffffff', kick: 0, kickRot: 0, reload: 'mag' },
   kestrel: { hip: [0.15, -0.16, -0.36], eye: 0.2, reticle: 'holo', reticleColor: '#ff5a3c', kick: 0.03, kickRot: 0.05, reload: 'mag' },
   halberd: { hip: [0.15, -0.155, -0.34], eye: 0.13, reticle: 'chevron', reticleColor: '#ffb347', kick: 0.028, kickRot: 0.045, reload: 'mag' },
   wisp: { hip: [0.15, -0.155, -0.36], eye: 0.2, reticle: 'dot', reticleColor: '#ff5a3c', kick: 0.02, kickRot: 0.032, reload: 'mag' },
@@ -77,6 +78,7 @@ function reticleTexture(kind: Reticle, color: string): THREE.Texture {
 export class ViewModel {
   readonly root = new THREE.Group();
   private rigs = new Map<WeaponId, Rig>();
+  private disposed = false;
   private loading = new Set<WeaponId>();
   private current: WeaponId | null = null;
   private flash: THREE.Mesh;
@@ -126,7 +128,16 @@ export class ViewModel {
 
   /** The reticle lives in camera space (not on the weapon) because a reflex dot sits at optical infinity. */
   attachTo(scene: THREE.Scene) { scene.add(this.root); scene.add(this.reticle); }
-  detach(scene: THREE.Scene) { scene.remove(this.root); scene.remove(this.reticle); }
+  detach(scene: THREE.Scene) {
+    this.disposed = true;
+    scene.remove(this.root, this.reticle);
+    this.flash.geometry.dispose();
+    this.reticle.geometry.dispose();
+    const flash = this.flash.material as THREE.MeshBasicMaterial;
+    flash.map?.dispose();
+    flash.dispose();
+    for (const m of this.reticleMats.values()) { m.map?.dispose(); m.dispose(); }
+  }
 
   private ensure(id: WeaponId): Rig | null {
     const rig = this.rigs.get(id);
@@ -134,8 +145,10 @@ export class ViewModel {
     if (!this.loading.has(id)) {
       this.loading.add(id);
       loadWeapon(id).then((src) => {
+        if (this.disposed) return;
         const model = src.clone(true);
         applyWeaponFinish(model, id, equippedFinish(id));
+        for (const bracer of model.getObjectsByProperty('name', 'bracer')) applyCharacterSkin(bracer, wallet.skin);
         const parts: Record<string, THREE.Object3D | undefined> = {};
         for (const n of ['body', 'mag', 'trigger', 'bolt', 'slide', 'pump', 'drum', 'hammer', 'arm_r', 'arm_l', 'sight', 'reticle', 'muzzle']) parts[n] = model.getObjectByName(n) ?? undefined;
         const base = new Map<THREE.Object3D, { p: THREE.Vector3; r: THREE.Euler }>();
@@ -175,6 +188,7 @@ export class ViewModel {
   }
 
   onFire(id: WeaponId) {
+    if (id === 'knife') { this.inspectT = -1; return; }
     const t = TUNE[id];
     this.kickZ.v += t.kick * 40;
     this.kickR.v += t.kickRot * 40;
@@ -264,6 +278,16 @@ export class ViewModel {
     const ry = this.swayX.x * 1.2 * free + (sp * 0.62 + relTilt * 0.22 + 0.04 + insA * 0.6 - insB * 0.5) * free;
     const rz = tl + (sp * 0.22 + relTilt * 0.55 + insA * 0.3 + insB * -0.5) * free;
     rig.root.rotation.set(rx, ry, rz, 'YXZ');
+
+    if (id === 'knife') {
+      const arc = Math.sin(Math.PI * ease(seg(ws.sinceShot, 0, .42))) * (1 - sw);
+      rig.root.position.x -= arc * .32;
+      rig.root.position.y += arc * .059;
+      rig.root.position.z -= arc * .13;
+      rig.root.rotation.z += arc * 1.57;
+      rig.root.rotation.y += arc * .55;
+      this.flashT = 0;
+    }
 
     // ---- trigger, slide, bolt, pump, hammer, drum
     this.triggerT = Math.max(0, this.triggerT - dt);

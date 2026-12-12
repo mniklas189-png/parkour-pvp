@@ -1,9 +1,11 @@
+import { runnerSilhouette } from '../render/runner';
+import { scenery, checkpointMarker } from '../render/scenery';
 import * as THREE from 'three';
 import {
   World, PlayerMove, WeaponState, InputCmd, Snapshot, NetPlayer, RosterEntry, EvType, SimEvent, Shot,
   newPlayerMove, newWeaponState, copyPlayerMove, copyWeaponState, simulateCmd, eyeHeight, WEAPONS, WEAPON_IDS,
   MoveState, MEV, BTN, DEG, clamp, lenXZ, MOVE, MAX_HEALTH, newTrace, MASK_SHOT, currentSpread, activeDef, HitZone, WeaponId,
-  inputFrozen, EMOTES,
+  inputFrozen, EMOTES, EMOTE_COOLDOWN,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
@@ -38,6 +40,8 @@ export class GameSession {
   readonly world: World;
   private mats: MaterialLib;
   private mapGroup: THREE.Group;
+  private decor: THREE.Group;
+  private checkpoint?: ReturnType<typeof checkpointMarker>;
   private sky: THREE.Mesh;
   readonly fx = new Effects();
   private players = new PlayerViews();
@@ -91,6 +95,8 @@ export class GameSession {
     this.mats = createMaterialLib(settings.quality, map.theme.palette, QUALITY_PRESETS[settings.quality].anisotropy);
     const shadows = r.gl.shadowMap.enabled;
     this.mapGroup = buildMapMeshes(map, this.world, this.mats, shadows);
+    this.decor = scenery(map);
+    r.scene.add(this.decor);
     this.sky = createSky(map.theme);
     r.scene.add(this.mapGroup, this.sky, this.fx.group, this.players.group);
     r.applyTheme(map.theme);
@@ -116,13 +122,20 @@ export class GameSession {
     };
     hud.clearChat();
     if (t.cfg.mode === 'trial') {
+      this.checkpoint = checkpointMarker();
+      this.decor.add(this.checkpoint.box);
       this.ghost = loadGhost(map.id);
-      this.ghostMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.35, 1.0, 4, 8), new THREE.MeshBasicMaterial({ color: '#7a9cc0', transparent: true, opacity: 0.25, depthWrite: false }));
+      this.ghostMesh = new THREE.Mesh(runnerSilhouette(), new THREE.MeshBasicMaterial({ color: '#50eaff', transparent: true, opacity: 0.38, depthWrite: false }));
       this.ghostMesh.visible = false;
       r.scene.add(this.ghostMesh);
     }
     this.seed = (t.localId * 2654435761) >>> 0;
     hud.setMode(t.cfg.mode, map);
+    // Seed prediction with the authored spawn before the first local input can overwrite its yaw.
+    if (t.sim) {
+      t.onRoster(t.sim.roster());
+      this.onSnapshot(t.sim.snapshotFor(t.localId, []));
+    }
     input.enabled = true;
   }
 
@@ -151,7 +164,7 @@ export class GameSession {
   private reconcile(you: NonNullable<Snapshot['you']>) {
     const wasAlive = this.alive;
     this.hp = you.hp; this.alive = you.alive; this.respawnT = you.respawnT;
-    if (!you.alive) { this.pending.length = 0; copyPlayerMove(this.mv, you.mv); copyWeaponState(this.ws, you.ws); return; }
+    if (!you.alive) { this.closeWheel(false); this.stopLocalEmote(); this.pending.length = 0; copyPlayerMove(this.mv, you.mv); copyWeaponState(this.ws, you.ws); return; }
     if (!wasAlive) {
       // fresh spawn: hard reset
       copyPlayerMove(this.mv, you.mv); copyWeaponState(this.ws, you.ws);
@@ -180,6 +193,11 @@ export class GameSession {
     switch (e.t) {
       case EvType.Shot: {
         if (e.id === me) break;
+        if (e.weapon === 'knife') {
+          this.players.slash(e.id);
+          audio.play3d('slash', e.ox, e.oy, e.oz, .7, 1, 3);
+          break;
+        }
         // remote tracer + flash + spatial sound
         const from = v1;
         if (!this.players.muzzlePos(e.id, from)) from.set(e.ox, e.oy - 0.2, e.oz);
@@ -251,7 +269,14 @@ export class GameSession {
           this.hud.notice(`+${got} CREDITS${isPR ? ' · NEW RECORD' : ''}`);
           audio.play('kill', 1, 1.2, 'ui');
           this.hud.trialEvent('finish', e.index, e.time, prev?.time, isPR);
-        } else if (e.kind === 'reset') { this.trialStart = -1; this.trialDone = -1; this.trialSplits = []; this.hud.trialEvent('reset', 0, 0); }
+        } else if (e.kind === 'reset') {
+          this.viewYaw = this.mv.yaw; this.viewPitch = 0;
+          this.prevPos.copy(this.curPos);
+          this.smooth.set(0, 0, 0);
+          this.roll = this.dip = this.dipV = this.fovK = 0;
+          this.eyeH = MOVE.standEye;
+          this.trialStart = -1; this.trialDone = -1; this.trialSplits = []; this.hud.trialEvent('reset', 0, 0);
+        }
         break;
       case EvType.Phase:
         if (e.phase === 'ended') this.finish(e.winner, e.winnerTeam);
@@ -286,26 +311,64 @@ export class GameSession {
   private localEmote: { e: number; t: number } | null = null;
   private emoteYaw = 0;
   private emoteReady = 0;
+  private pendingSlot = -1;
+  selectSlot(slot: number) {
+    if (this.paused || this.ended || !this.alive || this.wheelOpen || this.frozenNow()) return;
+    if (slot >= 0 && slot < this.ws.slots.length) this.pendingSlot = slot;
+  }
+  scroll(step: number) {
+    if (this.wheelOpen) {
+      this.wheelVec.x = this.wheelVec.y = 0;
+      const start = this.wheelSel < 0 ? (step > 0 ? -1 : 0) : this.wheelSel;
+      this.highlight((start + step + EMOTES.length) % EMOTES.length);
+    } else {
+      const current = this.pendingSlot < 0 ? this.ws.active : this.pendingSlot;
+      this.selectSlot((current + step + this.ws.slots.length) % this.ws.slots.length);
+    }
+  }
   openWheel() {
     if (!this.alive || this.paused || this.ended) return;
+    if (this.wheelOpen) { this.closeWheel(false); return; }
+    this.input.resetToggles();
+    this.input.consumeLook();
     this.wheelOpen = true; this.wheelSel = -1; this.wheelVec.x = this.wheelVec.y = 0;
-    this.hud.showWheel(EMOTES.map((e) => e.name), -1, (i) => { this.wheelSel = i; this.closeWheel(true); });
+    this.hud.showWheel(i => i < 0 ? this.closeWheel(false) : this.wheelKey(i), this.input.device);
+  }
+  private highlight(i: number) {
+    if (this.wheelSel === i) return;
+    this.wheelSel = i;
+    this.hud.highlightEmote(i);
+    audio.play('ui_hover', .5, 1, 'ui');
+  }
+  wheelMove(dx: number, dy: number) {
+    const v = this.wheelVec;
+    v.x += dx; v.y += dy;
+    const m = Math.hypot(v.x, v.y);
+    if (m > 74) { v.x *= 74 / m; v.y *= 74 / m; }
+    if (m < 10) return;
+    const n = EMOTES.length;
+    this.highlight((Math.round(Math.atan2(v.x, -v.y) * n / (2 * Math.PI)) + n) % n);
+  }
+  releaseWheel() {
+    // Tapping the binding pins the menu until a click, number or second tap.
+    if (this.wheelSel >= 0 || this.input.device === 'pad') this.closeWheel(true);
   }
   closeWheel(play: boolean) {
     if (!this.wheelOpen) return;
     this.wheelOpen = false;
-    this.hud.showWheel(null);
+    this.hud.hideWheel();
+    this.input.consumeLook();
     if (play && this.wheelSel >= 0) this.emote(this.wheelSel);
   }
   /** Key 1..6 while the wheel is open. */
   wheelKey(i: number) { if (this.wheelOpen && i >= 0 && i < EMOTES.length) { this.wheelSel = i; this.closeWheel(true); } }
   emote(e: number) {
-    if (!this.alive || this.paused || this.ended || this.time < this.emoteReady || !EMOTES[e]) return;
-    if (this.mv.state !== MoveState.Ground) return;
-    this.emoteReady = this.time + 1.3;
+    if (!this.alive || this.paused || this.ended || !EMOTES[e]) return;
+    if (this.time < this.emoteReady) { this.hud.notice('Emote ready in ' + (this.emoteReady - this.time).toFixed(1) + 's'); return; }
+    if (this.mv.state !== MoveState.Ground || this.input.move().some(v => v !== 0)) { this.hud.notice('Stand still on the ground to emote'); return; }
+    this.emoteReady = this.time + EMOTE_COOLDOWN;
     if (!this.localEmote) this.emoteYaw = this.viewYaw;
     this.localEmote = { e, t: 0 };
-    this.players.playEmote(this.t.localId, e);
     this.t.emote(e);
   }
   private stopLocalEmote() {
@@ -322,7 +385,7 @@ export class GameSession {
     if (em.t >= def.dur) { this.stopLocalEmote(); return; }
     const cam = this.r.camera;
     const ang = this.viewYaw;
-    const target = v3_.set(pos.x, pos.y + 1.25, pos.z);
+    const target = v3_.set(pos.x, pos.y + 1.02, pos.z);
     const dir = { x: -Math.sin(ang), y: 0.18, z: -Math.cos(ang) };
     let dist = 3.0;
     const from = { x: target.x, y: target.y, z: target.z }, to = { x: target.x + dir.x * dist, y: target.y + dir.y * dist, z: target.z + dir.z * dist };
@@ -357,6 +420,8 @@ export class GameSession {
 
   private finish(winner: number, winnerTeam: number) {
     if (this.ended) return;
+    this.closeWheel(false);
+    this.stopLocalEmote();
     this.ended = true;
     const list = [...this.roster.values()];
     const meE = this.roster.get(this.t.localId);
@@ -390,7 +455,16 @@ export class GameSession {
 
   // ---------------------------------------------------------------- per-frame
   frame(dt: number) {
-    if (!(this.paused && this.t.kind === 'local')) this.time += dt;
+    if (this.paused && this.t.kind === 'local') {
+      // Draw the spawn even when the browser is waiting for a click to grant pointer lock.
+      if (this.latest?.tick === 0) {
+        this.updateCamera(0, this.curPos);
+        this.r.drawViewmodel = false;
+        this.r.updateShadowCenter(this.curPos.x, this.curPos.y, this.curPos.z);
+      }
+      return;
+    }
+    this.time += dt;
     const adsDef = activeDef(this.ws);
     const adsSens = adsDef.cls === 'SNIPER' ? settings.scopeSensitivity : settings.adsSensitivity;
     // zoom-normalised: aim speed on screen stays consistent when the FOV narrows
@@ -398,16 +472,13 @@ export class GameSession {
     this.input.frame(dt);
     let [lx, ly] = this.input.consumeLook();
     if (this.wheelOpen) {
-      // the emote wheel steals the look input: mouse direction picks a slot
-      this.wheelVec.x = this.wheelVec.x * 0.85 - lx * 40; this.wheelVec.y = this.wheelVec.y * 0.85 - ly * 40;
-      if (this.input.device === 'pad') { this.wheelVec.x = this.input.pad.lookX * 10; this.wheelVec.y = -this.input.pad.lookY * 10; }
-      const m = Math.hypot(this.wheelVec.x, this.wheelVec.y);
-      if (m > 3) {
-        const a = Math.atan2(-this.wheelVec.y, this.wheelVec.x); // screen angle, 0 = right, -pi/2 = up
-        const n = EMOTES.length;
-        this.wheelSel = ((Math.round(((a + Math.PI / 2) / (Math.PI * 2)) * n) % n) + n) % n;
+      if (this.input.device === 'pad') {
+        const { lookX, lookY } = this.input.pad;
+        if (Math.hypot(lookX, lookY) > .2) {
+          this.wheelVec.x = this.wheelVec.y = 0;
+          this.wheelMove(lookX * 100, lookY * 100);
+        }
       }
-      this.hud.showWheel(EMOTES.map((e) => e.name), this.wheelSel, (i) => { this.wheelSel = i; this.closeWheel(true); });
       lx = 0; ly = 0;
     }
     if (this.alive && !this.paused) {
@@ -421,7 +492,6 @@ export class GameSession {
     // fixed-step simulation
     this.acc += dt;
     if (this.acc > 0.25) this.acc = 0.25;
-    if (this.paused && this.t.kind === 'local') this.acc = 0;
     while (this.acc >= DT) { this.acc -= DT; this.tick(); }
     const alpha = this.acc / DT;
     this.clockTick += dt * MOVE.tickRate;
@@ -442,7 +512,7 @@ export class GameSession {
     this.updateDuel(dt);
     if (this.vm.needsWarm) { this.vm.needsWarm = false; this.r.warm(); }
     this.r.updateShadowCenter(pos.x, pos.y, pos.z);
-    this.updateAudio(dt);
+    if (!this.paused && !this.ended) this.updateAudio(dt);
     this.updateHud(dt);
     if (this.ghostMesh && this.ghost && this.trialStart >= 0 && this.trialDone < 0) {
       const t = (this.time - this.trialStart) * 20;
@@ -450,7 +520,9 @@ export class GameSession {
       if (i + 5 < this.ghost.length) {
         const f = t - Math.floor(t);
         this.ghostMesh.visible = true;
-        this.ghostMesh.position.set(this.ghost[i] + (this.ghost[i + 3] - this.ghost[i]) * f, this.ghost[i + 1] + (this.ghost[i + 4] - this.ghost[i + 1]) * f + 0.85, this.ghost[i + 2] + (this.ghost[i + 5] - this.ghost[i + 2]) * f);
+        const dx = this.ghost[i+3] - this.ghost[i], dz = this.ghost[i+5] - this.ghost[i+2];
+        if (Math.hypot(dx, dz) > .01) this.ghostMesh.rotation.y = Math.atan2(-dx, -dz);
+        this.ghostMesh.position.set(this.ghost[i] + (this.ghost[i + 3] - this.ghost[i]) * f, this.ghost[i + 1] + (this.ghost[i + 4] - this.ghost[i + 1]) * f, this.ghost[i + 2] + (this.ghost[i + 5] - this.ghost[i + 2]) * f);
       } else this.ghostMesh.visible = false;
     } else if (this.ghostMesh) this.ghostMesh.visible = false;
   }
@@ -495,17 +567,24 @@ export class GameSession {
 
   private tick() {
     const [mx, my] = this.paused || !this.alive ? [0, 0] : this.input.move();
-    const buttons = this.paused || !this.alive ? 0 : this.input.buttons();
+    let buttons = this.paused || !this.alive ? 0 : this.input.buttons();
+    if (this.wheelOpen) buttons &= BTN.SPRINT;
+    else if (this.pendingSlot >= 0 && this.alive && !this.paused) {
+      buttons &= ~(BTN.SLOT1 | BTN.SLOT2 | BTN.MELEE | BTN.SWAP);
+      buttons |= [BTN.SLOT1, BTN.SLOT2, BTN.MELEE][this.pendingSlot];
+    }
+    this.pendingSlot = -1;
     const renderTick = this.clockTick - this.interpDelay();
     // moving, jumping, crouching or shooting cancels an emote
-    if (this.localEmote && (mx !== 0 || my !== 0 || (buttons & (BTN.FIRE | BTN.ADS | BTN.JUMP | BTN.CROUCH | BTN.RELOAD)) || !this.alive)) this.stopLocalEmote();
+    if (this.localEmote && (mx !== 0 || my !== 0 || (buttons & (BTN.FIRE | BTN.ADS | BTN.JUMP | BTN.CROUCH | BTN.RELOAD | BTN.SWAP | BTN.SLOT1 | BTN.SLOT2 | BTN.MELEE)) || !this.alive)) this.stopLocalEmote();
     const yaw = this.localEmote ? this.emoteYaw : this.viewYaw, pitch = this.localEmote ? 0 : this.viewPitch;
     const cmd: InputCmd = { fwd: my, right: mx, buttons, yaw, pitch, seq: ++this.seq, viewTick: renderTick };
     this.prevPos.copy(this.curPos);
     if (this.alive && !this.ended) {
       const shots: Shot[] = [];
-      const prevState = this.mv.state;
+      const prevState = this.mv.state, prevSlot = this.ws.active;
       simulateCmd(this.world, this.mv, this.ws, cmd, this.seed, !!this.t.cfg.infiniteAmmo || this.t.cfg.mode === 'range', this.frozenNow(), shots);
+      if (prevSlot !== this.ws.active) audio.play('switch', .7);
       this.onLocalMoveEvents(prevState);
       for (const s of shots) this.onLocalShot(s);
       this.pending.push(cmd);
@@ -534,6 +613,7 @@ export class GameSession {
   private onLocalShot(s: Shot) {
     const def = WEAPONS[s.weapon];
     this.shotsFired++;
+    if (s.weapon === 'knife') { audio.play('slash', .9); this.vm.onFire(s.weapon); return; }
     audio.gun(s.weapon, true);
     this.vm.onFire(s.weapon);
     // recoil kicks the view (player compensates by pulling down)
@@ -631,7 +711,7 @@ export class GameSession {
 
   private updateRemote(dt: number) {
     const renderTick = this.clockTick - this.interpDelay();
-    const list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; skin?: string; fin?: Partial<Record<WeaponId, string>> }[] = [];
+    const list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; localEmote?: { e: number; t: number }; skin?: string; fin?: Partial<Record<WeaponId, string>> }[] = [];
     for (const [id, buf] of this.interp) {
       if (!buf.length) continue;
       let p: NetPlayer;
@@ -655,7 +735,7 @@ export class GameSession {
       const self = id === this.t.localId;
       // emoting: show our own avatar at the predicted position, facing where we started the emote
       if (self && this.localEmote) p = { ...p, x: this.renderPos.x, y: this.renderPos.y, z: this.renderPos.z, vx: 0, vy: 0, vz: 0, yaw: this.emoteYaw, pitch: 0, state: MoveState.Ground, flags: (p.flags | 1) & ~4 };
-      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: self && !this.localEmote, skin: re?.skin, fin: re?.fin });
+      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: self && !this.localEmote, localEmote: self ? this.localEmote ?? undefined : undefined, skin: re?.skin, fin: re?.fin });
     }
     this.players.sync(list, dt, this.r.camera);
   }
@@ -713,13 +793,22 @@ export class GameSession {
       trialCp: this.trialSplits.length, trialTotal: this.t.map.trial?.checkpoints.length ?? 0,
       dps: this.dmgWindow.reduce((a, b) => a + b.d, 0) / 3,
       debug: this.debug ? `state ${['GROUND', 'AIR', 'SLIDE', 'WALLRUN', 'MANTLE'][this.mv.state]} | v ${lenXZ(this.mv.vel).toFixed(1)} m/s | y ${this.mv.pos.y.toFixed(2)} | pending ${this.pending.length} | tick ${this.latestTick} | mouse ${this.input.mouseMode.toUpperCase()} ev ${this.input.stats.events} min|d| ${Number.isFinite(this.input.stats.minAbs) ? this.input.stats.minAbs : '-'} zero ${this.input.stats.zero}` : '',
-      weaponSlots: [this.ws.slots[0], this.ws.slots[1]], active: this.ws.active,
+      weaponSlots: this.ws.slots, active: this.ws.active, emoting: !!this.localEmote,
       wallrun: this.mv.state === MoveState.WallRun ? 1 - this.mv.wallTime / MOVE.wallRunMaxTime : -1,
       airJumps: this.mv.airJumps,
     }, this.r.camera);
     // trial checkpoint markers are projected by the hud
     if (this.t.map.trial && this.t.cfg.mode === 'trial') {
       const cp = this.t.map.trial.checkpoints[this.trialSplits.length];
+      if (this.checkpoint) {
+        const {box, tint} = this.checkpoint;
+        box.visible = !!cp && this.trialDone < 0;
+        if (box.visible) {
+          box.position.set(...cp.p);
+          box.scale.set(...cp.s);
+          tint.material.color.set(this.trialSplits.length + 1 === this.t.map.trial.checkpoints.length ? '#55ffbc' : '#ff7017');
+        }
+      }
       if (cp && this.trialDone < 0) { v2.set(cp.p[0], cp.p[1] + cp.s[1] / 2, cp.p[2]); this.hud.waypoint(v2, this.r.camera, this.trialSplits.length === this.t.map.trial.checkpoints.length - 1 ? 'FINISH' : `CP ${this.trialSplits.length + 1}`, v2.distanceTo(this.r.camera.position)); }
       else this.hud.waypoint(null, this.r.camera, '', 0);
     }
@@ -727,6 +816,7 @@ export class GameSession {
 
   setPaused(p: boolean) {
     this.paused = p;
+    if (p) this.pendingSlot = -1;
     if (p) audio.stopLoops();
   }
 
@@ -741,12 +831,28 @@ export class GameSession {
   }
 
   dispose() {
+    this.closeWheel(false);
     this.input.enabled = false;
     audio.stopLoops();
-    this.r.scene.remove(this.mapGroup, this.sky, this.fx.group, this.players.group);
-    if (this.ghostMesh) this.r.scene.remove(this.ghostMesh);
+    this.players.clear();
+    this.r.scene.remove(this.mapGroup, this.players.group);
+    // Session-local resources. Leave shared GLB geometry and finish caches alive.
+    for (const obj of [this.sky, this.fx.group, this.decor, this.ghostMesh]) {
+      if (!obj) continue;
+      obj.removeFromParent();
+      obj.traverse(o => {
+        const m = o as THREE.Mesh;
+        if (!m.geometry) return;
+        m.geometry.dispose();
+        if (m instanceof THREE.InstancedMesh) m.dispose();
+        for (const mat of Array.isArray(m.material) ? m.material : [m.material]) {
+          (mat as THREE.MeshBasicMaterial).map?.dispose();
+          mat.dispose();
+        }
+      });
+    }
     this.vm.detach(this.r.vmScene);
-    this.mapGroup.traverse((o) => { if ((o as THREE.Mesh).geometry) (o as THREE.Mesh).geometry.dispose(); });
+    this.mapGroup.children.forEach(o => (o as THREE.Mesh).geometry?.dispose());
     this.mats.dispose();
     this.t.close();
   }

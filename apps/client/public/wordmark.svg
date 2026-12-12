@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 419 190" fill-rule="evenodd">
+  <title>Vector Rush</title>
+  <g transform="translate(43 2) skewX(-13)" fill="#fffaf1">
+    <path d="M0 0h24l7 55L42 0h23L44 86H15z"/>
+    <path d="M67 0h53v18H89v15h26v17H89v17h31v19H67z"/>
+    <path d="M137 0h36l9 9v20h-22V18h-12v49h12V55h22v20l-11 11h-36l-10-10V12z"/>
+    <path d="M186 0h57v19h-17v67h-23V19h-17z"/>
+    <path d="M258 0h37l11 11v64l-11 11h-37l-11-11V11zm12 18v49h13V18z"/>
+    <path id="R" d="M312 0h46l11 11v32l-10 10 14 33h-25l-11-30h-3v30h-22zm22 18v21h13V18z"/>
+    <g fill="#ff511e" transform="translate(0 93) scale(1.13 1.08)">
+      <use href="#R" x="-312"/>
+      <path d="M65 0h23v67h13V0h23v75l-11 11H76L65 75z"/>
+      <path d="M141 0h37l10 10v17h-22v-9h-13v13l26 7 9 10v27l-11 11h-37l-10-10V58h22v10h14V54l-27-8-9-10V11z"/>
+      <path d="M194 0h23v32h14V0h23v86h-23V52h-14v34h-23z"/>
+      <path d="M262 86l19-86h16l-19 86zm24 0 19-86h10l-19 86zm18 0 19-86h5l-19 86z"/>
+    </g>
+  </g>
+</svg>

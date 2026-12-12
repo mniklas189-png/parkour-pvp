@@ -60,9 +60,9 @@ export const CRUCIBLE: MapDef = {
   name: 'Crucible',
   tagline: 'Compact 1v1 arena. Fins, ledges and a tower to fight over.',
   theme: {
-    skyTop: '#46597a', skyHorizon: '#e6c9a8', skyBottom: '#8f8a86', fog: '#c9b9a8', fogNear: 60, fogFar: 240,
-    sun: '#ffd9ae', sunIntensity: 2.8, sunDir: [-0.5, 0.55, 0.45], hemiSky: '#c8d6ea', hemiGround: '#6f665e', hemiIntensity: 1.0, exposure: 1.0,
-    clouds: 0.5, cloudTint: '#ffe9d4', envIntensity: 0.7,
+    skyTop: '#384787', skyHorizon: '#ff9860', skyBottom: '#8f8a86', fog: '#e69785', fogNear: 28, fogFar: 164,
+    sun: '#ffd9ae', sunIntensity: 2.8, sunDir: [.81, .42, .24], hemiSky: '#c8d6ea', hemiGround: '#6f665e', hemiIntensity: 1.0, exposure: 1.0,
+    clouds: 0.5, cloudTint: '#ffc098', envIntensity: 0.7,
   },
   brushes: b,
   spawns,

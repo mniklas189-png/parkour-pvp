@@ -1,6 +1,14 @@
 /** Inline SVG icons (stroke-based, 24px grid). */
 const svg = (d: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square">${d}</svg>`;
 export const ICONS = {
+  expand: svg('<path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/>'),
+  volume: svg('<path d="M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6m3-9q6 6 0 12"/>'),
+  mute: svg('<path d="M3 9h4l5-4v14l-5-4H3zM16 10l5 5m0-5-5 5"/>'),
+  sliders: svg('<path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/>'),
+  layers: svg('<path d="M2 7l10-5 10 5-10 5zM3 12l9 5 9-5M3 17l9 5 9-5"/>'),
+  bag: svg('<path d="M4 8h16l1 13H3zM9 10V6a3 3 0 016 0v4"/>'),
+  arrow: svg('<path d="M7 5l7 7-7 7"/>'),
+  credit: svg('<path d="M12 2l9 5v10l-9 5-9-5V7zM14 9h-5v6h5"/>'),
   play: svg('<path d="M7 4l13 8-13 8z"/>'),
   gear: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'),
   user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'),

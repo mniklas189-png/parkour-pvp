@@ -3,8 +3,8 @@
  * a viewmodel recipe in apps/client/src/render/viewmodels.ts and a sound
  * preset in apps/client/src/audio/sfx.ts. See docs/ADDING_CONTENT.md.
  */
-export type WeaponId = 'kestrel' | 'halberd' | 'wisp' | 'breaker' | 'longbow' | 'p9' | 'rook' | 'vandal' | 'talon' | 'hornet';
-export type WeaponClass = 'AR' | 'SMG' | 'SHOTGUN' | 'SNIPER' | 'PISTOL' | 'LMG' | 'DMR';
+export type WeaponId = 'kestrel' | 'halberd' | 'wisp' | 'breaker' | 'longbow' | 'p9' | 'rook' | 'vandal' | 'talon' | 'hornet' | 'knife';
+export type WeaponClass = 'AR' | 'SMG' | 'SHOTGUN' | 'SNIPER' | 'PISTOL' | 'LMG' | 'DMR' | 'MELEE';
 export type FireMode = 'auto' | 'semi' | 'burst' | 'pump' | 'bolt';
 
 export interface SpreadDef {
@@ -26,7 +26,7 @@ export interface WeaponDef {
   id: WeaponId;
   name: string;
   cls: WeaponClass;
-  slot: 'primary' | 'secondary';
+  slot: 'primary' | 'secondary' | 'melee';
   mode: FireMode;
   /** Seconds between shots (or bursts). */
   interval: number;
@@ -167,6 +167,15 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     recoil: climb(12, 0.4, (i) => Math.sin(i * 1.3) * 0.34).concat([[0.36, 0.3], [0.36, -0.32], [0.34, 0.26], [0.36, -0.3]]),
     recoilRandom: 0.18, recoilRecover: 0.85, adsRecoilMul: 0.85, adsMoveSpeed: 0.9,
     blurb: 'Machine pistol. A sidearm that empties fast at close range.',
+  },
+  knife: {
+    id: 'knife', name: 'FLUX KNIFE', cls: 'MELEE', slot: 'melee', mode: 'auto',
+    interval: 0.52, damage: 75, pellets: 1, headMul: 1, legMul: 1,
+    falloffStart: 2, falloffEnd: 2, falloffMin: 1, range: 2,
+    mag: 0, reload: 0, reloadEmpty: 0, adsTime: 1, adsFov: 1, switchTime: 0.2,
+    spread: { hip: 0, ads: 0, move: 0, air: 0, slide: 0, bloom: 0, bloomMax: 0, bloomDecay: 0, adsMoveMul: 1 },
+    recoil: [[0, 0]], recoilRandom: 0, recoilRecover: 0, adsRecoilMul: 1, adsMoveSpeed: 1,
+    blurb: 'A hard-light blade carried by every runner.',
   },
 };
 

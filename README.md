@@ -1,24 +1,27 @@
 # VECTOR RUSH
 
-A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and double-jump through three hand-built maps, outgun adaptive bots offline, chase time-trial records, or play private matches with friends over an authoritative server.
+A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and double-jump through four hand-built maps, outgun adaptive bots offline, chase time-trial records, or play private matches with friends over an authoritative server.
 
 **Play:** https://mniklas189-png.github.io/parkour-pvp/
 
-![VECTOR RUSH](docs/screenshot.jpg)
+![VECTOR RUSH lobby](docs/menu.jpg)
 
 ## Features
 
 - **Movement:** sprint, slide and slide-jump, wall run and wall jump, double jump, mantle and vault, crouch, Source-style air strafing and bunny hopping (jump buffering + coyote time), jump pads, and momentum that carries between all of them.
+- **Hotbar** shows the equipped primary, sidearm and a permanent Flux knife. Scroll in either direction to cycle through all three, or tap a slot on a phone.
 - **Gunplay:** 10 original weapons (2 ARs, SMG, shotgun, sniper, LMG, marksman rifle, 2 pistols, machine pistol), modeled in Blender with baked ambient occlusion and edge wear, with first-person arms, working optics (see-through reflex/holo/prism sights, iron sights, magnified scope) and procedural fire/reload/equip/inspect animations. Learnable recoil patterns, ADS, hip-fire and movement-based spread, headshot multipliers, damage falloff, hitmarkers, kill confirms, damage numbers and spatial audio.
-- **Characters:** an armoured runner modeled in Blender, animated procedurally (run, slide, wall-run, mantle) with two-handed weapon holds.
+- **Characters** wear a faceted helmet, luminous visor, articulated scarf and layered racing armour. The equipped skin carries over to the first-person bracers. Procedural animation drives the runner's stride, slides, wall runs and emotes.
 - **Maps:** *Meridian* (urban district), *Kiln Works* (industrial complex), *Halcyon* (futuristic arena), *Crucible* (compact 1v1 arena), plus the *Proving Grounds* practice range.
 - **Modes:** Free for All, Team Deathmatch, **1v1 Duel** (round-based, offline vs a bot or online via Quick 1v1 / private rooms), Parkour Time Trials (personal records, splits and ghost runs), Practice Range, offline matches vs bots (3 difficulties), and online public and private rooms with codes and invite links.
 - **Shop:** earn credits from kills, wins, duel rounds and time-trial runs; spend them on 3 extra weapons (Vandal LMG, Talon DMR, Hornet machine pistol), 12 weapon finishes (camo, digital, tiger, carbon, glowing circuit, ember fade, damascus, gold…) and 9 character skins. Other players see your skin and finishes online. Purchases are stored on your device.
-- **Social:** text chat in online rooms (Enter; rate-limited, profanity filter, can be hidden) and 6 emotes on a wheel (hold B: wave, salute, cheer, dance, point, clap) that everyone sees, with a third-person camera while you emote. Offline bots chat back a little.
+- **Social:** text chat in online rooms (Enter; rate-limited, profanity filter, can be hidden) and 6 emotes on a wheel (wave, salute, cheer, dance, point, clap) that everyone sees, with a third-person camera while you emote. Offline bots chat back a little.
 - **Netcode:** an authoritative 60 Hz server with client-side prediction and reconciliation, entity interpolation, lag-compensated hitscan, input validation and rate limiting.
 - **Cross-platform:** keyboard and mouse (raw input, rebinding), gamepad, and touch (floating stick, drag-look, editable button layout, gyro, aim assist). Plays in landscape on phones and tablets.
 - **Accessibility:** colorblind team colors, an adjustable interface scale, a high-contrast HUD, on-screen sound cues for gunfire and footsteps, reduced motion (follows the OS setting), full keyboard and controller menu navigation, screen-reader labels, and remappable keys with conflict warnings.
-- **Performance:** merged and chunked static geometry, instanced effects, object pools, LOD, dynamic resolution, and quality presets. There are no texture or audio downloads: everything is generated procedurally at startup.
+- **Performance** settings include dynamic resolution and quality presets. The renderer batches scenery, pools effects and switches to simplified silhouettes for distant players. The lobby uses a static illustration so it can leave the 3D world idle.
+
+![Flux knife and hotbar in Crucible](docs/screenshot.jpg)
 
 ## Controls (default)
 
@@ -30,12 +33,17 @@ A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and
 | Crouch / slide | C | B | SLIDE |
 | Sprint | Shift (auto-sprint on by default) | L3 | — |
 | Fire / Aim | LMB / RMB | RT / LT | FIRE / AIM |
-| Reload / Swap | R / Q (1, 2) | X / Y | RLD / SWAP |
+| Reload / Swap | R / Q or mouse wheel | X / Y | RLD / SWAP |
+| Primary / Sidearm / Flux knife | 1 / 2 / 3 | Cycle with Y | Tap a hotbar slot |
 | Restart trial | F | R3 | RESET |
 | Inspect weapon | T | — | — |
-| Emote wheel | Hold B (mouse or 1–6 to pick) | Hold D-pad up (right stick) | EMO button |
+| Emote wheel | Tap or hold B, then use the mouse or 1–6 | Hold D-pad up (right stick) | EMO button |
 | Chat | Enter | — | CHAT button |
 | Scoreboard / Pause | Tab / Esc | Back / Start | TAB / II |
+
+To emote, stand still on the ground. Hold B, move toward a gesture and release. You can also tap B, scroll or use the arrow keys, then click or press Enter. Press B again to cancel. Moving ends the animation.
+
+![Emote wheel](docs/emotes.jpg)
 
 Wall-run happens automatically when you jump at a wall with speed while holding forward. Mantles trigger when you push into a ledge mid-air, and vaults when you jump at waist-high cover while sprinting.
 
@@ -60,7 +68,7 @@ docs/             Development, deployment, architecture, content and Unity-port 
 ```bash
 npm install
 npm run dev          # client on http://localhost:5173
-npm run dev:server   # game server on :8787 (for online modes)
+VR_HOST=127.0.0.1 npm run dev:server   # local multiplayer server on port 8787
 npm test             # unit + simulation + server tests
 ```
 
@@ -68,4 +76,4 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/DEPLOYMENT.md](docs/DEPLOY
 
 ## License
 
-Code: MIT. Fonts: Barlow Condensed & JetBrains Mono (SIL Open Font License), self-hosted via Fontsource. All game content (maps, weapons, audio and visuals) is original and generated in code.
+The code uses the MIT license. Barlow Condensed and JetBrains Mono are self-hosted via Fontsource under the SIL Open Font License. The game combines Blender models, procedural scenery and sound, and an [AI-generated lobby illustration](art/sunset.md).

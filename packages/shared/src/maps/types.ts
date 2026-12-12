@@ -60,6 +60,6 @@ export interface MapDef {
   killY: number;
   /** Modes this map supports. */
   modes: ('ffa' | 'tdm' | 'duel' | 'trial' | 'range')[];
-  /** Camera path for the animated main-menu background: [x,y,z, lookX,lookY,lookZ]. */
+  /** Camera path for benchmarks and map previews: [x,y,z, lookX,lookY,lookZ]. */
   menuCam?: [number, number, number, number, number, number][];
 }

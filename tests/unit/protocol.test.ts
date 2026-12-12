@@ -66,3 +66,14 @@ describe('protocol', () => {
     expect(seq - p.ack).toBeLessThanOrEqual(4);
   });
 });
+
+it('the fixed melee slot survives reconciliation with a server snapshot', () => {
+  const sim = new GameSim(MAPS.crucible, { mode: 'ffa', mapId: 'crucible', scoreLimit: 30, timeLimit: 300, bots: 0, botSkill: 1 });
+  const me = sim.addPlayer('Tester');
+  me.ws.active = 2;
+  const r = new Reader(encodeSnapshot(new Writer(), sim.snapshotFor(me.id, [])).slice());
+  expect(r.u8()).toBe(MSG_SNAPSHOT);
+  const ws = decodeSnapshot(r).you!.ws;
+  expect(ws.slots[ws.active]).toBe('knife');
+  expect(ws.mags[ws.active]).toBe(0);
+});

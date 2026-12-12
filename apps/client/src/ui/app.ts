@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, MapDef, World, RoomInfo, BotSkill,
+  MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, MapDef, BotSkill,
   FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
@@ -19,15 +19,12 @@ import { audio } from '../audio/audio';
 import { h, clear, fmtTime } from './dom';
 import { ICONS } from './icons';
 import { profile, level, trialPR } from '../game/profile';
-import { buildMapMeshes } from '../render/mapMesh';
-import { createMaterialLib } from '../render/materials';
-import { createSky } from '../render/sky';
 import { FrameProfiler } from '../engine/bench';
 import { preloadWeapons } from '../render/models';
 import { wallet, owns, buy, price, equipFinish, equipSkin, equippedFinish, weaponUnlocked, ItemKind } from '../game/shop';
 import { finishSwatch } from '../render/finish';
 
-const VERSION = '1.3.0';
+const VERSION = '2.0.0';
 const LINUX_FIREFOX = /firefox/i.test(navigator.userAgent) && /linux/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent);
 type Screen = () => HTMLElement;
 
@@ -39,52 +36,9 @@ const MODE_INFO: Record<string, { name: string; desc: string; icon: string }> = 
   range: { name: 'Practice Range', desc: 'Targets at marked distances and a full movement course.', icon: ICONS.gun },
 };
 
-const MAP_ACCENT: Record<string, string> = { urban: '#d9824a', industrial: '#5f8fa8', arena: '#c9d3dc', range: '#6b737c', crucible: '#e6c9a8' };
 const MAP_KIND: Record<string, string> = { urban: 'URBAN DISTRICT', industrial: 'INDUSTRIAL COMPLEX', arena: 'FUTURISTIC ARENA', range: 'TRAINING', crucible: 'DUEL ARENA' };
 const RARITY_COLOR: Record<string, string> = { common: '#9aa0a8', rare: '#7a9cc0', epic: '#b48ad6', legendary: '#e0a84a' };
 function keyLabel(code: string) { return code.replace(/^Key|^Digit/, '').replace('ControlLeft', 'L-CTRL').replace('ControlRight', 'R-CTRL').replace('ShiftLeft', 'L-SHIFT').replace('ShiftRight', 'R-SHIFT').replace('AltLeft', 'L-ALT').replace('Space', 'SPACE').toUpperCase(); }
-
-/** Main-menu backdrop: a live, slowly drifting camera through one of the maps. */
-class Backdrop {
-  group: THREE.Group | null = null;
-  sky: THREE.Mesh | null = null;
-  private t = 0;
-  private path: [number, number, number, number, number, number][] = [];
-  constructor(private r: Renderer) {}
-  load(map: MapDef) {
-    this.dispose();
-    const world = new World(map.brushes);
-    const mats = createMaterialLib(settings.quality, map.theme.palette);
-    this.group = buildMapMeshes(map, world, mats, this.r.gl.shadowMap.enabled);
-    this.sky = createSky(map.theme);
-    this.r.scene.add(this.group, this.sky);
-    this.r.applyTheme(map.theme);
-    this.path = map.menuCam ?? [[30, 15, 30, 0, 0, 0], [-30, 15, 30, 0, 0, 0]];
-    this.t = 0;
-  }
-  frame(dt: number) {
-    if (!this.group) return;
-    this.t += dt * 0.025;
-    const n = this.path.length;
-    if (!n || !Number.isFinite(this.t)) return;
-    const f = (this.t % 1) * n;
-    const i = Math.floor(f), k = f - i;
-    const a = this.path[i % n], b = this.path[(i + 1) % n];
-    const e = k * k * (3 - 2 * k);
-    const L = (j: number) => a[j] + (b[j] - a[j]) * e;
-    const cam = this.r.camera;
-    cam.position.set(L(0), L(1), L(2));
-    cam.lookAt(L(3), L(4), L(5));
-    this.r.setFov(95);
-    this.r.drawViewmodel = false;
-    this.r.updateShadowCenter(L(3), L(4), L(5));
-  }
-  dispose() {
-    if (this.group) { this.r.scene.remove(this.group); this.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); }
-    if (this.sky) this.r.scene.remove(this.sky);
-    this.group = null; this.sky = null;
-  }
-}
 
 export class App {
   readonly renderer: Renderer;
@@ -92,13 +46,12 @@ export class App {
   readonly hud: Hud;
   readonly touch: TouchControls;
   private ui: HTMLElement;
-  private backdrop: Backdrop;
   private session: GameSession | null = null;
   private stack: Screen[] = [];
   private last = performance.now();
   private lastFrame = 0;
   private duelMapPicked = false;
-  private pendingOffline: MatchConfig = { mode: 'ffa', mapId: 'urban', scoreLimit: 25, timeLimit: 480, bots: 6, botSkill: 1 };
+  private pendingOffline: MatchConfig = { mode: 'ffa', mapId: 'urban', scoreLimit: 25, timeLimit: 480, bots: 5, botSkill: 1 };
   private onlineCfg: { mode: ModeId; mapId: string; bots: number; public: boolean; botSkill: BotSkill } = { mode: 'ffa', mapId: 'urban', bots: 4, public: false, botSkill: 1 };
   private lastResult: MatchResult | null = null;
   private nav: MenuNavigator;
@@ -112,6 +65,7 @@ export class App {
     if (quality) { (settings as any).quality = quality; saveSettings(); this.renderer.applyQuality(); }
     const prevDyn = settings.dynamicResolution; settings.dynamicResolution = false; this.renderer.applyQuality();
     this.startLocal({ mode: 'ffa', mapId, scoreLimit: 999, timeLimit: 999, bots: 7, botSkill: 1 });
+    this.resumeNow();
     const s = this.session!;
     const path = s.t.map.menuCam ?? [[0, 10, 0, 1, 10, 1]];
     await new Promise((r) => setTimeout(r, 1500));
@@ -147,16 +101,29 @@ export class App {
     this.hud = new Hud(document.body);
     this.touch = new TouchControls(this.input, document.body);
     this.ui = uiRoot;
-    this.backdrop = new Backdrop(this.renderer);
     this.nav = new MenuNavigator(uiRoot);
     this.applyUiScale();
-    this.nav.onBack = () => { if (this.stack.length > 1) this.back(); else if (this.session && this.stack[0] === this.pauseMenu) this.requestPlay(); };
-    const menuMap = MAPS.urban ?? Object.values(MAPS)[0];
-    this.backdrop.load(menuMap);
+    this.nav.onBack = () => {
+      if (this.connecting) this.connecting.abort();
+      else this.back();
+    };
+    this.hud.onSlot = i => { if (this.input.enabled) this.session?.selectSlot(i); };
+    this.input.onScroll = step => this.session?.scroll(step);
+    this.input.onWheelMove = (dx, dy) => {
+      if (!this.session?.wheelOpen) return false;
+      this.session.wheelMove(dx, dy);
+      return true;
+    };
+    this.input.onWheelClick = button => {
+      if (!this.session?.wheelOpen) return false;
+      this.session.closeWheel(button === 0);
+      return true;
+    };
     this.input.onAction = (a) => {
-      if (a === 'locked' && this.input.mouseMode === 'os' && !this.mouseHintShown) {
+      if (a === 'locked' && settings.rawInput && this.input.mouseMode === 'os' && !this.mouseHintShown) {
         this.mouseHintShown = true;
-        setTimeout(() => this.hud.notice(LINUX_FIREFOX ? 'Tip: for precise slow mouse aim on Linux, play in Chrome (Settings › Controls)' : 'Raw mouse input unavailable in this browser (Settings › Controls)'), 400);
+        const match = this.session;
+        setTimeout(() => this.session === match && this.hud.notice(LINUX_FIREFOX ? 'Tip: for precise slow mouse aim on Linux, play in Chrome (Settings › Controls)' : 'Raw mouse input unavailable in this browser (Settings › Controls)'), 400);
       }
       if (a === 'locked' && this.awaitingLock) { this.awaitingLock = false; this.resumeNow(); return; }
       if (a === 'lock-failed' && this.awaitingLock) { this.showClickPrompt(true); return; }
@@ -167,7 +134,7 @@ export class App {
       if (a === 'debug') this.session.debug = !this.session.debug;
       if (a === 'inspect') this.session.vm.inspect();
       if (a === 'emote-down') this.session.openWheel();
-      if (a === 'emote-up') this.session.closeWheel(true);
+      if (a === 'emote-up') this.session.releaseWheel();
       if (a === 'chat') this.openChat();
     };
     // keys 1-6 pick an emote while the wheel is open (before the game sees them as weapon slots)
@@ -175,7 +142,11 @@ export class App {
       if (!this.session?.wheelOpen) return;
       const m = /^Digit([1-9])$/.exec(e.code);
       if (m) { e.preventDefault(); e.stopImmediatePropagation(); this.session.wheelKey(+m[1] - 1); }
-      else if (e.code === 'Escape') { this.session.closeWheel(false); }
+      else if (['Escape', 'Enter', 'ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp'].includes(e.code)) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.code.startsWith('Arrow')) this.session.scroll(['ArrowLeft', 'ArrowUp'].includes(e.code) ? -1 : 1);
+        else this.session.closeWheel(e.code === 'Enter');
+      }
     }, true);
     // Protected browser shortcuts (Ctrl+W, Ctrl+T...) can't be blocked by a page; instead ask before leaving a match.
     window.addEventListener('beforeunload', (e) => { if (this.session) { e.preventDefault(); e.returnValue = ''; } });
@@ -185,9 +156,11 @@ export class App {
     this.touch.onPause = () => this.togglePause(true);
     this.touch.onBoard = (v) => this.hud.showBoard(v);
     this.touch.onChat = () => this.openChat();
-    this.touch.onEmote = () => { if (!this.session) return; if (this.session.wheelOpen) this.session.closeWheel(false); else this.session.openWheel(); };
+    this.touch.onEmote = () => { if (!this.session) return; this.touch.clearAim(); if (this.session.wheelOpen) this.session.closeWheel(false); else this.session.openWheel(); };
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'Escape' || this.capturingKey) return;
+      if (this.connecting) { this.connecting.abort(); return; }
+      if (this.awaitingLock) { this.togglePause(true); return; }
       if (this.stack.length > 1) { this.back(); return; }
       if (this.session && this.session.paused && this.stack.length === 1 && this.stack[0] === this.pauseMenu && performance.now() - this.pausedAt > 400) this.requestPlay();
     });
@@ -211,10 +184,10 @@ export class App {
     this.lastFrame = now;
     const dt = Math.max(0, Math.min(0.1, (now - this.last) / 1000));
     this.last = now;
-    this.profiler?.begin();
     if (this.ui.firstChild) this.nav.poll(dt);
-    if (this.session) this.session.frame(dt);
-    else this.backdrop.frame(dt);
+    if (!this.session) return;
+    this.profiler?.begin();
+    this.session.frame(dt);
     // Resizing clears the WebGL drawing buffer. Draw the new frame before presentation.
     this.renderer.updateDynamicResolution(dt, now / 1000);
     this.renderer.render();
@@ -281,27 +254,49 @@ export class App {
   }
 
   // ------------------------------------------------------------ screens
+  private previousVolume = 0.8;
   private mainMenu(): HTMLElement {
     const lv = level(profile.xp);
-    const navBtn = (ix: string, label: string, sub: string, fn: () => void, primary = false) =>
-      h('button', { class: `nav-btn${primary ? ' primary' : ''}`, onclick: () => { audio.play('ui_click', 1, 1, 'ui'); fn(); } }, h('span', { class: 'ix' }, ix), label, h('span', { class: 'sub' }, sub));
-    return h('div', { class: 'screen scrim' }, h('div', { class: 'main' },
-      h('div', { class: 'brand' }, h('div', { class: 'logo' }, 'VECTOR', h('b', null, '/'), 'RUSH'), h('div', { class: 'logo-sub' }, 'MOVEMENT SHOOTER')),
-      h('div', { class: 'nav' },
-        navBtn('01', 'Play', 'Bots · 1v1 · Online · Trials', () => this.go(this.playMenu), true),
-        navBtn('02', 'Loadout', `${WEAPONS[settings.loadout[0] as WeaponId].name} + ${WEAPONS[settings.loadout[1] as WeaponId].name}`, () => this.go(this.loadoutMenu)),
-        navBtn('03', 'Shop', `${wallet.credits.toLocaleString()} credits`, () => this.go(this.shopMenu)),
-        navBtn('04', 'Profile', `Level ${lv.level}`, () => this.go(this.profileMenu)),
-        navBtn('05', 'Settings', 'Controls · Video · Audio', () => this.go(this.settingsMenu)),
-      ),
-      h('div', { class: 'menu-foot' },
-        h('span', null, 'RUNNER ', h('b', null, settings.playerName.toUpperCase())),
-        h('span', null, 'LV ', h('b', null, String(lv.level))),
-        h('span', null, IS_TOUCH ? 'TOUCH CONTROLS' : 'WASD · SPACE JUMP · C SLIDE · SHIFT SPRINT'),
-        document.fullscreenEnabled ? h('button', { class: 'foot-btn', onclick: () => this.toggleFullscreen() }, document.fullscreenElement ? 'EXIT FULLSCREEN' : 'FULLSCREEN') : null,
-        h('span', null, 'v' + VERSION),
-      ),
-    ));
+    const icon = (svg: string) => h('i', { 'aria-hidden': 'true', innerHTML: svg });
+    const navBtn = (svg: string, label: string, screen: Screen, primary = false) =>
+      h('button', { class: 'nav-btn' + (primary ? ' primary' : ''), onclick: () => {
+        audio.play('ui_click', 1, 1, 'ui'); this.go(screen);
+      } }, icon(svg), h('span', null, label), icon(ICONS.arrow));
+    const sound = h('button', { class: 'utility', onclick: () => {
+      if (settings.masterVolume) { this.previousVolume = settings.masterVolume; settings.masterVolume = 0; }
+      else settings.masterVolume = this.previousVolume;
+      saveSettings();
+      updateSound();
+    } });
+    const updateSound = () => {
+      sound.innerHTML = settings.masterVolume ? ICONS.volume : ICONS.mute;
+      sound.setAttribute('aria-label', sound.title = settings.masterVolume ? 'Mute audio' : 'Unmute audio');
+    };
+    updateSound();
+    return h('div', { class: 'screen lobby' },
+      !settings.reduceMotion && h('div', { class: 'sparks', 'aria-hidden': 'true' },
+        Array.from({ length: 22 }, (_, i) => h('i', { style: `left:${(i * 43) % 100}%;top:${(i * 67) % 100}%;animation-delay:-${i * .71}s;animation-duration:${4 + i % 5}s` }))),
+      h('div', { class: 'lobby-stack' },
+        h('img', { class: 'wordmark', src: import.meta.env.BASE_URL + 'wordmark.svg', alt: 'Vector Rush' }),
+        h('nav', { class: 'lobby-nav', 'aria-label': 'Main menu' },
+          navBtn(ICONS.play, 'Play', this.playMenu, true),
+          navBtn(ICONS.layers, 'Loadout', this.loadoutMenu),
+          navBtn(ICONS.bag, 'Shop', this.shopMenu),
+          navBtn(ICONS.user, 'Profile', this.profileMenu),
+          navBtn(ICONS.sliders, 'Settings', this.settingsMenu))),
+      h('div', { class: 'account' },
+        h('button', { class: 'balance', title: 'Credits', onclick: () => this.go(this.shopMenu) },
+          icon(ICONS.credit), wallet.credits.toLocaleString(), h('small', null, 'CR')),
+        h('button', { class: 'identity', onclick: () => this.go(this.profileMenu) },
+          h('span', { class: 'portrait' }),
+          h('span', null, h('b', null, settings.playerName), h('small', null, 'LVL ' + lv.level,
+            h('i', { class: 'level-line', style: `--xp:${lv.progress * 100}%` }))))),
+      h('div', { class: 'lobby-footer' },
+        h('div', { class: 'menu-keys' }, IS_TOUCH ? 'TOUCH CONTROLS' : [
+          h('kbd', null, '↑'), h('kbd', null, '↓'), 'Navigate', h('kbd', null, 'Enter'), 'Select']),
+        h('span', { class: 'build' }, 'v' + VERSION),
+        sound,
+        document.fullscreenEnabled && h('button', { class: 'utility', onclick: () => this.toggleFullscreen(), 'aria-label': 'Toggle fullscreen', title: 'Toggle fullscreen', innerHTML: ICONS.expand })));
   }
 
   private playMenu(): HTMLElement {
@@ -309,19 +304,19 @@ export class App {
       h('button', { class: 'tile', onclick: () => { audio.play('ui_click', 1, 1, 'ui'); fn(); } }, h('span', { class: 't-ix' }, ix), h('span', { class: 't-ico', innerHTML: icon }), h('span', { class: 't-name' }, name), h('span', { class: 't-desc' }, desc), h('span', { class: 't-meta' }, meta));
     return this.sub('Play', 'Main / Play',
       h('div', { class: 'h2' }, 'Offline'),
-      h('div', { class: 'tiles' },
-        tile('A', 'Free for All', 'Offline match against adaptive bots.', ICONS.bot, 'VS BOTS', () => { this.pendingOffline.mode = 'ffa'; this.go(this.offlineSetup); }),
-        tile('B', 'Team Deathmatch', 'Lead a bot squad against another.', ICONS.user, 'VS BOTS', () => { this.pendingOffline.mode = 'tdm'; this.go(this.offlineSetup); }),
-        tile('1', '1v1 Duel', 'Round-based duel against one bot.', ICONS.duel, 'VS BOT', () => { this.pendingOffline.mode = 'duel'; this.go(this.offlineSetup); }),
-        tile('C', 'Time Trials', 'Race checkpoint routes. Beat your ghost.', ICONS.timer, 'PERSONAL RECORDS', () => this.go(this.trialMenu)),
-        tile('D', 'Practice Range', 'Zero your aim and drill every move.', ICONS.gun, 'TRAINING', () => this.startLocal({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true })),
+      h('div', { class: 'tiles modes' },
+        tile('01', 'Free for All', 'Offline match against adaptive bots.', ICONS.bot, 'VS BOTS', () => { this.pendingOffline.mode = 'ffa'; this.go(this.offlineSetup); }),
+        tile('02', 'Team Deathmatch', 'Lead a bot squad against another.', ICONS.user, 'VS BOTS', () => { this.pendingOffline.mode = 'tdm'; this.go(this.offlineSetup); }),
+        tile('03', '1v1 Duel', 'Round-based duel against one bot.', ICONS.duel, 'VS BOT', () => { this.pendingOffline.mode = 'duel'; this.go(this.offlineSetup); }),
+        tile('04', 'Time Trials', 'Race checkpoint routes. Beat your ghost.', ICONS.timer, 'PERSONAL RECORDS', () => this.go(this.trialMenu)),
+        tile('05', 'Practice Range', 'Zero your aim and drill every move.', ICONS.gun, 'TRAINING', () => this.startLocal({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true })),
       ),
       h('div', { class: 'h2' }, 'Online'),
-      h('div', { class: 'tiles' },
-        tile('E', 'Quick Match', 'Jump into the busiest public lobby.', ICONS.play, 'PUBLIC', () => this.startOnline({ kind: 'quick' })),
-        tile('2', 'Quick 1v1', 'Get paired with another player. A bot spars with you while you wait.', ICONS.duel, 'RANKED-FREE', () => this.startOnline({ kind: 'quick', mode: 'duel' })),
-        tile('F', 'Server Browser', 'Pick a public room by mode and map.', ICONS.globe, 'BROWSE', () => this.go(this.browserMenu)),
-        tile('G', 'Private Match', 'Create a room and share the code with friends.', ICONS.copy, 'ROOM CODES', () => this.go(this.privateMenu)),
+      h('div', { class: 'tiles modes' },
+        tile('06', 'Quick Match', 'Jump into the busiest public lobby.', ICONS.play, 'PUBLIC', () => this.startOnline({ kind: 'quick' })),
+        tile('07', 'Quick 1v1', 'Get paired with another player. A bot spars with you while you wait.', ICONS.duel, 'UNRANKED', () => this.startOnline({ kind: 'quick', mode: 'duel' })),
+        tile('08', 'Server Browser', 'Pick a public room by mode and map.', ICONS.globe, 'BROWSE', () => this.go(this.browserMenu)),
+        tile('09', 'Private Match', 'Create a room and share the code with friends.', ICONS.copy, 'ROOM CODES', () => this.go(this.privateMenu)),
       ),
     );
   }
@@ -331,8 +326,8 @@ export class App {
     return h('div', { class: 'tiles' }, ...maps.map((m, i) => {
       const pr = mode === 'trial' ? trialPR(m.id) : null;
       const meta = mode === 'trial' && m.trial ? (pr ? `PR ${fmtTime(pr.time)}  ·  ${medal(pr.time, m)}` : `GOLD ${fmtTime(m.trial.gold, false)}`) : MAP_KIND[m.id] ?? '';
-      return h('button', { class: `tile${m.id === sel ? ' sel' : ''}`, onclick: () => { audio.play('ui_click', 1, 1, 'ui'); pick(m.id); } },
-        h('i', { class: 'map-swatch', style: `background:${MAP_ACCENT[m.id] ?? '#888'}` }),
+      return h('button', { class: `tile map-card${m.id === sel ? ' sel' : ''}`, onclick: () => { audio.play('ui_click', 1, 1, 'ui'); pick(m.id); } },
+        h('img', { alt: '', src: import.meta.env.BASE_URL + 'maps/' + m.id + '.webp' }),
         h('span', { class: 't-ix' }, String(i + 1).padStart(2, '0')), h('span', { class: 't-name' }, m.name), h('span', { class: 't-desc' }, m.tagline), h('span', { class: 't-meta' }, meta));
     }));
   }
@@ -371,7 +366,7 @@ export class App {
 
   private trialMenu(): HTMLElement {
     return this.sub('Time Trials', 'Play / Time trials',
-      h('div', { class: 'lede' }, 'Hit every checkpoint in order. The timer starts when you move. Press F (or RESET on touch) to restart instantly. Your best run is saved as a ghost.'),
+      h('div', { class: 'lede' }, `Hit each highlighted zone in order. Move to start and ${IS_TOUCH ? 'tap RESET' : 'press ' + keyLabel(settings.keys.use)} to restart. Race your best run as a ghost.`),
       h('div', { class: 'h2' }, 'Route'),
       this.mapTiles('trial', '', (id) => this.startLocal({ mode: 'trial', mapId: id, scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1 })),
     );
@@ -609,7 +604,7 @@ export class App {
         actions.push(settings.loadout[slotIx] === w ? h('span', { class: 'mono dim' }, 'EQUIPPED') : h('button', { class: 'btn primary', 'data-id': 'equip', onclick: () => { settings.loadout[slotIx] = w; saveSettings(); equipLoadout(); update(); } }, `Equip as ${slotIx === 0 ? 'primary' : 'sidearm'}`));
       }
       const weaponRow = tab === 'finish' ? h('div', { class: 'shop-wrow' }, h('label', null, 'PREVIEW ON'),
-        h('div', { class: 'seg' }, ...WEAPON_IDS.filter(weaponUnlocked).map((w) => h('button', { class: w === this.shopWeapon ? 'on' : '', 'data-id': 'w-' + w, onclick: () => { if (this.shopWeapon === w) return; this.shopWeapon = w; update(); } }, WEAPONS[w].name.replace(' SIDEARM', ''))))) : null;
+        h('div', { class: 'seg' }, ...WEAPON_IDS.filter(w => w !== 'knife' && weaponUnlocked(w)).map((w) => h('button', { class: w === this.shopWeapon ? 'on' : '', 'data-id': 'w-' + w, onclick: () => { if (this.shopWeapon === w) return; this.shopWeapon = w; update(); } }, WEAPONS[w].name.replace(' SIDEARM', ''))))) : null;
       clear(detailEl);
       detailEl.append(
         h('div', { class: 'wd-head' }, h('div', { class: 'wd-name' }, sel.name), h('div', { class: 'wd-cls', style: `color:${RARITY_COLOR[sel.rarity]}` }, `${sel.rarity.toUpperCase()} · ${sel.sub}`)),
@@ -702,7 +697,7 @@ export class App {
         break;
       }
       case 'keys': {
-        const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['inspect', 'Inspect weapon'], ['emote', 'Emote wheel (hold)'], ['chat', 'Chat'], ['use', 'Restart trial'], ['scoreboard', 'Scoreboard']];
+        const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['slot3', 'Flux knife'], ['inspect', 'Inspect weapon'], ['emote', 'Emote wheel'], ['chat', 'Chat'], ['use', 'Restart trial'], ['scoreboard', 'Scoreboard']];
         const counts = new Map<string, number>();
         for (const [k] of names) counts.set(settings.keys[k], (counts.get(settings.keys[k]) ?? 0) + 1);
         const risky = names.filter(([k]) => RISKY_KEYS.has(settings.keys[k]));
@@ -795,7 +790,7 @@ export class App {
           toggle('Show chat', 'chat', S, undefined, 'Messages from other players during matches'),
           toggle('Chat filter', 'chatFilter', S, undefined, 'Masks common swear words and slurs'),
           toggle('Damage numbers', 'damageNumbers'), toggle('Reduce motion', 'reduceMotion', S, undefined, 'Less camera bob, roll and FOV kick'),
-          h('div', { class: 'row', style: 'margin-top:20px' }, h('button', { class: 'btn small', onclick: () => { resetSettings(); this.hud.applyCrosshair(); this.render(); } }, 'Reset all settings')),
+          h('div', { class: 'row', style: 'margin-top:20px' }, h('button', { class: 'btn small', onclick: () => { resetSettings(); apply(); this.applyUiScale(); reQuality(); this.render(); } }, 'Reset all settings')),
         );
         break;
       }
@@ -864,33 +859,39 @@ export class App {
     this.startLocal(this.lastMatch.cfg);
   }
 
+  private connecting?: AbortController;
   private async startOnline(req: JoinRequest) {
+    if (this.connecting || this.session) return;
+    const ctl = this.connecting = new AbortController();
     const status = h('div', { class: 'mono', style: 'font-size:13px;color:var(--accent);letter-spacing:.1em' }, 'CONNECTING…');
     const overlay = h('div', { class: 'screen scrim-full', style: 'display:grid;place-items:center' }, h('div', { style: 'text-align:center' }, h('div', { class: 'h1' }, 'Online'), h('div', { style: 'height:12px' }), status,
-      h('div', { class: 'dim', style: 'margin-top:10px;font-size:15px' }, serverUrl())));
+      h('div', { class: 'dim', style: 'margin-top:10px;font-size:15px' }, serverUrl()),
+      h('button', { class: 'btn', style: 'margin-top:22px', onclick: () => ctl.abort() }, 'Cancel')));
     clear(this.ui); this.ui.appendChild(overlay);
     try {
-      const t = await connectOnline(settings.playerName, settings.loadout as [WeaponId, WeaponId], req, (s) => (status.textContent = s.toUpperCase()));
+      const t = await connectOnline(settings.playerName, settings.loadout as [WeaponId, WeaponId], req, (s) => (status.textContent = s.toUpperCase()), ctl.signal);
       this.lastMatch = null;
       t.onDisconnect = (reason) => { if (this.session?.t === t) { this.endSession(); this.home(); this.toast(reason); } };
       this.beginSession(t);
       if (req.kind === 'create') this.toast(`Room ${t.roomCode} — share the code or the invite link`, 5000);
     } catch (e: any) {
       this.render();
-      this.toast(e?.message ?? 'Connection failed', 4000);
-    }
+      if (!ctl.signal.aborted) this.toast(e?.message ?? 'Connection failed', 4000);
+    } finally { this.connecting = undefined; }
   }
 
   private beginSession(t: Transport) {
-    this.backdrop.dispose();
     this.hideUi();
     const s = new GameSession(this.renderer, this.input, this.hud, t);
     this.session = s;
     s.onEnd = (r) => {
+      this.awaitingLock = false;
+      this.showClickPrompt(false);
       this.lastResult = r;
       this.input.unlock();
       this.input.enabled = false;
       this.hud.showBoard(false);
+      this.touch.show(false);
       this.stack = [this.endMenu];
       this.render();
       if (t.kind === 'online') {
@@ -906,7 +907,7 @@ export class App {
     if (settings.fullscreen && !document.fullscreenElement) this.toggleFullscreen(true);
     if (!IS_TOUCH) { s.setPaused(true); this.requestPlay(); }
     if (t.cfg.mode === 'range' && !settings.tutorialSeen) { this.hud.banner('TARGETS LEFT · MOVEMENT COURSE RIGHT', 4000); settings.tutorialSeen = true; saveSettings(); }
-    if (t.cfg.mode === 'trial') this.hud.banner('MOVE TO START · F TO RESET', 2500);
+    if (t.cfg.mode === 'trial') this.hud.banner('MOVE TO START · ' + (IS_TOUCH ? 'TAP RESET' : keyLabel(settings.keys.use) + ' TO RESET'), 2500);
   }
 
   private endSession() {
@@ -926,7 +927,6 @@ export class App {
 
   private leave() {
     this.endSession();
-    this.backdrop.load(MAPS.urban ?? Object.values(MAPS)[0]);
     this.home();
   }
 
@@ -944,6 +944,9 @@ export class App {
     if (s.paused && this.stack.length) return;
     // offline matches freeze; online keeps running underneath
     s.setPaused(true);
+    this.input.enabled = false;
+    s.closeWheel(false);
+    this.hud.showBoard(false);
     this.pausedAt = performance.now();
     this.awaitingLock = false;
     this.showClickPrompt(false);
@@ -969,9 +972,11 @@ export class App {
   private resumeNow() {
     const s = this.session;
     if (!s) return;
+    this.awaitingLock = false;
     this.showClickPrompt(false);
     this.hideUi();
     this.input.releaseAll();
+    this.input.enabled = true;
     s.setPaused(false);
     this.touch.show(IS_TOUCH);
   }

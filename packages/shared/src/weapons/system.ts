@@ -4,9 +4,9 @@ import { BTN, MoveState, PlayerMove } from '../movement/types';
 import { WEAPONS, WeaponDef, WeaponId } from './defs';
 
 export interface WeaponState {
-  slots: [WeaponId, WeaponId];
-  mags: [number, number];
-  active: 0 | 1;
+  slots: [WeaponId, WeaponId, 'knife'];
+  mags: [number, number, number];
+  active: 0 | 1 | 2;
   cooldown: number;
   /** Remaining reload time; 0 when not reloading. */
   reload: number;
@@ -33,7 +33,7 @@ export interface Shot {
 
 export function newWeaponState(primary: WeaponId, secondary: WeaponId): WeaponState {
   return {
-    slots: [primary, secondary], mags: [WEAPONS[primary].mag, WEAPONS[secondary].mag], active: 0,
+    slots: [primary, secondary, 'knife'], mags: [WEAPONS[primary].mag, WEAPONS[secondary].mag, 0], active: 0,
     cooldown: 0, reload: 0, switchT: WEAPONS[primary].switchTime * 0.5, burstLeft: 0, shotIndex: 0, bloom: 0, ads: 0,
     shotCounter: 0, sinceShot: 10, fireQueued: 0,
   };
@@ -84,14 +84,15 @@ export function tickWeapon(
 ) {
   const pressed = buttons & ~prevButtons;
   // weapon switching
-  let want: 0 | 1 | -1 = -1;
-  if (pressed & BTN.SWAP) want = ws.active === 0 ? 1 : 0;
+  let want: WeaponState['active'] | -1 = -1;
+  if (pressed & BTN.SWAP) want = ws.active === 0 ? 1 : ws.active === 1 ? 2 : 0;
   if (pressed & BTN.SLOT1) want = 0;
   if (pressed & BTN.SLOT2) want = 1;
+  if (pressed & BTN.MELEE) want = 2;
   if (want !== -1 && want !== ws.active) {
     ws.active = want;
     ws.switchT = WEAPONS[ws.slots[want]].switchTime;
-    ws.reload = 0; ws.burstLeft = 0; ws.ads = 0; ws.shotIndex = 0; ws.fireQueued = 0;
+    ws.reload = 0; ws.burstLeft = 0; ws.ads = 0; ws.bloom = 0; ws.shotIndex = 0; ws.fireQueued = 0;
   }
   const d = activeDef(ws);
   ws.switchT = Math.max(0, ws.switchT - dt);
@@ -101,6 +102,18 @@ export function tickWeapon(
   ws.bloom = Math.max(0, ws.bloom - d.spread.bloomDecay * dt * (ws.sinceShot > d.interval ? 1 : 0.25));
   ws.fireQueued = Math.max(0, ws.fireQueued - dt);
   if (ws.sinceShot > d.interval + 0.15 && ws.burstLeft === 0) ws.shotIndex = 0;
+
+  // A slash tests the centre first, then the two edges of the arc. Only one target can register.
+  if (d.slot === 'melee') {
+    if ((buttons & BTN.FIRE) && ws.cooldown <= 0 && ws.switchT <= 0 && mv.state !== MoveState.Mantle) {
+      ws.cooldown += d.interval;
+      ws.sinceShot = 0;
+      const cp = Math.cos(mv.pitch);
+      const dirs = [0, -.2, .2].map(a => v3(-Math.sin(mv.yaw + a) * cp, Math.sin(mv.pitch), -Math.cos(mv.yaw + a) * cp));
+      out.push({ weapon: d.id, origin: { ...eye }, dirs, kickPitch: 0, kickYaw: 0, seed: hash2(playerSeed, ws.shotCounter++) });
+    }
+    return;
+  }
 
   // reload progress
   if (ws.reload > 0) {

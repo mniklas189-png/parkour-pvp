@@ -34,6 +34,11 @@ export class Input {
   private padIndex = -1;
   /** UI-level one-shot actions (pause, scoreboard...) */
   onAction: (a: UiAction) => void = () => {};
+  onWheelMove?: (dx: number, dy: number) => boolean;
+  onWheelClick?: (button: number) => boolean;
+  onScroll?: (delta: number) => void;
+  private wheelPixels = 0;
+  private scrollAt = 0;
   enabled = false;
   private lockedAt = 0;
   private wantLock = false;
@@ -54,6 +59,7 @@ export class Input {
     document.addEventListener('visibilitychange', () => { if (document.hidden) this.releaseAll(); });
     target.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
+      if (this.onWheelClick?.(e.button)) { e.preventDefault(); return; }
       if (!this.locked) { this.lock(); e.preventDefault(); return; }
       this.device = 'kbm';
       this.mouseButtons |= 1 << e.button;
@@ -61,6 +67,17 @@ export class Input {
       if (e.button === 2 && settings.toggleAds) this.adsToggled = !this.adsToggled;
       e.preventDefault();
     });
+    window.addEventListener('wheel', (e) => {
+      if (!this.enabled || e.ctrlKey || !e.deltaY) return;
+      e.preventDefault();
+      if (e.timeStamp - this.scrollAt > 150 || e.deltaY * this.wheelPixels < 0) this.wheelPixels = 0;
+      this.scrollAt = e.timeStamp;
+      this.wheelPixels += e.deltaMode === 0 ? e.deltaY : e.deltaY * 40;
+      if (Math.abs(this.wheelPixels) < 32) return;
+      this.device = 'kbm';
+      this.onScroll?.(Math.sign(this.wheelPixels));
+      this.wheelPixels = 0;
+    }, { passive: false });
     window.addEventListener('mouseup', (e) => { this.mouseButtons &= ~(1 << e.button); });
     target.addEventListener('contextmenu', (e) => e.preventDefault());
     document.addEventListener('pointerlockchange', () => {
@@ -91,6 +108,7 @@ export class Input {
     }
     const scale = magnitude > maxDelta ? maxDelta / magnitude : 1;
     this.device = 'kbm';
+    if (this.onWheelMove?.(dx, dy)) return;
     const k = 0.0022 * settings.sensitivity * scale;
     this.lookX -= dx * k;
     this.lookY -= dy * k * (settings.invertY ? -1 : 1);
@@ -120,7 +138,7 @@ export class Input {
 
   /** Drop every held key, button, toggle and pending look delta. */
   releaseAll() {
-    this.keys.clear(); this.tapped.clear();
+    this.keys.clear(); this.tapped.clear(); this.wheelPixels = 0;
     this.mouseButtons = 0; this.mouseTapped = 0;
     this.touch.buttons = 0; this.touch.pulse = 0; this.touch.moveX = 0; this.touch.moveY = 0; this.touch.sprint = false;
     this.lookX = 0; this.lookY = 0;
@@ -177,7 +195,7 @@ export class Input {
     if (b(3)) btn |= BTN.SWAP;
     if (b(11)) btn |= BTN.USE;
     // The pad only takes over after deliberate input: a button, or a stick pushed well past the deadzone.
-    const deliberate = b(8) || b(9) || btn !== 0 || Math.hypot(mx, my) > 0.45 || Math.hypot(lx, ly) > 0.45;
+    const deliberate = b(12) || b(8) || b(9) || btn !== 0 || Math.hypot(mx, my) > 0.45 || Math.hypot(lx, ly) > 0.45;
     if (deliberate && !P.active) { P.active = true; this.padIndex = gp.index; }
     if (deliberate && this.device !== 'touch') this.device = 'pad';
     if (!P.active) { P.buttons = 0; P.moveX = P.moveY = P.lookX = P.lookY = 0; return; }
@@ -244,6 +262,7 @@ export class Input {
     if (has(k.swap)) b |= BTN.SWAP;
     if (has(k.slot1)) b |= BTN.SLOT1;
     if (has(k.slot2)) b |= BTN.SLOT2;
+    if (has(k.slot3)) b |= BTN.MELEE;
     if (has(k.use)) b |= BTN.USE;
     if (mouse & 1) b |= BTN.FIRE;
     if (settings.toggleAds ? this.adsToggled : mouse & 4) b |= BTN.ADS;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { World, BTN, MoveState, MEV, MOVE, movePlayer } from '../src';
+import { World, BF, newPlayerMove, BTN, MoveState, MEV, MOVE, movePlayer } from '../src';
 import { floor, box, spawn, inp, run, hspeed, DT } from './helpers';
 
 const J = BTN.JUMP, S = BTN.SPRINT, C = BTN.CROUCH;
@@ -242,5 +242,27 @@ describe('determinism', () => {
     for (let i = 0; i < 600; i++) { movePlayer(w, a, seq(i), DT); movePlayer(w, b, seq(i), DT); }
     expect(a.pos).toEqual(b.pos);
     expect(a.vel).toEqual(b.vel);
+  });
+});
+
+describe('parkour transitions', () => {
+  it('cannot gain altitude by cycling crouch in midair', () => {
+    const world = new World([floor()]);
+    const a = spawn(world), b = spawn(world);
+    for (let tick = 0; tick < 21; tick++) {
+      movePlayer(world, a, inp(0, 0, tick === 0 ? J : tick % 2 ? C : 0), DT);
+      movePlayer(world, b, inp(0, 0, tick === 0 ? J : 0), DT);
+    }
+    expect(a.pos.y).toBeCloseTo(b.pos.y, 4);
+  });
+
+  it('a buffered jump on a pad preserves the launch and the air jump', () => {
+    const world = new World([box(0, -1, 0, 8, 1, 8, { flags: BF.JUMPPAD, pad: 16 })]);
+    const s = newPlayerMove();
+    s.pos.y = 0.02;
+    movePlayer(world, s, inp(0, 0, J), DT);
+    expect(s.events & MEV.PAD).toBeTruthy();
+    expect(s.airJumps).toBe(MOVE.airJumps);
+    expect(s.vel.y).toBeGreaterThan(15);
   });
 });

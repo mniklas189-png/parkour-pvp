@@ -76,6 +76,7 @@ export class Renderer {
 
   /** High/Ultra: GTAO ambient occlusion + subtle bloom through an MSAA HDR target. Low/Medium render directly. */
   private buildPost() {
+    this.composer?.passes.forEach(p => p.dispose());
     this.composer?.dispose();
     this.composer = null; this.gtao = null;
     const hq = settings.quality === 'high' || settings.quality === 'ultra';
@@ -134,7 +135,8 @@ export class Renderer {
     this.vmScene.environment = this.envRT.texture;
     this.scene.environmentIntensity = theme.envIntensity ?? 0.55;
     this.vmScene.environmentIntensity = 1.0;
-    sky.geometry.dispose(); ground.geometry.dispose();
+    sky.geometry.dispose(); (sky.material as THREE.Material).dispose();
+    ground.geometry.dispose(); ground.material.dispose();
   }
 
   resize() {
@@ -143,10 +145,10 @@ export class Renderer {
     this.canvas.style.width = this.width + 'px';
     this.canvas.style.height = this.height + 'px';
     this.applyPixelRatio();
-    this.composer?.setPixelRatio(this.gl.getPixelRatio());
-    this.composer?.setSize(this.width, this.height);
     this.camera.aspect = this.width / this.height;
     this.vmCamera.aspect = this.width / this.height;
+    this.camera.updateProjectionMatrix();
+    this.vmCamera.updateProjectionMatrix();
     this.setFov(settings.fov);
   }
 
@@ -208,7 +210,8 @@ export class Renderer {
     this.refreshDt = Math.min(this.refreshDt, Math.max(1 / 360, sorted[Math.floor(sorted.length * 0.25)]));
     this.dtWindow.length = 0; this.winTime = 0;
     if (!settings.dynamicResolution) { if (this.dynScale !== 1) { this.dynScale = 1; this.applyPixelRatio(); } return; }
-    const target = Math.max(1 / Math.max(30, settings.targetFps), this.refreshDt);
+    const requested = Math.min(settings.targetFps, settings.fpsCap || Infinity);
+    const target = Math.max(1 / Math.max(30, requested), this.refreshDt);
     if (median > target * 1.15) { this.badWins++; this.goodWins = 0; }
     else if (median < target * 1.04) { this.goodWins++; this.badWins = 0; }
     else { this.badWins = 0; this.goodWins = 0; }

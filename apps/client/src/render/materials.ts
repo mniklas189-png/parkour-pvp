@@ -22,9 +22,9 @@ export interface MatDef {
 }
 
 export const MATS: Record<string, MatDef> = {
-  floor_grid: { tex: 'grid', color: '#9aa1a8', scale: 4, rough: 0.85 },
+  floor_grid: { tex: 'grid', color: '#727e97', scale: 4, rough: 0.85 },
   panel_dark: { tex: 'panel', color: '#3a3f46', scale: 4, rough: 0.7, metal: 0.1 },
-  panel_grey: { tex: 'panel', color: '#7c838b', scale: 3, rough: 0.7 },
+  panel_grey: { tex: 'panel', color: '#46597a', scale: 3, rough: 0.7 },
   panel_white: { tex: 'panel', color: '#d9dde2', scale: 4, rough: 0.55 },
   concrete: { tex: 'concrete', color: '#9b9993', scale: 4, rough: 0.9 },
   concrete_dark: { tex: 'concrete', color: '#5d5d5b', scale: 4, rough: 0.92 },
@@ -65,12 +65,12 @@ export const MATS: Record<string, MatDef> = {
   paint_white: { tex: 'plain', color: '#e8e8e8', scale: 1, rough: 0.8, noShadow: true },
   paint_lime: { tex: 'plain', color: '#d9d4c7', scale: 1, rough: 0.8, noShadow: true },
   paint_yellow: { tex: 'plain', color: '#e8c23a', scale: 1, rough: 0.8, noShadow: true },
-  neon_a: { tex: 'plain', color: '#ffe8c8', scale: 1, glow: true, noShadow: true },
-  neon_b: { tex: 'plain', color: '#a9c9ea', scale: 1, glow: true, noShadow: true },
+  neon_a: { tex: 'plain', color: '#ff8034', scale: 1, glow: true, noShadow: true },
+  neon_b: { tex: 'plain', color: '#38d4ff', scale: 1, glow: true, noShadow: true },
   neon_c: { tex: 'plain', color: '#f0624a', scale: 1, glow: true, noShadow: true },
   neon_d: { tex: 'plain', color: '#ffc27a', scale: 1, glow: true, noShadow: true },
   neon_e: { tex: 'plain', color: '#c4b0e0', scale: 1, glow: true, noShadow: true },
-  neon_pad: { tex: 'plain', color: '#a9c9ea', scale: 1, glow: true, noShadow: true },
+  neon_pad: { tex: 'plain', color: '#38d4ff', scale: 1, glow: true, noShadow: true },
   lamp: { tex: 'plain', color: '#ffe3b0', scale: 1, glow: true, noShadow: true },
   pad: { tex: 'stripes', color: '#2b3a44', scale: 1.2, rough: 0.5, metal: 0.4 },
   wood: { tex: 'crate', color: '#6e5036', scale: 2, rough: 0.9 },
@@ -81,9 +81,9 @@ export const MATS: Record<string, MatDef> = {
   car_dark: { tex: 'plain', color: '#22252a', scale: 2, rough: 0.35, metal: 0.5 },
   car_glass: { tex: 'plain', color: '#1d2630', scale: 2, rough: 0.1, metal: 0.6 },
   arena_white: { tex: 'panel', color: '#e4e7ea', scale: 4, rough: 0.35, metal: 0.1 },
-  arena_grey: { tex: 'panel', color: '#8d949c', scale: 4, rough: 0.4, metal: 0.2 },
-  arena_dark: { tex: 'panel', color: '#4a525c', scale: 4, rough: 0.45, metal: 0.2 },
-  arena_floor: { tex: 'grid', color: '#c8ccd0', scale: 4, rough: 0.3, metal: 0.1 },
+  arena_grey: { tex: 'panel', color: '#637695', scale: 4, rough: 0.4, metal: 0.2 },
+  arena_dark: { tex: 'panel', color: '#333d5d', scale: 4, rough: 0.45, metal: 0.2 },
+  arena_floor: { tex: 'grid', color: '#99a5c1', scale: 4, rough: 0.3, metal: 0.1 },
   arena_accent: { tex: 'panel', color: '#4f6f91', scale: 2, rough: 0.35, metal: 0.25 },
   arena_orange: { tex: 'panel', color: '#c8632f', scale: 2, rough: 0.4, metal: 0.1 },
   sand: { tex: 'concrete', color: '#b39c76', scale: 3, rough: 1 },
@@ -138,6 +138,8 @@ function makeCanvas(kind: TexKind): HTMLCanvasElement {
         const m = S / 4;
         if (x % m < 2 || y % m < 2) v = 0.72;
         if (x < 3 || y < 3) v = 0.55;
+        if ((x < 6 && y < 24) || (y < 6 && x < 24)) v = 1;
+        if (Math.abs(x-m*2)<2 && Math.abs(y-m*2)<9) v=.44;
         break;
       }
       case 'panel': {
@@ -145,6 +147,10 @@ function makeCanvas(kind: TexKind): HTMLCanvasElement {
         const m = S / 2;
         if (x % m < 2 || y % (S / 4) < 2) v = 0.62;
         if ((x % m === 2 || y % (S / 4) === 2)) v = 1.0;
+        const u=x%m, t=y%(m/2);
+        if (t>m*.45) v*=.88;
+        if (Math.abs(u-8)<2 && Math.abs(t-8)<2) v=.42;
+        if (t>6 && t<10 && u>m-34 && u<m-9 && (u+t)%6<3) v*=.62;
         break;
       }
       case 'brick': {

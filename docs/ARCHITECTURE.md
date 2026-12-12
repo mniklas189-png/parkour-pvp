@@ -36,7 +36,8 @@
 - Static map geometry is merged per material per 64 m chunk (few draw calls, still frustum-culled). Textures are procedural canvases (tinted, world-space UVs). Baked vertex AO is added per brush.
 - The viewmodel is a separate scene and camera rendered after a depth clear, so it never clips into walls.
 - Effects use pooled `InstancedMesh`es and point buffers (tracers, impacts, decals, flashes). There are no allocations while firing.
-- Remote players are a procedural rig with 2-level LOD.
+- `scenery.ts` batches the decorative skyline and signs separately from collision geometry. Time trials use the shared checkpoint volumes to place their markers.
+- `runner.ts` attaches armour to the cached Blender rig before cloning it for a match or shop preview. Distant players and trial ghosts use a simplified runner silhouette.
 - Dynamic resolution compares frame time against min(target FPS, measured display refresh), so vsync is never mistaken for GPU load.
 - Quality presets (Low/Medium/High/Ultra) control shadow-map size, pixel ratio, AA, anisotropy and material model (Lambert on Low). Touch devices default to Low.
 

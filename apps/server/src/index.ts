@@ -177,7 +177,7 @@ function loop() {
 }
 
 ensureDefaultRooms();
-server.listen(PORT, () => {
+server.listen({ port: PORT, host: process.env.VR_HOST }, () => {
   console.log(`[vector-rush] server listening on :${PORT} (tick ${TICK_RATE} Hz)`);
   loop();
 });

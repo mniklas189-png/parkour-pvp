@@ -34,6 +34,7 @@ export function buildMapMeshes(map: MapDef, world: World, mats: MaterialLib, sha
   for (const b of world.brushes) {
     if (b.def.model) { spawnProp(b.def, props, mats, shadows); continue; }
     if (b.flags & BF.INVISIBLE) continue;
+    if (b.def.mat === 'foliage' && b.flags & BF.DECOR) continue; // canopy in scenery.ts
     const def = b.def;
     const lift = lifts.get(b.index) ?? 0;
     const md = mats.def(def.mat);

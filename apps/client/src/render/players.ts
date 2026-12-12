@@ -1,3 +1,4 @@
+import { runnerSilhouette } from './runner';
 import * as THREE from 'three';
 import { NetPlayer, MoveState, MOVE, WEAPON_IDS, WEAPONS, SKIN_BY_ID, EMOTES } from '@vr/shared';
 import { settings } from '../engine/settings';
@@ -24,7 +25,7 @@ const geo = {
   gun: new THREE.BoxGeometry(0.07, 0.1, 0.62).translate(0, 0, -0.2),
   pack: new THREE.BoxGeometry(0.36, 0.4, 0.14),
   shoulder: new THREE.BoxGeometry(0.18, 0.08, 0.2),
-  lod: new THREE.BoxGeometry(0.55, 1.75, 0.35).translate(0, 0.875, 0),
+  lod: runnerSilhouette(),
   dummyPost: new THREE.CylinderGeometry(0.04, 0.04, 0.3, 6),
 };
 
@@ -51,6 +52,7 @@ interface Avatar {
   gunId?: string;
   gunFin?: string;
   pistol?: boolean;
+  slash?: number;
   emote?: { e: number; t: number };
   /** Built from the Blender runner (false = box fallback while it loads). */
   modeled: boolean;
@@ -81,10 +83,11 @@ const HAND_R = new THREE.Vector3(0.03, -0.1, 0.1), HAND_L = new THREE.Vector3(-0
 const POLE_R = new THREE.Vector3(0.6, -0.2, 0.2), POLE_L = new THREE.Vector3(-0.6, -0.5, 0), POLE_LP = new THREE.Vector3(-0.5, -0.4, 0.1);
 const _t = new THREE.Vector3();
 /** Hands follow the gun (which tilts with the aim): IK solved in spine space every frame. */
-function poseArms(P: Record<string, THREE.Object3D>, pistol: boolean, emote?: { e: number; t: number }) {
+function poseArms(P: Record<string, THREE.Object3D>, pistol: boolean, emote?: { e: number; t: number }, knife = false) {
   const g = P.gun;
   const toSpine = (v: THREE.Vector3) => _t.copy(v).applyEuler(g.rotation).add(g.position);
   const r = toSpine(HAND_R).clone(), l = toSpine(pistol ? HAND_LP : HAND_L).clone();
+  if (knife) l.copy(DOWN_L);
   let pr = POLE_R, pl = pistol ? POLE_LP : POLE_L;
   if (emote) {
     const em = emoteHands(emote.e, emote.t);
@@ -216,7 +219,7 @@ export class PlayerViews {
     const root = new THREE.Group();
     const model = src.clone(true);
     const accent = new THREE.MeshBasicMaterial({ color: TEAM_COLORS.enemy, toneMapped: false });
-    const visor = new THREE.MeshStandardMaterial({ color: TEAM_COLORS.enemy, roughness: 0.15, metalness: 0.2, emissive: TEAM_COLORS.enemy, emissiveIntensity: 0.35 });
+    const visor = new THREE.MeshStandardMaterial({ color: TEAM_COLORS.enemy, roughness: 0.15, metalness: 0.2, emissive: TEAM_COLORS.enemy, emissiveIntensity: 1.6 });
     applyCharacterSkin(model, dummy ? 'dummy' : skin);
     model.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -227,8 +230,10 @@ export class PlayerViews {
     });
     const parts: Record<string, THREE.Object3D> = {};
     for (const n of ['hips', 'spine', 'neck', 'shL', 'shR', 'elL', 'elR', 'hipL', 'hipR', 'kneeL', 'kneeR']) parts[n] = model.getObjectByName(n)!;
+    parts.scarf = model.getObjectByName('scarf')!;
+    if (dummy) parts.scarf.visible = false;
     // only the big parts cast shadows (halves the shadow-pass draw calls)
-    const SHADOW = new Set(['m_spine', 'm_hips', 'm_hipL', 'm_hipR', 'm_kneeL', 'm_kneeR']);
+    const SHADOW = new Set(['neck_Armor','m_spine', 'm_hips', 'm_hipL', 'm_hipR', 'm_kneeL', 'm_kneeR']);
     model.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.castShadow = SHADOW.has(m.name) || SHADOW.has(m.parent?.name ?? ''); });
     const lod = new THREE.LOD();
     lod.addLevel(model, 0);
@@ -256,6 +261,7 @@ export class PlayerViews {
 
   /** Start an emote on a player's avatar (moving or firing cancels it). */
   playEmote(id: number, e: number) { const a = this.avatars.get(id); if (a && !a.dummy && EMOTES[e]) a.emote = { e, t: 0 }; }
+  slash(id: number) { const a = this.avatars.get(id); if (a) a.slash = .42; }
   isEmoting(id: number) { return !!this.avatars.get(id)?.emote; }
   stopEmote(id: number) { const a = this.avatars.get(id); if (a) a.emote = undefined; }
 
@@ -269,18 +275,18 @@ export class PlayerViews {
     return !!a.parts.muzzle;
   }
 
-  sync(list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; skin?: string; fin?: Partial<Record<WeaponId, string>> }[], dt: number, camera: THREE.Camera) {
+  sync(list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; localEmote?: { e: number; t: number }; skin?: string; fin?: Partial<Record<WeaponId, string>> }[], dt: number, camera: THREE.Camera) {
     const seen = new Set<number>();
-    for (const { p, name, friendly, isLocal, skin = 'runner', fin } of list) {
+    for (const { p, name, friendly, isLocal, localEmote, skin = 'runner', fin } of list) {
       seen.add(p.id);
       const dummy = (p.flags & 32) !== 0;
       let a = this.avatars.get(p.id);
+      const emote = a?.emote;
       // (re)build when first seen, when the Blender model finishes loading, or when the skin changes
       if (a && !isLocal && ((!a.modeled && runnerIfReady()) || (a.modeled && !dummy && a.skin !== skin))) {
-        if (a.modeled && a.model && a.skin !== skin) { applyCharacterSkin(a.model, skin); a.skin = skin; }
-        else { this.group.remove(a.root); this.avatars.delete(p.id); a = undefined; }
+        this.release(a); this.avatars.delete(p.id); a = undefined;
       }
-      if (!a) { a = this.create(p.id, dummy, skin); this.avatars.set(p.id, a); }
+      if (!a) { a = this.create(p.id, dummy, skin); a.emote = emote; this.avatars.set(p.id, a); }
       if (isLocal) { a.root.visible = false; continue; }
       const alive = (p.flags & 1) !== 0;
       if (!alive) {
@@ -295,10 +301,12 @@ export class PlayerViews {
       const col = dummy ? '#ffffff' : friendly ? TEAM_COLORS.friend : TEAM_COLORS.enemy;
       a.accent.color.set(col);
       for (const m of a.bodyMats) { const sm = m as THREE.MeshStandardMaterial; sm.color.set(col); sm.emissive.set(col); }
+      if (a.label) a.label.visible = friendly;
       if (friendly && !a.label && !dummy) { a.label = nameSprite(name, TEAM_COLORS.friend); a.root.add(a.label); }
       a.root.position.set(p.x, p.y, p.z);
       a.root.rotation.y = p.yaw;
-      if (a.emote) {
+      if (localEmote) a.emote = { ...localEmote };
+      else if (a.emote) {
         a.emote.t += dt;
         const def = EMOTES[a.emote.e];
         const moving = Math.hypot(p.vx, p.vz) > 1.2 || (p.flags & 4) !== 0 || p.state !== MoveState.Ground;
@@ -311,7 +319,7 @@ export class PlayerViews {
       this.syncGun(a, WEAPON_IDS[p.weapon], fin?.[WEAPON_IDS[p.weapon]]);
     }
     for (const [id, a] of this.avatars) {
-      if (!seen.has(id)) { this.group.remove(a.root); this.avatars.delete(id); }
+      if (!seen.has(id)) { this.release(a); this.avatars.delete(id); }
     }
   }
 
@@ -330,7 +338,8 @@ export class PlayerViews {
     applyWeaponFinish(m, id, finish);
     g.add(m);
     a.pistol = WEAPONS[id].slot === 'secondary';
-    g.position.set(0.0, -0.04, 0.12);
+    if (id === 'knife') g.position.copy(HAND_R);
+    else g.position.set(0.0, -0.04, 0.12);
     a.parts.gun.add(g);
     if ((a.parts.gun as THREE.Mesh).isMesh) (a.parts.gun as THREE.Mesh).material = new THREE.MeshBasicMaterial({ visible: false });
     a.gunModel = g;
@@ -358,12 +367,16 @@ export class PlayerViews {
     let moveAng = moving ? Math.atan2(right, fwd) : 0;
     let dir = 1;
     if (Math.abs(moveAng) > 1.95) { dir = -1; moveAng -= Math.sign(moveAng) * Math.PI; } // backpedal: legs cycle in reverse
-    const legYaw = state === MoveState.Ground && moving ? Math.max(-1.1, Math.min(1.1, moveAng)) : 0;
+    const legYaw = state === MoveState.Ground && moving ? Math.max(-1.1, Math.min(1.1, -moveAng)) : 0;
     // cadence: ~1.5 Hz walking, ~2.3 Hz sprinting
     const cadence = 0.9 + Math.min(hs, 12) * 0.18;
     a.phase += dt * Math.PI * 2 * cadence * dir * (moving ? 1 : 0);
     const ph = a.phase;
     const run = Math.min(1, hs / MOVE.sprintSpeed);
+    if (P.scarf) {
+      ease(P.scarf, 'x', -.55 - .91 * run + .12 * Math.sin(ph) * run);
+      ease(P.scarf, 'z', .1 - right * .05 + .15 * Math.cos(ph) * run);
+    }
     const amp = moving ? 0.3 + 0.5 * run : 0;
     // gait: thigh swing, knee flex peaking while the leg swings through, light flex in stance
     const knee = (q: number) => -(0.12 + (0.25 + 1.15 * run) * Math.max(0, Math.cos(q + 0.35)) + 0.18 * run * Math.max(0, -Math.cos(q + 0.35)));
@@ -394,7 +407,19 @@ export class PlayerViews {
       kneeL = -1.75 + (kneeL + 0.12) * 0.3; kneeR = -1.75 + (kneeR + 0.12) * 0.3;
       leanF = 0.32;
     }
+    // Animate toward the beat pose so the offsets never accumulate between frames.
+    if (a.emote) {
+      const action = EMOTES[a.emote.e].id, w = emoteWeight(a.emote);
+      if (action === 'dance') {
+        const beat = Math.abs(Math.sin(a.emote.t * 7)) * w;
+        hipsY -= .05 * beat;
+        kneeL -= .35 * beat; kneeR -= .35 * beat;
+        thighL += .18 * beat; thighR += .18 * beat;
+      } else if (action === 'cheer') hipsY += .03 * Math.abs(Math.sin(a.emote.t * 8)) * w;
+    }
     P.hips.position.y += (hipsY - P.hips.position.y) * Math.min(1, dt * 14);
+    const stance = state === MoveState.Ground && !moving ? .085 : .02;
+    ease(P.hipL, 'z', -stance); ease(P.hipR, 'z', stance);
     // lower body faces the movement direction; the upper body counter-rotates to keep aiming
     ease(P.hips, 'y', legYaw, Math.min(1, dt * 8));
     ease(P.hips, 'x', -leanF * 0.35);
@@ -404,18 +429,21 @@ export class PlayerViews {
     P.neck.rotation.x = p.pitch * 0.5 + leanF * 0.6;
     // the weapon follows the aim, not the torso lean
     if (P.gun) P.gun.rotation.x = p.pitch * 0.55 - (P.hips.rotation.x + P.spine.rotation.x - p.pitch * 0.45);
-    if (a.modeled && P.gun) poseArms(P, !!a.pistol, a.emote);
+    if (a.modeled && P.gun) {
+      const knife = a.gunId === 'knife';
+      a.slash = Math.max(0, (a.slash ?? 0) - dt);
+      const arc = knife ? Math.sin(Math.PI * a.slash / .42) : 0;
+      P.gun.position.copy(GUN_POS);
+      if (knife) P.gun.position.x += .13 - arc * .48;
+      P.gun.rotation.z = arc * 1.6;
+      poseArms(P, !!a.pistol, a.emote, knife);
+    }
     if (a.gunModel) a.gunModel.visible = !a.emote || emoteWeight(a.emote) < 0.35;
     if (a.emote && EMOTES[a.emote.e].id === 'dance') {
       // hips sway, bounce and a twist on the beat
-      const w = emoteWeight(a.emote), t = a.emote.t, b = Math.abs(Math.sin(t * 7));
+      const w = emoteWeight(a.emote), t = a.emote.t;
       P.hips.rotation.z = 0.16 * Math.sin(t * 7) * w;
-      P.hips.position.y -= 0.05 * b * w;
       P.spine.rotation.y += 0.3 * Math.sin(t * 3.5) * w;
-      P.kneeL.rotation.x += -0.35 * b * w; P.kneeR.rotation.x += -0.35 * b * w;
-      P.hipL.rotation.x += 0.18 * b * w; P.hipR.rotation.x += 0.18 * b * w;
-    } else if (a.emote && EMOTES[a.emote.e].id === 'cheer') {
-      P.hips.position.y += 0.03 * Math.abs(Math.sin(a.emote.t * 8)) * emoteWeight(a.emote);
     } else if (a.emote && EMOTES[a.emote.e].id === 'salute') {
       P.neck.rotation.x += 0.12 * emoteWeight(a.emote);
     }
@@ -424,5 +452,13 @@ export class PlayerViews {
     if (a.dummy) { P.hips.rotation.set(0, 0, 0); P.spine.rotation.set(0, 0, 0); for (const j of [P.hipL, P.hipR, P.kneeL, P.kneeR]) j.rotation.x = 0; }
   }
 
-  clear() { for (const a of this.avatars.values()) this.group.remove(a.root); this.avatars.clear(); }
+  private release(a: Avatar) {
+    this.group.remove(a.root);
+    a.accent.dispose();
+    a.bodyMats.forEach(m => m.dispose());
+    a.label?.material.map?.dispose();
+    a.label?.material.dispose();
+  }
+
+  clear() { for (const a of this.avatars.values()) this.release(a); this.avatars.clear(); }
 }

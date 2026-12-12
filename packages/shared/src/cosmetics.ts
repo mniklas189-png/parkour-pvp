@@ -61,7 +61,7 @@ export const FINISHES: FinishDef[] = [
 ];
 
 export const SKINS: SkinDef[] = [
-  { id: 'runner', name: 'Runner', price: 0, rarity: 'common', armor: '#5d646e', armorDark: '#3b4048', suit: '#2d3138', suitDark: '#1e2126', blurb: 'Standard-issue graphite plate.' },
+  { id: 'runner', name: 'Runner', price: 0, rarity: 'common', armor: '#eee8db', armorDark: '#434862', suit: '#262941', suitDark: '#151624', blurb: 'Ivory racing plates over a midnight suit.' },
   { id: 'ash', name: 'Ash', price: 500, rarity: 'common', armor: '#a9adb1', armorDark: '#6c7177', suit: '#3e4248', suitDark: '#26292d', blurb: 'Light grey ceramic plating.' },
   { id: 'scout', name: 'Scout', price: 500, rarity: 'common', armor: '#7a7158', armorDark: '#4f4a3b', suit: '#3c3a31', suitDark: '#262520', blurb: 'Desert field kit.' },
   { id: 'vanguard', name: 'Vanguard', price: 900, rarity: 'rare', armor: '#d6d3cc', armorDark: '#2d4f86', suit: '#23272d', suitDark: '#15171a', blurb: 'Off-white plates over a navy rig.' },
