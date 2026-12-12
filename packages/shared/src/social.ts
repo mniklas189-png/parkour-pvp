@@ -1,16 +1,24 @@
 /**
  * Emotes & chat (shared so the server validates exactly what clients send).
  */
-export interface EmoteDef { id: string; name: string; /** seconds; looping emotes repeat until cancelled */ dur: number; loop?: boolean }
+import { BTN } from './movement/types';
+
+export interface EmoteDef { id: string; name: string; /** seconds */ dur: number }
+/** Full-body emotes. Index order is the wheel order (clockwise from the top) and the wire id. */
 export const EMOTES: EmoteDef[] = [
-  { id: 'wave', name: 'Wave', dur: 2.4 },
-  { id: 'salute', name: 'Salute', dur: 2.2 },
-  { id: 'cheer', name: 'Cheer', dur: 2.6 },
-  { id: 'dance', name: 'Dance', dur: 6, loop: true },
-  { id: 'point', name: 'Point', dur: 2.0 },
-  { id: 'clap', name: 'Clap', dur: 2.4 },
+  { id: 'backflip', name: 'Backflip', dur: 1.9 },
+  { id: 'powerup', name: 'Power Up', dur: 3.0 },
+  { id: 'robot', name: 'Robot', dur: 5.0 },
+  { id: 'juggle', name: 'Juggle', dur: 3.4 },
+  { id: 'zen', name: 'Levitate', dur: 5.0 },
+  { id: 'spin', name: 'Cyclone', dur: 2.7 },
+  { id: 'hype', name: 'Hype', dur: 2.8 },
+  { id: 'throne', name: 'Throne', dur: 5.5 },
 ];
 export const EMOTE_COOLDOWN = 1.2;
+/** Any of these buttons (or moving) ends an emote, on the client and on the server alike. */
+export const EMOTE_CANCEL = BTN.FIRE | BTN.ADS | BTN.JUMP | BTN.CROUCH | BTN.RELOAD | BTN.SWAP | BTN.SLOT1 | BTN.SLOT2 | BTN.MELEE | BTN.USE;
+export const emoteCancelled = (cmd: { fwd: number; right: number; buttons: number }) => cmd.fwd !== 0 || cmd.right !== 0 || (cmd.buttons & EMOTE_CANCEL) !== 0;
 export const CHAT_MAX = 120;
 
 // Light profanity filter (slurs and the most common swear words, EN + DE). Matches inside words

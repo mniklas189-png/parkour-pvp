@@ -120,6 +120,37 @@ export class AudioEngine {
     this.bufs.set('ui_click', synth(c, 0.08, (t) => Math.sin(t * 2 * Math.PI * (1200 - t * 4000)) * env(t, 0.001, 0.02), 61, 0.3));
     this.bufs.set('cp', synth(c, 0.5, (t) => (Math.sin(t * 2 * Math.PI * 1046) * (t < 0.1 ? 1 : 0) + Math.sin(t * 2 * Math.PI * 1568) * (t >= 0.1 ? 1 : 0)) * env(t % 0.1, 0.002, 0.08), 62, 0.5));
     this.bufs.set('spawn', synth(c, 0.6, (t, r, st) => Math.sin(st.ph += (2 * Math.PI * (300 + t * 500)) / SR) * env(t, 0.05, 0.2) * 0.5, 63, 0.4));
+    // ---- emotes
+    const tau = 2 * Math.PI;
+    this.bufs.set('emote_whoosh', synth(c, 0.5, (t, r, st) => lp(st, 'a', r(), 0.05 + 0.5 * Math.sin(Math.PI * t / 0.5) ** 2) * Math.sin(Math.PI * Math.min(1, t / 0.45)) ** 2, 70, 0.55));
+    this.bufs.set('emote_charge', synth(c, 1.45, (t, r, st) => {
+      const f = 90 + 520 * (t / 1.45) ** 2;
+      st.ph += (tau * f) / SR; st.p2 = (st.p2 ?? 0) + (tau * f * 1.503) / SR;
+      const trem = 0.65 + 0.35 * Math.sin(t * tau * (6 + t * 14));
+      return (Math.sin(st.ph) * 0.6 + Math.sin(st.p2) * 0.25 + lp(st, 'a', r(), 0.1 + t * 0.2) * 0.5) * trem * Math.min(1, t / 0.2) * (0.4 + 0.6 * t / 1.45);
+    }, 71, 0.55));
+    this.bufs.set('emote_boom', synth(c, 1.4, (t, r, st) => {
+      st.ph += (tau * (38 + 70 * Math.exp(-t * 9))) / SR;
+      return Math.sin(st.ph) * env(t, 0.004, 0.35) * 1.2 + lp(st, 'a', r(), 0.35) * env(t, 0.001, 0.09) + lp(st, 'b', r(), 0.03) * env(t, 0.02, 0.5) * 1.5;
+    }, 72, 0.95));
+    this.bufs.set('emote_pop', synth(c, 0.7, (t, r, st) => {
+      // popper crack, then a sprinkle of crackles
+      const crack = r() * env(t, 0.0005, 0.012) + lp(st, 'a', r(), 0.4) * env(t, 0.001, 0.04);
+      const sparkle = t > 0.05 && r() > 0.985 ? r() * Math.exp(-(t - 0.05) * 5) : 0;
+      return crack + sparkle * 0.8;
+    }, 73, 0.6));
+    this.bufs.set('emote_beat', synth(c, 0.22, (t, r, st) => {
+      st.ph += (tau * (52 + 110 * Math.exp(-t * 35))) / SR;
+      return Math.sin(st.ph) * env(t, 0.001, 0.07) + (lp(st, 'a', r(), 0.9) - lp(st, 'b', r(), 0.2)) * env(t, 0.0005, 0.012) * 0.6;
+    }, 74, 0.7));
+    const bell = (t: number, f: number) => Math.sin(t * tau * f) + 0.5 * Math.sin(t * tau * f * 2.76) * Math.exp(-t * 3) + 0.25 * Math.sin(t * tau * f * 5.4) * Math.exp(-t * 6);
+    this.bufs.set('emote_chime', synth(c, 2.6, (t) => (bell(t, 523.25) + bell(t, 659.25) * 0.8 + bell(t, 783.99) * 0.7 + bell(t, 1046.5) * 0.35) * env(t, 0.01, 0.9), 75, 0.45));
+    this.bufs.set('emote_shimmer', synth(c, 1.0, (t) => {
+      let v = 0;
+      for (let i = 0; i < 6; i++) { const at = i * 0.07; if (t > at) v += bell(t - at, 880 * 2 ** (i * 2 / 12 + (i > 2 ? 1 / 12 : 0))) * env(t - at, 0.002, 0.12) * (1 - i * 0.08); }
+      return v;
+    }, 76, 0.45));
+    this.bufs.set('emote_catch', synth(c, 0.25, (t, r, st) => (Math.sin(t * tau * 2650) + Math.sin(t * tau * 3970) * 0.6) * env(t, 0.0005, 0.03) + lp(st, 'a', r(), 0.6) * env(t, 0.0005, 0.008), 77, 0.45));
   }
 
   /** Non-spatial one-shot (own weapon, UI). */

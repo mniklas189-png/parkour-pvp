@@ -5,7 +5,7 @@ import {
   World, PlayerMove, WeaponState, InputCmd, Snapshot, NetPlayer, RosterEntry, EvType, SimEvent, Shot,
   newPlayerMove, newWeaponState, copyPlayerMove, copyWeaponState, simulateCmd, eyeHeight, WEAPONS, WEAPON_IDS,
   MoveState, MEV, BTN, DEG, clamp, lenXZ, MOVE, MAX_HEALTH, newTrace, MASK_SHOT, currentSpread, activeDef, HitZone, WeaponId,
-  inputFrozen, EMOTES, EMOTE_COOLDOWN,
+  inputFrozen, EMOTES, EMOTE_COOLDOWN, emoteCancelled,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
@@ -194,7 +194,7 @@ export class GameSession {
       case EvType.Shot: {
         if (e.id === me) break;
         if (e.weapon === 'knife') {
-          this.players.slash(e.id);
+          this.players.slash(e.id, e.seed);
           audio.play3d('slash', e.ox, e.oy, e.oz, .7, 1, 3);
           break;
         }
@@ -295,9 +295,6 @@ export class GameSession {
       case EvType.Join:
         if (e.id !== me) this.hud.notice(`${e.name} joined`);
         break;
-      case EvType.Emote:
-        if (e.id !== me) this.players.playEmote(e.id, e.emote);
-        break;
       case EvType.Leave:
         this.hud.notice(`${e.name} left`);
         break;
@@ -308,7 +305,9 @@ export class GameSession {
   wheelOpen = false;
   private wheelSel = -1;
   private wheelVec = { x: 0, y: 0 };
-  private localEmote: { e: number; t: number } | null = null;
+  /** Our own emote, predicted (the server's copy reaches everyone else through the snapshots). */
+  private localEmote: { e: number; t: number; key: number } | null = null;
+  private emoteKey = -1;
   private emoteYaw = 0;
   private emoteReady = 0;
   private pendingSlot = -1;
@@ -368,13 +367,13 @@ export class GameSession {
     if (this.mv.state !== MoveState.Ground || this.input.move().some(v => v !== 0)) { this.hud.notice('Stand still on the ground to emote'); return; }
     this.emoteReady = this.time + EMOTE_COOLDOWN;
     if (!this.localEmote) this.emoteYaw = this.viewYaw;
-    this.localEmote = { e, t: 0 };
-    this.t.emote(e);
+    this.localEmote = { e, t: 0, key: this.emoteKey-- };
+    // it starts with our next input command, so movement already in flight can't cancel it on the server
+    this.t.emote(e, this.seq + 1);
   }
   private stopLocalEmote() {
     if (!this.localEmote) return;
     this.localEmote = null;
-    this.players.stopEmote(this.t.localId);
     this.viewYaw = this.emoteYaw;
   }
   /** Third-person orbit camera while emoting (mouse orbits; walls pull the camera in). */
@@ -383,6 +382,10 @@ export class GameSession {
     em.t += dt;
     const def = EMOTES[em.e];
     if (em.t >= def.dur) { this.stopLocalEmote(); return; }
+    // the server turned it down (or ended it): stop, so we never show something nobody else sees
+    const rtt = this.t.ping / 1000;
+    const me = this.interp.get(this.t.localId)?.at(-1)?.p;
+    if (me && em.t > 0.3 + rtt * 2 && em.t < def.dur - 0.3 - rtt && me.emote !== em.e) { this.stopLocalEmote(); return; }
     const cam = this.r.camera;
     const ang = this.viewYaw;
     const target = v3_.set(pos.x, pos.y + 1.02, pos.z);
@@ -576,7 +579,7 @@ export class GameSession {
     this.pendingSlot = -1;
     const renderTick = this.clockTick - this.interpDelay();
     // moving, jumping, crouching or shooting cancels an emote
-    if (this.localEmote && (mx !== 0 || my !== 0 || (buttons & (BTN.FIRE | BTN.ADS | BTN.JUMP | BTN.CROUCH | BTN.RELOAD | BTN.SWAP | BTN.SLOT1 | BTN.SLOT2 | BTN.MELEE)) || !this.alive)) this.stopLocalEmote();
+    if (this.localEmote && (emoteCancelled({ fwd: my, right: mx, buttons }) || !this.alive)) this.stopLocalEmote();
     const yaw = this.localEmote ? this.emoteYaw : this.viewYaw, pitch = this.localEmote ? 0 : this.viewPitch;
     const cmd: InputCmd = { fwd: my, right: mx, buttons, yaw, pitch, seq: ++this.seq, viewTick: renderTick };
     this.prevPos.copy(this.curPos);
@@ -613,7 +616,7 @@ export class GameSession {
   private onLocalShot(s: Shot) {
     const def = WEAPONS[s.weapon];
     this.shotsFired++;
-    if (s.weapon === 'knife') { audio.play('slash', .9); this.vm.onFire(s.weapon); return; }
+    if (s.weapon === 'knife') { audio.play('slash', .9); this.vm.onFire(s.weapon, s.seed); return; }
     audio.gun(s.weapon, true);
     this.vm.onFire(s.weapon);
     // recoil kicks the view (player compensates by pulling down)
@@ -711,7 +714,7 @@ export class GameSession {
 
   private updateRemote(dt: number) {
     const renderTick = this.clockTick - this.interpDelay();
-    const list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; localEmote?: { e: number; t: number }; skin?: string; fin?: Partial<Record<WeaponId, string>> }[] = [];
+    const list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; emote?: { e: number; t: number; key: number }; skin?: string; fin?: Partial<Record<WeaponId, string>> }[] = [];
     for (const [id, buf] of this.interp) {
       if (!buf.length) continue;
       let p: NetPlayer;
@@ -735,7 +738,11 @@ export class GameSession {
       const self = id === this.t.localId;
       // emoting: show our own avatar at the predicted position, facing where we started the emote
       if (self && this.localEmote) p = { ...p, x: this.renderPos.x, y: this.renderPos.y, z: this.renderPos.z, vx: 0, vy: 0, vz: 0, yaw: this.emoteYaw, pitch: 0, state: MoveState.Ground, flags: (p.flags | 1) & ~4 };
-      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: self && !this.localEmote, localEmote: self ? this.localEmote ?? undefined : undefined, skin: re?.skin, fin: re?.fin });
+      // other players' emotes come from the snapshots, timed to the moment we render them at
+      let emote: { e: number; t: number; key: number } | undefined;
+      if (self) emote = this.localEmote ?? undefined;
+      else if (p.emote >= 0 && renderTick >= p.emoteStart) emote = { e: p.emote, t: (renderTick - p.emoteStart) * DT, key: p.emoteStart };
+      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: self && !this.localEmote, emote, skin: re?.skin, fin: re?.fin });
     }
     this.players.sync(list, dt, this.r.camera);
   }

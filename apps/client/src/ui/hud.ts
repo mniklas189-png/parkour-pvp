@@ -180,7 +180,7 @@ export class Hud {
       this.wheelItems = EMOTES.map((em, i) => {
         const name = em.name;
         const el = h('button', { class: 'ew-item', role: 'menuitem', 'aria-label': name,
-          style: '--angle:' + i * 60 + 'deg', onclick: () => this.wheelPick?.(i) },
+          style: '--angle:' + (i * 360) / EMOTES.length + 'deg', onclick: () => this.wheelPick?.(i) },
           h('span', { class: 'ew-content' },
             h('i', { innerHTML: emoteIcon(em.id) }),
             h('span', { class: 'ew-label' }, h('kbd', null, String(i + 1)), name)));
@@ -194,7 +194,7 @@ export class Hud {
           this.els.wheelTitle, this.els.wheelHint)));
       w.addEventListener('click', e => { if (e.target === w) this.wheelPick?.(-1); });
     }
-    this.els.wheelHint.textContent = device === 'touch' ? 'Tap to pick' : device === 'pad' ? 'Right stick' : 'Mouse or 1–6';
+    this.els.wheelHint.textContent = device === 'touch' ? 'Tap to pick' : device === 'pad' ? 'Right stick' : `Mouse or 1–${EMOTES.length}`;
     this.highlightEmote(-1);
     w.classList.remove('hidden');
   }

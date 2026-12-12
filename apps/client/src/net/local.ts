@@ -37,7 +37,7 @@ export class LocalTransport implements Transport {
     this.onSnapshot(this.sim.snapshotFor(this.localId, this.sim.events.slice()));
   }
 
-  emote(e: number) { this.sim.emote(this.localId, e); }
+  emote(e: number, fromSeq: number) { this.sim.emote(this.localId, e, fromSeq); }
 
   chat(text: string) {
     const t = sanitizeChat(text, settings.chatFilter);

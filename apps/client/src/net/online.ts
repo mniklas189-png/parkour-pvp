@@ -120,7 +120,7 @@ export class OnlineTransport implements Transport {
   }
 
   setLoadout(l: [WeaponId, WeaponId]) { this.send({ t: 'loadout', l, cos: cosmetics() }); }
-  emote(e: number) { this.send({ t: 'emote', e }); }
+  emote(e: number, fromSeq: number) { this.send({ t: 'emote', e, s: fromSeq }); }
   chat(text: string) { this.send({ t: 'chat', text }); }
   close() { this.closed = true; this.send({ t: 'leave' }); this.ws.close(); }
 }

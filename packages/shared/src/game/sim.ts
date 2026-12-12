@@ -13,7 +13,7 @@ import {
 import { BotBrain } from '../bots/brain';
 import { NavGraph, buildNavGraph } from '../bots/nav';
 import { Cosmetics, DEFAULT_COSMETICS, botCosmetics, sanitizeCosmetics } from '../cosmetics';
-import { EMOTES, EMOTE_COOLDOWN } from '../social';
+import { EMOTES, EMOTE_COOLDOWN, emoteCancelled } from '../social';
 
 export const TICK_RATE = MOVE.tickRate;
 export const DT = 1 / TICK_RATE;
@@ -112,8 +112,6 @@ export class GameSim {
   players = new Map<number, PlayerEntity>();
   /** Events raised during the most recent step(). */
   events: SimEvent[] = [];
-  /** Events raised between ticks (emotes from the network); flushed into the next step's events. */
-  private queued: SimEvent[] = [];
   bots = new Map<number, BotBrain>();
   private nav: NavGraph | null = null;
   private nextId = 1;
@@ -156,7 +154,7 @@ export class GameSim {
       queue: [], lastCmd: { fwd: 0, right: 0, buttons: 0, yaw: 0, pitch: 0, seq: 0, viewTick: 0 },
       credits: 4, cmdsRun: 0, ack: 0, seed: (id * 2654435761) >>> 0, ping: 0,
       hist: new Float32Array(HIST * 5).fill(-1), trial: { active: false, startTick: 0, next: 0, splits: [] }, lastAttacker: -1,
-      emoteReady: 0,
+      emoteReady: 0, emote: -1, emoteStart: -1, emoteFrom: 0, emoteAt: 0,
       cos: opts.cos ? sanitizeCosmetics(opts.cos) : opts.isBot ? botCosmetics(id + this.tick) : { ...DEFAULT_COSMETICS, fin: {} },
     };
     this.players.set(id, p);
@@ -198,13 +196,31 @@ export class GameSim {
     if (this.isDuel && this.phase !== 'ended') { this.phase = 'warmup'; this.roundT = 0; this.roundSpawnPending = false; this.teamScores = [0, 0]; }
   }
 
-  /** Play an emote (validated: known emote, alive, cooldown). Returns true when accepted. */
-  emote(id: number, e: number): boolean {
+  /**
+   * Request an emote (validated: known emote, alive, cooldown). It starts with input command `fromSeq`
+   * (the client's next command), so movement still queued from before the request can't cancel it.
+   * The emote then lives in every snapshot until it ends, so all players see it. Returns true when accepted.
+   */
+  emote(id: number, e: number, fromSeq = 0): boolean {
     const p = this.players.get(id);
     if (!p || p.isDummy || !p.alive || !Number.isInteger(e) || e < 0 || e >= EMOTES.length || this.time < p.emoteReady) return false;
-    p.emoteReady = this.time + EMOTE_COOLDOWN;
-    this.queued.push({ t: EvType.Emote, id, emote: e });
+    // the client enforces the full cooldown; leave room for network jitter here
+    p.emoteReady = this.time + EMOTE_COOLDOWN * 0.75;
+    p.emote = e;
+    p.emoteStart = -1;
+    p.emoteFrom = Math.max(Number.isFinite(fromSeq) ? Math.floor(fromSeq) : 0, p.ack + 1);
+    p.emoteAt = this.time;
     return true;
+  }
+
+  stopEmote(p: PlayerEntity) { p.emote = -1; p.emoteStart = -1; }
+
+  /** Emote bookkeeping for one simulated command (before and after it moved the player). */
+  private emoteCmd(p: PlayerEntity, cmd: InputCmd, after: boolean) {
+    if (p.emote < 0 || cmd.seq < p.emoteFrom) return;
+    if (!after) { if (emoteCancelled(cmd)) this.stopEmote(p); return; }
+    if (p.mv.state !== MoveState.Ground) this.stopEmote(p);
+    else if (p.emoteStart < 0) p.emoteStart = this.tick;
   }
 
   setCosmetics(id: number, cos: unknown) {
@@ -244,7 +260,6 @@ export class GameSim {
   /** Advance the simulation by one fixed tick. */
   step() {
     this.events.length = 0;
-    if (this.queued.length) { for (const e of this.queued) this.events.push(e); this.queued.length = 0; }
     this.tick++;
     this.time += DT;
     if (this.phase === 'live' && this.cfg.timeLimit > 0 && this.cfg.mode !== 'trial' && this.cfg.mode !== 'range') {
@@ -286,6 +301,10 @@ export class GameSim {
         n++;
         this.runCmd(p, cmd);
       }
+      if (p.emote >= 0) {
+        const expired = p.emoteStart >= 0 ? (this.tick - p.emoteStart) * DT >= EMOTES[p.emote].dur : this.time - p.emoteAt > 1;
+        if (expired || !p.alive) this.stopEmote(p);
+      }
       if (!p.alive) {
         p.respawnT -= DT;
         // duels respawn only between rounds (or freely while waiting for an opponent)
@@ -314,7 +333,9 @@ export class GameSim {
       return;
     }
     this.shots.length = 0;
+    this.emoteCmd(p, cmd, false);
     simulateCmd(this.world, p.mv, p.ws, cmd, p.seed, !!this.cfg.infiniteAmmo || this.cfg.mode === 'range', frozen, this.shots);
+    this.emoteCmd(p, cmd, true);
     for (const s of this.shots) this.resolveShot(p, s, cmd.viewTick);
     if (this.shots.length) p.protectT = 0;
     if (p.mv.pos.y < this.map.killY) {
@@ -395,6 +416,7 @@ export class GameSim {
   kill(victim: PlayerEntity, killer: PlayerEntity, weapon: WeaponId, head: boolean) {
     victim.alive = false;
     victim.hp = 0;
+    this.stopEmote(victim);
     victim.respawnT = victim.isDummy ? 1.0 : RESPAWN_TIME;
     victim.streak = 0;
     this.events.push({ t: EvType.Kill, killer: killer.id, victim: victim.id, weapon, head });
@@ -403,6 +425,7 @@ export class GameSim {
     if (killer !== victim) {
       killer.kills++;
       killer.streak++;
+      this.bots.get(killer.id)?.onKill(this);
       killer.score += 100 + (head ? 25 : 0);
       if (this.cfg.mode === 'tdm') this.teamScores[killer.team]++;
     } else {
@@ -511,6 +534,7 @@ export class GameSim {
     p.alive = true;
     p.protectT = this.cfg.mode === 'ffa' || this.cfg.mode === 'tdm' ? SPAWN_PROTECT : 0;
     p.lastHurtT = -99;
+    this.stopEmote(p);
     p.trial = { active: false, startTick: 0, next: 0, splits: [] };
     this.bots.get(p.id)?.reset();
     this.events.push({ t: EvType.Spawn, id: p.id });
@@ -572,6 +596,7 @@ export class GameSim {
       id: p.id, x: mv.pos.x, y: mv.pos.y, z: mv.pos.z, vx: mv.vel.x, vy: mv.vel.y, vz: mv.vel.z, yaw: mv.yaw, pitch: mv.pitch,
       state: mv.state, weapon: WEAPON_INDEX[p.ws.slots[p.ws.active]], ads: p.ws.ads, hp: Math.max(0, Math.round(p.hp)), team: p.team,
       flags: (p.alive ? 1 : 0) | (mv.crouched ? 2 : 0) | (firing ? 4 : 0) | (p.protectT > 0 ? 8 : 0) | (mv.sprinting ? 16 : 0) | (p.isDummy ? 32 : 0),
+      emote: p.emoteStart >= 0 ? p.emote : -1, emoteStart: p.emoteStart,
     };
   }
 

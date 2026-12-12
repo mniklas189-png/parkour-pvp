@@ -84,20 +84,40 @@ describe('cosmetics', () => {
   });
 });
 
-import { sanitizeChat, EMOTES, EvType } from '@vr/shared';
+import { sanitizeChat, EMOTES, Reader, Writer, encodeSnapshot, decodeSnapshot } from '@vr/shared';
 describe('emotes & chat', () => {
-  it('emotes are validated, rate-limited and delivered in the next tick', () => {
+  it('emotes are validated, rate-limited and broadcast in snapshots until they end', () => {
     const sim = new GameSim(MAPS.arena, { mode: 'ffa', mapId: 'arena', scoreLimit: 10, timeLimit: 300, bots: 0, botSkill: 1 });
-    const p = sim.addPlayer('P');
+    const p = sim.addPlayer('P'), q = sim.addPlayer('Q');
+    let seq = 0;
+    const idle = (n: number, fwd = 0) => { for (let i = 0; i < n; i++) { sim.pushInput(p.id, { seq: ++seq, viewTick: sim.tick, fwd, right: 0, buttons: 0, yaw: 0, pitch: 0 }); sim.step(); } };
+    const seen = () => sim.snapshotFor(q.id, []).players.find((n) => n.id === p.id)!;
+    idle(60);
     expect(sim.emote(p.id, 99)).toBe(false);
     expect(sim.emote(p.id, 1.5)).toBe(false);
-    expect(sim.emote(p.id, 3)).toBe(true);
-    expect(sim.emote(p.id, 2)).toBe(false); // cooldown
+    // a movement command still queued from before the request must not cancel it
+    sim.pushInput(p.id, { seq: ++seq, viewTick: sim.tick, fwd: 1, right: 0, buttons: 0, yaw: 0, pitch: 0 });
+    expect(sim.emote(p.id, 3, seq + 1)).toBe(true);
+    expect(sim.emote(p.id, 2, seq + 1)).toBe(false); // cooldown
     sim.step();
-    expect(sim.events.some((e) => e.t === EvType.Emote && e.id === p.id && e.emote === 3)).toBe(true);
-    stepFor(sim, 1.5);
-    expect(sim.emote(p.id, 0)).toBe(true);
-    expect(EMOTES.length).toBe(6);
+    idle(2);
+    expect(seen().emote).toBe(3);
+    // other players get it through the wire
+    const r = new Reader(encodeSnapshot(new Writer(), sim.snapshotFor(q.id, [])).slice());
+    r.u8();
+    const d = decodeSnapshot(r).players.find((n) => n.id === p.id)!;
+    expect(d.emote).toBe(3);
+    expect(d.emoteStart).toBe(seen().emoteStart);
+    // it ends on its own
+    idle(Math.ceil(EMOTES[3].dur * 60) + 2);
+    expect(seen().emote).toBe(-1);
+    // moving cancels it
+    expect(sim.emote(p.id, 0, seq + 1)).toBe(true);
+    idle(3);
+    expect(seen().emote).toBe(0);
+    idle(1, 1);
+    expect(seen().emote).toBe(-1);
+    expect(EMOTES.length).toBe(8);
   });
   it('chat is cleaned and filtered', () => {
     expect(sanitizeChat('  hello\\n\u0000 world  ')).toBe('hello\\n world');

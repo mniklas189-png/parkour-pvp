@@ -6,6 +6,7 @@ import { WEAPONS } from '../weapons/defs';
 import type { GameSim } from '../game/sim';
 import type { InputCmd, PlayerEntity, BotSkill } from '../game/types';
 import { nearestNode, findPath, linkKind, Link } from './nav';
+import { EMOTES } from '../social';
 
 interface SkillProfile { reaction: number; turnRate: number; noise: number; fov: number; headChance: number; strafe: number; sight: number }
 
@@ -48,15 +49,24 @@ export class BotBrain {
   private perceiveT = 0;
   private rand: () => number;
   private slideT = 0;
+  /** Victory emotes: a separate stream so taunts never change the bot's other (tested) decisions. */
+  private tauntRand: () => number;
+  private tauntBy = 0;
+  private tauntUntil = 0;
 
   constructor(readonly id: number, skill: BotSkill) {
     this.skill = SKILLS[skill] ?? SKILLS[1];
     this.rand = rng(id * 7919 + 13);
+    this.tauntRand = rng(id * 31 + 7);
   }
+
+  /** Sometimes celebrate a kill with an emote once nobody is in sight. */
+  onKill(sim: GameSim) { if (this.tauntRand() < 0.4) this.tauntBy = sim.time + 3; }
 
   reset() {
     this.path = []; this.pathIdx = 0; this.replanT = 0; this.target = -1; this.reactT = 0; this.stuckT = 0; this.jumpPhase = 0;
     this.aimYaw = NaN;
+    this.tauntBy = this.tauntUntil = 0;
   }
 
   private visible(sim: GameSim, p: PlayerEntity, q: PlayerEntity): boolean {
@@ -105,6 +115,15 @@ export class BotBrain {
     }
     if (tgt && !tgt.alive) { tgt = undefined; this.target = -1; }
     const engaged = !!tgt && sim.time - this.seenT < 0.5;
+
+    // ---- victory emote: stand still for it; any enemy in sight ends it (moving cancels the emote)
+    if (engaged) this.tauntBy = this.tauntUntil = 0;
+    else if (this.tauntUntil > sim.time) return cmd;
+    else if (this.tauntBy > sim.time && mv.state === MoveState.Ground) {
+      this.tauntBy = 0;
+      const e = Math.floor(this.tauntRand() * EMOTES.length);
+      if (sim.emote(p.id, e, cmd.seq)) { this.tauntUntil = sim.time + EMOTES[e].dur; return cmd; }
+    }
 
     // ---- navigation ----
     const nav = sim.navGraph;

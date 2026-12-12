@@ -3,6 +3,14 @@ import { WeaponId, WEAPONS, MoveState, PlayerMove, WeaponState, lenXZ, MOVE } fr
 import { loadWeapon } from './models';
 import { applyCharacterSkin, applyWeaponFinish } from './finish';
 import { wallet, equippedFinish } from '../game/shop';
+import { Trail } from './trail';
+import { KNIFE_SWINGS, KNIFE_SWING_TIME, keys, nextSwing, bell } from './anim';
+
+/** Knife inspects: a twirl about the blade, an end-over-end toss, a long look along both faces. */
+const KNIFE_INSPECTS = [2.4, 1.9, 2.4];
+const TIP = new THREE.Vector3(-0.027, 0.377, 0), MID = new THREE.Vector3(-0.005, 0.18, 0);
+const KV: number[] = [];
+const _ta = new THREE.Vector3(), _tb = new THREE.Vector3();
 
 /**
  * First-person weapons built from the Blender GLBs (art/blender/weapons.py).
@@ -100,6 +108,11 @@ export class ViewModel {
   private drumAngle = 0;
   private drumNow = 0;
   private inspectT = -1;
+  private knifeInspectV = -1;
+  /** Current knife swing (time into it, -1 = none) and which one. */
+  private knifeT = -1;
+  private knifeV = -1;
+  private trail = new Trail(48, 0.15, '#ff7a2a');
   private time = 0;
   private tmp = new THREE.Vector3();
   muzzleWorld = new THREE.Vector3();
@@ -127,10 +140,11 @@ export class ViewModel {
   }
 
   /** The reticle lives in camera space (not on the weapon) because a reflex dot sits at optical infinity. */
-  attachTo(scene: THREE.Scene) { scene.add(this.root); scene.add(this.reticle); }
+  attachTo(scene: THREE.Scene) { scene.add(this.root); scene.add(this.reticle); scene.add(this.trail.mesh); }
   detach(scene: THREE.Scene) {
     this.disposed = true;
-    scene.remove(this.root, this.reticle);
+    scene.remove(this.root, this.reticle, this.trail.mesh);
+    this.trail.dispose();
     this.flash.geometry.dispose();
     this.reticle.geometry.dispose();
     const flash = this.flash.material as THREE.MeshBasicMaterial;
@@ -187,8 +201,9 @@ export class ViewModel {
     this.inspectT = -1;
   }
 
-  onFire(id: WeaponId) {
-    if (id === 'knife') { this.inspectT = -1; return; }
+  /** `seed` (knife only) picks the swing, so other players see the same one on our avatar. */
+  onFire(id: WeaponId, seed = 0) {
+    if (id === 'knife') { this.inspectT = -1; this.knifeV = nextSwing(seed, this.knifeV); this.knifeT = 0; this.trail.clear(); return; }
     const t = TUNE[id];
     this.kickZ.v += t.kick * 40;
     this.kickR.v += t.kickRot * 40;
@@ -206,8 +221,69 @@ export class ViewModel {
 
   onLand(speed: number) { this.landY.v -= Math.min(speed, 14) * 0.05; }
 
-  inspect() { if (this.inspectT < 0) this.inspectT = 0; }
+  inspect() {
+    if (this.inspectT >= 0) return;
+    this.inspectT = 0;
+    if (this.current === 'knife') this.knifeInspectV = (this.knifeInspectV + 1) % KNIFE_INSPECTS.length;
+  }
   get inspecting() { return this.inspectT >= 0; }
+
+  /** One knife swing; fast swings are sub-sampled so the light trail stays a smooth arc. */
+  private knifeSwing(rig: Rig, blade: THREE.Object3D | undefined, base: THREE.Vector3, rx: number, ry: number, rz: number, dt: number, amt: number) {
+    const swing = KNIFE_SWINGS[this.knifeV];
+    const k0 = this.knifeT / KNIFE_SWING_TIME;
+    this.knifeT += dt;
+    const k1 = Math.min(1, this.knifeT / KNIFE_SWING_TIME);
+    const pose = (k: number) => {
+      keys(k, swing.keys, KV);
+      rig.root.position.set(base.x + KV[0] * amt, base.y + KV[1] * amt, base.z + KV[2] * amt);
+      rig.root.rotation.set(rx + KV[3] * amt, ry + KV[4] * amt, rz + KV[5] * amt, 'YXZ');
+    };
+    const [h0, h1] = swing.hit;
+    if (blade && k1 > h0 && k0 < h1) {
+      const N = 4;
+      for (let i = 1; i <= N; i++) {
+        const k = k0 + ((k1 - k0) * i) / N;
+        if (k < h0 || k > h1) continue;
+        pose(k);
+        rig.root.updateMatrixWorld(true);
+        this.trail.push(blade.localToWorld(_ta.copy(TIP)), blade.localToWorld(_tb.copy(MID)), (1 - i / N) * dt);
+      }
+    }
+    pose(k1);
+    if (k1 >= 1) this.knifeT = -1;
+  }
+
+  private knifeInspect(rig: Rig, blade: THREE.Object3D, it: number) {
+    const R = rig.root;
+    switch (this.knifeInspectV) {
+      case 0: {
+        // bring it up and spin it about the blade, flashing both faces
+        const show = ease(seg(it, 0, 0.35)) * (1 - ease(seg(it, 2.0, 2.4)));
+        R.position.x -= 0.1 * show; R.position.y += 0.05 * show; R.position.z += 0.05 * show;
+        R.rotation.x += 0.2 * show; R.rotation.y += 0.5 * show; R.rotation.z -= 0.25 * show;
+        blade.rotateY(4 * Math.PI * ease(seg(it, 0.45, 1.6)));
+        break;
+      }
+      case 1: {
+        // toss it end over end and catch it
+        const show = ease(seg(it, 0, 0.3)) * (1 - ease(seg(it, 1.5, 1.9)));
+        const s = seg(it, 0.35, 1.0);
+        R.position.x -= 0.05 * show; R.position.y += 0.03 * show - 0.03 * bell(it, 0.25, 0.45) - 0.035 * bell(it, 0.95, 1.15);
+        R.rotation.y += 0.3 * show;
+        blade.position.y += 0.22 * 4 * s * (1 - s);
+        blade.rotateX(-4 * Math.PI * ease(s));
+        break;
+      }
+      default: {
+        // a long look along one face, then the other
+        const a = ease(seg(it, 0, 0.5)) * (1 - ease(seg(it, 1.1, 1.5)));
+        const b = ease(seg(it, 1.1, 1.5)) * (1 - ease(seg(it, 2.0, 2.4)));
+        R.position.x -= 0.16 * a + 0.1 * b; R.position.y += 0.07 * a + 0.05 * b; R.position.z += 0.12 * a + 0.08 * b;
+        R.rotation.x += 0.3 * a + 0.15 * b; R.rotation.y += 1.1 * a - 0.3 * b; R.rotation.z += -0.5 * a + 0.9 * b;
+      }
+    }
+  }
 
   private reset(r: Rig) { for (const [o, b] of r.base) { o.position.copy(b.p); o.rotation.copy(b.r); o.visible = true; } }
 
@@ -244,12 +320,14 @@ export class ViewModel {
     const sw = def.switchTime > 0 ? ease(Math.min(1, ws.switchT / def.switchTime)) : 0;
     // inspect (cancelled by any action)
     if (this.inspectT >= 0) {
-      if (ws.ads > 0.05 || reloading || ws.sinceShot < 0.1 || sprinting || ws.switchT > 0) this.inspectT = -1;
-      else { this.inspectT += dt; if (this.inspectT > 3.2) this.inspectT = -1; }
+      if (ws.ads > 0.05 || reloading || ws.sinceShot < 0.1 || sprinting || ws.switchT > 0 || this.knifeT >= 0) this.inspectT = -1;
+      else { this.inspectT += dt; if (this.inspectT > (id === 'knife' ? KNIFE_INSPECTS[this.knifeInspectV] ?? 2.4 : 3.2)) this.inspectT = -1; }
     }
     const it = this.inspectT;
-    const insA = it < 0 ? 0 : ease(seg(it, 0, 0.5)) * (1 - ease(seg(it, 1.3, 1.8)));
-    const insB = it < 0 ? 0 : ease(seg(it, 1.3, 1.8)) * (1 - ease(seg(it, 2.6, 3.2)));
+    // the knife has its own inspects (below)
+    const gen = it >= 0 && id !== 'knife';
+    const insA = gen ? ease(seg(it, 0, 0.5)) * (1 - ease(seg(it, 1.3, 1.8))) : 0;
+    const insB = gen ? ease(seg(it, 1.3, 1.8)) * (1 - ease(seg(it, 2.6, 3.2))) : 0;
     // reload progress
     let rt = 0;
     if (reloading) {
@@ -258,6 +336,7 @@ export class ViewModel {
     }
     const relTilt = reloading ? Math.sin(Math.min(1, rt * 1.15) * Math.PI) : 0;
 
+    this.trail.update(dt);
     if (!rig) { for (const r of this.rigs.values()) r.root.visible = false; return; }
     for (const r of this.rigs.values()) r.root.visible = r === rig;
     this.reset(rig);
@@ -280,14 +359,10 @@ export class ViewModel {
     rig.root.rotation.set(rx, ry, rz, 'YXZ');
 
     if (id === 'knife') {
-      const arc = Math.sin(Math.PI * ease(seg(ws.sinceShot, 0, .42))) * (1 - sw);
-      rig.root.position.x -= arc * .32;
-      rig.root.position.y += arc * .059;
-      rig.root.position.z -= arc * .13;
-      rig.root.rotation.z += arc * 1.57;
-      rig.root.rotation.y += arc * .55;
       this.flashT = 0;
-    }
+      if (it >= 0 && P.body) this.knifeInspect(rig, P.body, it);
+      if (this.knifeT >= 0) this.knifeSwing(rig, P.body, pos.clone(), rx, ry, rz, dt, 1 - sw);
+    } else this.knifeT = -1;
 
     // ---- trigger, slide, bolt, pump, hammer, drum
     this.triggerT = Math.max(0, this.triggerT - dt);

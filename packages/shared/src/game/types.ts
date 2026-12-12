@@ -76,9 +76,17 @@ export interface PlayerEntity {
   cos: Cosmetics;
   /** Sim time when this player may emote again. */
   emoteReady: number;
+  /** Emote being played (index into EMOTES), or -1. */
+  emote: number;
+  /** Tick the emote started, or -1 while it waits for the client's first command after the request. */
+  emoteStart: number;
+  /** The emote begins with this input sequence number; older queued commands can't cancel it. */
+  emoteFrom: number;
+  /** Sim time of the request (a request that never starts expires). */
+  emoteAt: number;
 }
 
-export const enum EvType { Kill = 1, Hit = 2, Shot = 3, Spawn = 4, Trial = 5, Phase = 6, Join = 7, Leave = 8, Emote = 9 }
+export const enum EvType { Kill = 1, Hit = 2, Shot = 3, Spawn = 4, Trial = 5, Phase = 6, Join = 7, Leave = 8 }
 
 export type SimEvent =
   | { t: EvType.Kill; killer: number; victim: number; weapon: WeaponId; head: boolean }
@@ -88,8 +96,7 @@ export type SimEvent =
   | { t: EvType.Trial; id: number; kind: 'start' | 'cp' | 'finish' | 'reset'; index: number; time: number }
   | { t: EvType.Phase; phase: Phase; winner: number; winnerTeam: number }
   | { t: EvType.Join; id: number; name: string }
-  | { t: EvType.Leave; id: number; name: string }
-  | { t: EvType.Emote; id: number; emote: number };
+  | { t: EvType.Leave; id: number; name: string };
 
 /** Compact per-player state broadcast to everyone. */
 export interface NetPlayer {
@@ -103,6 +110,10 @@ export interface NetPlayer {
   ads: number;
   hp: number;
   team: number;
+  /** Emote being played (index into EMOTES), or -1. */
+  emote: number;
+  /** Server tick the emote started (meaningful when emote >= 0). */
+  emoteStart: number;
 }
 
 export interface Snapshot {

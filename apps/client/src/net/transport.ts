@@ -17,8 +17,8 @@ export interface Transport {
   onSnapshot: (s: Snapshot) => void;
   onRoster: (r: RosterEntry[]) => void;
   onDisconnect: (reason: string) => void;
-  /** Play an emote (validated by the authority). */
-  emote(e: number): void;
+  /** Play an emote starting with input command `fromSeq` (validated by the authority). */
+  emote(e: number, fromSeq: number): void;
   /** Send a chat line. */
   chat(text: string): void;
   onChat: (m: ChatLine) => void;

@@ -137,7 +137,7 @@ export class App {
       if (a === 'emote-up') this.session.releaseWheel();
       if (a === 'chat') this.openChat();
     };
-    // keys 1-6 pick an emote while the wheel is open (before the game sees them as weapon slots)
+    // number keys pick an emote while the wheel is open (before the game sees them as weapon slots)
     window.addEventListener('keydown', (e) => {
       if (!this.session?.wheelOpen) return;
       const m = /^Digit([1-9])$/.exec(e.code);

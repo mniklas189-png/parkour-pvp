@@ -8,7 +8,7 @@ import { Cosmetics } from '../cosmetics';
  * Wire protocol. Hot-path messages (inputs, snapshots) are compact binary;
  * rare control messages are JSON text frames.
  */
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 export const MSG_INPUT = 1;
 export const MSG_SNAPSHOT = 2;
 
@@ -19,7 +19,8 @@ export type ClientMsg =
   | { t: 'quick'; loadout: [WeaponId, WeaponId]; cos?: Cosmetics; mode?: 'duel' }
   | { t: 'loadout'; l: [WeaponId, WeaponId]; cos?: Cosmetics }
   | { t: 'leave' }
-  | { t: 'emote'; e: number }
+  /** `s`: sequence number of the first input command that belongs to the emote. */
+  | { t: 'emote'; e: number; s?: number }
   | { t: 'chat'; text: string }
   | { t: 'pong'; c: number }
   | { t: 'ping'; c: number };
@@ -147,7 +148,6 @@ function writeEvent(w: Writer, e: SimEvent) {
     case EvType.Trial: w.u16(e.id); w.u8(TRIAL_KINDS.indexOf(e.kind)); w.u8(e.index); w.f32(e.time); break;
     case EvType.Phase: w.u8(PHASES.indexOf(e.phase)); w.i16(e.winner); w.i8(e.winnerTeam); break;
     case EvType.Join: case EvType.Leave: w.u16(e.id); w.str(e.name); break;
-    case EvType.Emote: w.u16(e.id); w.u8(e.emote); break;
   }
 }
 function readEvent(r: Reader): SimEvent {
@@ -160,7 +160,6 @@ function readEvent(r: Reader): SimEvent {
     case EvType.Trial: return { t, id: r.u16(), kind: TRIAL_KINDS[r.u8()], index: r.u8(), time: r.f32() };
     case EvType.Phase: return { t, phase: PHASES[r.u8()], winner: r.i16(), winnerTeam: r.i8() };
     case EvType.Join: case EvType.Leave: return { t, id: r.u16(), name: r.str() } as SimEvent;
-    case EvType.Emote: return { t, id: r.u16(), emote: r.u8() };
   }
   throw new Error('bad event ' + t);
 }
@@ -175,6 +174,9 @@ export function encodeSnapshot(w: Writer, s: Snapshot) {
     w.i16(p.vx * 100); w.i16(p.vy * 100); w.i16(p.vz * 100);
     w.f32(p.yaw); w.i16(p.pitch * 10000);
     w.u8(p.state); w.u8(p.flags); w.u8(p.weapon); w.u8(Math.round(p.ads * 255)); w.u8(Math.min(255, p.hp)); w.u8(p.team);
+    // emote: index + 1 (0 = none), then how many ticks it has been playing
+    w.u8(p.emote + 1);
+    if (p.emote >= 0) w.u16(Math.max(0, Math.min(65535, s.tick - p.emoteStart)));
   }
   if (s.you) {
     w.u8(1); w.u16(s.you.id); w.u32(s.you.ack); w.f32(s.you.hp); w.u8(s.you.alive ? 1 : 0); w.f32(s.you.respawnT);
@@ -191,10 +193,13 @@ export function decodeSnapshot(r: Reader): Snapshot {
   const n = r.u8();
   const players: NetPlayer[] = [];
   for (let i = 0; i < n; i++) {
-    players.push({
+    const p: NetPlayer = {
       id: r.u16(), x: r.f32(), y: r.f32(), z: r.f32(), vx: r.i16() / 100, vy: r.i16() / 100, vz: r.i16() / 100,
       yaw: r.f32(), pitch: r.i16() / 10000, state: r.u8(), flags: r.u8(), weapon: r.u8(), ads: r.u8() / 255, hp: r.u8(), team: r.u8(),
-    });
+      emote: r.u8() - 1, emoteStart: 0,
+    };
+    if (p.emote >= 0) p.emoteStart = tick - r.u16();
+    players.push(p);
   }
   let you: Snapshot['you'];
   if (r.u8() === 1) {

@@ -129,8 +129,13 @@ describe('server', () => {
     for (let i = 0; i < 4; i++) a.send({ t: 'chat', text: 'spam ' + i });
     await a.until(() => a.json.some((m) => m.t === 'chat' && m.id === -1));
     expect(b.json.filter((m) => m.t === 'chat' && m.text.startsWith('spam')).length).toBeLessThanOrEqual(1);
-    a.send({ t: 'emote', e: 3 });
-    await b.until(() => b.snaps.some((s) => s.events.some((e: any) => e.t === EvType.Emote && e.id === a.id && e.emote === 3)));
+    // emotes are part of every snapshot, so the other player sees them (and joins in mid-emote)
+    for (let i = 0; i < 30; i++) { a.input({}); await new Promise((r) => setTimeout(r, 16)); }
+    a.send({ t: 'emote', e: 3, s: a.seq + 1 });
+    for (let i = 0; i < 20; i++) { a.input({}); await new Promise((r) => setTimeout(r, 16)); }
+    await b.until(() => b.snaps.some((s) => s.players.some((p) => p.id === a.id && p.emote === 3)));
+    a.input({ fwd: 1 });
+    await b.until(() => b.snaps.at(-1)!.players.some((p) => p.id === a.id && p.emote === -1));
     a.send({ t: 'emote', e: 99 });
   }, 20000);
 });

@@ -107,7 +107,7 @@ wss.on('connection', (ws: WebSocket) => {
         }
         case 'loadout': if (c.room) { c.room.sim.setLoadout(c.id, validLoadout(m.l)); if (m.cos) c.room.sim.setCosmetics(c.id, m.cos); c.room.broadcastRoster(); } break;
         case 'leave': c.room?.leave(c); break;
-        case 'emote': if (c.room) c.room.sim.emote(c.id, Number(m.e)); break;
+        case 'emote': if (c.room) c.room.sim.emote(c.id, Number(m.e), Number(m.s) || 0); break;
         case 'chat': {
           if (!c.room) return;
           // chat bucket: 3 messages burst, then one every 2 s
