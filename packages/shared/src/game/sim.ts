@@ -625,6 +625,8 @@ export class GameSim {
       if (p.isDummy) continue;
       const fin: Partial<Record<WeaponId, string>> = {};
       for (const w of p.loadout) if (p.cos.fin[w]) fin[w] = p.cos.fin[w];
+      // The permanent third slot isn't part of the selected two-weapon loadout.
+      if (p.cos.fin.knife) fin.knife = p.cos.fin.knife;
       out.push({ id: p.id, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths, score: p.score, ping: p.ping, bot: p.isBot, skin: p.cos.skin, fin });
     }
     return out.sort((a, b) => this.cfg.mode === 'ffa' ? b.kills - a.kills || b.score - a.score : b.score - a.score || b.kills - a.kills);

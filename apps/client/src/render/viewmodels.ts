@@ -1,13 +1,15 @@
 import * as THREE from 'three';
-import { WeaponId, WEAPONS, MoveState, PlayerMove, WeaponState, lenXZ, MOVE } from '@vr/shared';
+import { fluxSkin, WeaponId, WEAPONS, MoveState, PlayerMove, WeaponState, lenXZ, MOVE } from '@vr/shared';
 import { loadWeapon } from './models';
 import { applyCharacterSkin, applyWeaponFinish } from './finish';
 import { wallet, equippedFinish } from '../game/shop';
 import { Trail } from './trail';
-import { KNIFE_SWINGS, KNIFE_SWING_TIME, keys, nextSwing, bell } from './anim';
+import { KNIFE_SWINGS, KNIFE_SWING_TIME, swingPose, nextSwing, bell } from './anim';
 
-/** Knife inspects: a twirl about the blade, an end-over-end toss, a long look along both faces. */
-const KNIFE_INSPECTS = [2.4, 1.9, 2.4];
+const KNIFE_INSPECTS = [2.4, 1.9, 2.5, 2.55];
+const SPIN_AXIS = new THREE.Vector3(0, 0, 1);
+const ARM_AXIS = new THREE.Vector3(0, 1, 0);
+const armDir = new THREE.Vector3(), armRot = new THREE.Quaternion();
 // first person: a band along the outer half of the blade (a wedge down to the hand fills the screen)
 const TIP = new THREE.Vector3(-0.027, 0.377, 0), MID = new THREE.Vector3(-0.012, 0.27, 0);
 const KV: number[] = [];
@@ -110,6 +112,8 @@ export class ViewModel {
   private drumNow = 0;
   private inspectT = -1;
   private knifeInspectV = -1;
+  private drawTime = 0;
+  private knifeSkin = '';
   /** Current knife swing (time into it, -1 = none) and which one. */
   private knifeT = -1;
   private knifeV = -1;
@@ -165,7 +169,7 @@ export class ViewModel {
         applyWeaponFinish(model, id, equippedFinish(id));
         for (const bracer of model.getObjectsByProperty('name', 'bracer')) applyCharacterSkin(bracer, wallet.skin);
         const parts: Record<string, THREE.Object3D | undefined> = {};
-        for (const n of ['body', 'mag', 'trigger', 'bolt', 'slide', 'pump', 'drum', 'hammer', 'arm_r', 'arm_l', 'sight', 'reticle', 'muzzle']) parts[n] = model.getObjectByName(n) ?? undefined;
+        for (const n of ['body', 'mag', 'trigger', 'bolt', 'slide', 'pump', 'drum', 'hammer', 'arm_r', 'arm_l', 'bracer', 'glove', 'digit0', 'digit1', 'digit2', 'digit3', 'sight', 'reticle', 'muzzle']) parts[n] = model.getObjectByName(n) ?? undefined;
         const base = new Map<THREE.Object3D, { p: THREE.Vector3; r: THREE.Euler }>();
         for (const o of Object.values(parts)) if (o) base.set(o, { p: o.position.clone(), r: o.rotation.clone() });
         const sight = parts.sight?.position.clone() ?? new THREE.Vector3(0, 0.08, 0);
@@ -200,6 +204,8 @@ export class ViewModel {
     if (this.current === id) return;
     this.current = id;
     this.inspectT = -1;
+    this.drawTime = 0;
+    this.trail.clear();
   }
 
   /** `seed` (knife only) picks the swing, so other players see the same one on our avatar. */
@@ -236,13 +242,13 @@ export class ViewModel {
     this.knifeT += dt;
     const k1 = Math.min(1, this.knifeT / KNIFE_SWING_TIME);
     const pose = (k: number) => {
-      keys(k, swing.keys, KV);
+      swingPose(k, swing.keys, KV);
       rig.root.position.set(base.x + KV[0] * amt, base.y + KV[1] * amt, base.z + KV[2] * amt);
       rig.root.rotation.set(rx + KV[3] * amt, ry + KV[4] * amt, rz + KV[5] * amt, 'YXZ');
     };
     const [h0, h1] = swing.hit;
     if (blade && k1 > h0 && k0 < h1) {
-      const N = 4;
+      const N = Math.max(1, Math.ceil(dt * 180));
       for (let i = 1; i <= N; i++) {
         const k = k0 + ((k1 - k0) * i) / N;
         if (k < h0 || k > h1) continue;
@@ -252,36 +258,81 @@ export class ViewModel {
       }
     }
     pose(k1);
+    // Keep the forearm aimed toward the elbow as the wrist turns across the view.
+    const wrist = rig.parts.bracer;
+    if (wrist) {
+      armRot.copy(rig.root.quaternion).invert();
+      armDir.set(.41, -.36, 0).sub(rig.root.position).applyQuaternion(armRot).sub(wrist.position);
+      const blend = ease(seg(k1, 0, .22)) * (1 - ease(seg(k1, .59, 1)));
+      wrist.quaternion.slerp(armRot.setFromUnitVectors(ARM_AXIS, armDir.normalize()), blend);
+    }
     if (k1 >= 1) this.knifeT = -1;
   }
 
   private knifeInspect(rig: Rig, blade: THREE.Object3D, it: number) {
     const R = rig.root;
+    const duration = KNIFE_INSPECTS[this.knifeInspectV];
+    const show = ease(seg(it, 0, .34)) * (1 - ease(seg(it, duration - .4, duration)));
+    const glove = rig.parts.glove;
+    R.position.x -= .12 * show;
+    R.position.y += .025 * show;
+    R.rotation.z -= .2 * show;
+    let open = 0;
     switch (this.knifeInspectV) {
       case 0: {
-        // bring it up and spin it about the blade, flashing both faces
-        const show = ease(seg(it, 0, 0.35)) * (1 - ease(seg(it, 2.0, 2.4)));
-        R.position.x -= 0.1 * show; R.position.y += 0.05 * show; R.position.z += 0.05 * show;
-        R.rotation.x += 0.2 * show; R.rotation.y += 0.5 * show; R.rotation.z -= 0.25 * show;
-        blade.rotateY(4 * Math.PI * ease(seg(it, 0.45, 1.6)));
+        // Turn the broad face toward the camera, with a second rolling highlight.
+        const turn = ease(seg(it, .48, 1.24)), roll = ease(seg(it, 1.32, 1.92));
+        R.position.z += .035 * show;
+        R.rotation.y += show * (.08 + .32 * Math.sin(it * 3.2));
+        R.rotation.x += .2 * show;
+        blade.rotateY(2 * Math.PI * (turn + roll));
         break;
       }
       case 1: {
-        // toss it end over end and catch it
-        const show = ease(seg(it, 0, 0.3)) * (1 - ease(seg(it, 1.5, 1.9)));
-        const s = seg(it, 0.35, 1.0);
-        R.position.x -= 0.05 * show; R.position.y += 0.03 * show - 0.03 * bell(it, 0.25, 0.45) - 0.035 * bell(it, 0.95, 1.15);
-        R.rotation.y += 0.3 * show;
-        blade.position.y += 0.22 * 4 * s * (1 - s);
-        blade.rotateX(-4 * Math.PI * ease(s));
+        // Arc across the screen, with a short dip on the catch.
+        const k = seg(it, .32, 1.1), arc = 4*k*(1-k);
+        const catchDip = bell(it, 1.08, 1.37);
+        R.position.y += .022*bell(it,.24,.46) - .032*bell(it,.05,.3) - .042*catchDip;
+        R.rotation.x -= .19*catchDip;
+        blade.position.set(-.185*arc, .175*arc, -.29*arc);
+        open = arc;
+        blade.rotateOnWorldAxis(SPIN_AXIS, 2*Math.PI*k);
+        if (glove) glove.rotation.z -= .53*arc;
         break;
       }
-      default: {
-        // a long look along one face, then the other
-        const a = ease(seg(it, 0, 0.5)) * (1 - ease(seg(it, 1.1, 1.5)));
-        const b = ease(seg(it, 1.1, 1.5)) * (1 - ease(seg(it, 2.0, 2.4)));
-        R.position.x -= 0.16 * a + 0.1 * b; R.position.y += 0.07 * a + 0.05 * b; R.position.z += 0.12 * a + 0.08 * b;
-        R.rotation.x += 0.3 * a + 0.15 * b; R.rotation.y += 1.1 * a - 0.3 * b; R.rotation.z += -0.5 * a + 0.9 * b;
+      case 2: {
+        // Read both faces up close with a slight wrist recoil after the flip.
+        const turn = ease(seg(it, .83, 1.34));
+        R.position.x -= .076*show;
+        R.position.z += .085*show;
+        R.rotation.x += .08*show;
+        R.rotation.z += show*(.63 - .33*turn);
+        blade.rotateY(Math.PI*(turn + ease(seg(it, 1.94, 2.45))));
+        R.rotation.y += show*(.26 - .55*turn + .12*bell(it,1.31,1.65));
+        break;
+      }
+      case 3: {
+        // A floating figure-eight with two counter-rotating turns.
+        const k = seg(it, .3, 2.1), lift = Math.sin(k*Math.PI);
+        const a = 2*Math.PI*k;
+        R.position.x -= .05*lift;
+        R.rotation.y -= .27*Math.sin(a);
+        blade.position.set((.12*Math.sin(a)-.11)*lift, .15*lift + .05*Math.sin(2*a), -.32*lift);
+        open = lift;
+        blade.rotateOnWorldAxis(SPIN_AXIS, 2*Math.PI*(ease(seg(k,0,.5))-ease(seg(k,.5,1))));
+        if (glove) glove.rotation.z -= .45*lift;
+        break;
+      }
+    }
+    if (open > 0) {
+      for (let i=0; i<4; i++) {
+        const finger = rig.parts['digit'+i]!;
+        finger.rotation.y += open*(1.1-.12*i);
+        finger.rotation.z += open*(i-1.5)*.11;
+      }
+      if (blade.position.z < -.05) {
+        R.updateMatrixWorld(true);
+        this.trail.push(blade.localToWorld(_ta.copy(TIP)), blade.localToWorld(_tb.copy(MID)));
       }
     }
   }
@@ -337,8 +388,8 @@ export class ViewModel {
     }
     const relTilt = reloading ? Math.sin(Math.min(1, rt * 1.15) * Math.PI) : 0;
 
-    this.trail.update(dt);
-    if (!rig) { for (const r of this.rigs.values()) r.root.visible = false; return; }
+    this.trail.advance(dt);
+    if (!rig) { this.trail.clear(); for (const r of this.rigs.values()) r.root.visible = false; return; }
     for (const r of this.rigs.values()) r.root.visible = r === rig;
     this.reset(rig);
     const P = rig.parts;
@@ -361,8 +412,27 @@ export class ViewModel {
 
     if (id === 'knife') {
       this.flashT = 0;
+      const finish = equippedFinish('knife');
+      if (this.knifeSkin !== finish) {
+        this.knifeSkin = finish;
+        applyWeaponFinish(rig.model, id, finish);
+        this.trail.color.set(fluxSkin(finish).colors[2]).multiplyScalar(.64);
+      }
+      if (this.knifeT >= 0 || it >= 0) this.drawTime = .5;
+      if (this.drawTime < .5 && P.body) {
+        this.drawTime += dt;
+        const k = ease(seg(this.drawTime, .04, .36)), flip = Math.sin(k*Math.PI);
+        const settle = bell(this.drawTime, .31, .49);
+        rig.root.position.x -= .068*flip;
+        rig.root.position.y += .075*flip - .018*settle;
+        rig.root.rotation.z -= .4*flip - .14*settle;
+        P.body.position.z -= .08*flip;
+        P.body.rotateOnWorldAxis(SPIN_AXIS, -2*Math.PI*k);
+      }
       if (it >= 0 && P.body) this.knifeInspect(rig, P.body, it);
-      if (this.knifeT >= 0) this.knifeSwing(rig, P.body, pos.clone(), rx, ry, rz, dt, 1 - sw);
+      if (this.knifeT >= 0) this.knifeSwing(rig, P.body, pos, rx, ry, rz, dt, 1 - sw);
+      // Build the ribbon after this frame's samples so it meets the moving tip.
+      this.trail.update(0);
     } else this.knifeT = -1;
 
     // ---- trigger, slide, bolt, pump, hammer, drum

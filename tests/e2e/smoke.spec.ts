@@ -346,14 +346,18 @@ test('credit guide, music setting and purchased wheel slots survive a reload', a
   expect(errors).toEqual([]);
 });
 
-test('Quick 1v1 matches two people and renders a purchased dance on the opponent', async ({page, browser}, info) => {
+test('Quick 1v1 matches two people and renders dances and knife skins for the opponent', async ({page, browser}, info) => {
   test.skip(info.project.name !== 'desktop', 'two simultaneous game clients');
   const url = new URL('/?server=http://127.0.0.1:18787', info.project.use.baseURL).href;
   const errors = await boot(page, url);
   const opponent = await browser.newPage({ viewport: { width: 900, height: 520 } });
   try {
     const otherErrors = await boot(opponent, url);
-    await page.evaluate(() => (window as any).__vrShop.buy('emote','loser'));
+    await page.evaluate(() => {
+      const shop = (window as any).__vrShop;
+      shop.buy('emote','loser');
+      shop.equipFinish('knife','glacier');
+    });
     for (const player of [page, opponent]) {
       await player.getByRole('button', {name:/Play/}).first().click();
       await player.getByRole('button', {name:/Quick 1v1/}).click();
@@ -373,6 +377,45 @@ test('Quick 1v1 matches two people and renders a purchased dance on the opponent
       return s.t.localId !== id && avatar?.modeled && avatar.root.visible && avatar.emote?.e === 8 &&
         avatar.run?.sign?.visible && avatar.emote.t > .2 && !(window as any).__vrShop.owns('emote','loser');
     }, id, { timeout: 10000 });
+    await page.evaluate(() => (window as any).__vr.session.selectSlot(2));
+    await opponent.waitForFunction(id => {
+      const avatar = (window as any).__vr.session.players.avatars.get(id);
+      return avatar?.gunId === 'knife' && avatar.gunFin === 'glacier' &&
+        avatar.gunModel?.getObjectByProperty('isMesh', true)?.material.map?.isTexture;
+    }, id, { timeout: 10000 });
     expect([...errors, ...otherErrors]).toEqual([]);
   } finally { await opponent.close(); }
+});
+
+test('Flux skins preview, persist and recolor an already loaded knife', async ({page}) => {
+  const errors = await boot(page);
+  await page.getByRole('button', {name:/Loadout/}).click();
+  await page.getByRole('button', {name:'Knife skins'}).click();
+  await expect(page.locator('.flux-swatch')).toHaveCount(7);
+  await page.locator('[data-id=nebula]').click();
+  await page.waitForFunction(() => (window as any).__vr.preview?.model?.getObjectByProperty('isMesh', true)?.material.map?.isTexture);
+  await page.getByRole('button', {name:/Buy · 700 CR/}).click();
+  await page.getByRole('button', {name:/Confirm · 700 CR/}).click();
+  await expect(page.locator('[data-id=nebula]')).toContainText('EQUIPPED');
+  await page.reload();
+  await page.waitForFunction(() => !!(window as any).__vrShop);
+  const restored = await page.evaluate(() => {
+    const shop = (window as any).__vrShop;
+    shop.equipFinish('knife','prism'); // still locked
+    return [shop.equippedFinish('knife'), shop.wallet.credits];
+  });
+  expect(restored).toEqual(['nebula', 800]);
+  await page.evaluate(() => {
+    const app = (window as any).__vr;
+    app.startLocal({mode:'ffa', mapId:'afterglow', bots:0, botSkill:0, scoreLimit:20, timeLimit:300});
+    app.resumeNow();
+    app.session.selectSlot(2);
+  });
+  await page.waitForFunction(() => (window as any).__vr.session.vm.knifeSkin === 'nebula');
+  await page.evaluate(() => (window as any).__vrShop.equipFinish('knife','glacier'));
+  await page.waitForFunction(() => {
+    const vm = (window as any).__vr.session.vm;
+    return vm.knifeSkin === 'glacier' && vm.trail.color.b > vm.trail.color.g && vm.trail.color.g > vm.trail.color.r;
+  }, null, {timeout: 10000});
+  expect(errors).toEqual([]);
 });

@@ -1,6 +1,6 @@
 import { runnerSilhouette } from './runner';
 import * as THREE from 'three';
-import { NetPlayer, MoveState, MOVE, WEAPON_IDS, WEAPONS, SKIN_BY_ID, EMOTES } from '@vr/shared';
+import { NetPlayer, MoveState, MOVE, WEAPON_IDS, WEAPONS, SKIN_BY_ID, EMOTES, fluxSkin } from '@vr/shared';
 import { settings } from '../engine/settings';
 import { tpWeaponIfReady, runnerIfReady } from './models';
 import { applyCharacterSkin, applyWeaponFinish } from './finish';
@@ -8,7 +8,7 @@ import { WeaponId } from '@vr/shared';
 import { EmotePose, emotePose, newPose } from './emotes';
 import { EmoteFx, EmoteRun } from './emoteFx';
 import { Trail } from './trail';
-import { KNIFE_SWINGS, KNIFE_SWING_TIME, keys, mix, nextSwing, wrapAngle } from './anim';
+import { KNIFE_SWINGS, KNIFE_SWING_TIME, swingPose, mix, nextSwing, wrapAngle } from './anim';
 
 /**
  * Remote player avatars: a procedural, low-poly armored runner rig (shared geometries & materials),
@@ -345,7 +345,7 @@ export class PlayerViews {
         if (a.emote.out >= CANCEL_FADE) this.endEmote(a);
       }
       const w = this.animate(a, p, dt);
-      if (a.emote && a.run) this.driveFx(a, w, dt);
+      if (a.emote && a.run) this.driveFx(a, w, dt, fin?.knife);
       this.slashTrail(a);
       a.lod.update(camera);
       // hit flash
@@ -360,14 +360,14 @@ export class PlayerViews {
   }
 
   /** Emote effects need the posed avatar's world positions (hands, head, feet). */
-  private driveFx(a: Avatar, w: number, dt: number) {
+  private driveFx(a: Avatar, w: number, dt: number, knifeSkin?: string) {
     const P = a.parts;
     a.root.updateMatrixWorld(true);
     a.root.getWorldPosition(FX_CTX.feet);
     P.elR.localToWorld(FX_CTX.handR.set(0, -FORE_LEN, 0));
     P.elL.localToWorld(FX_CTX.handL.set(0, -FORE_LEN, 0));
     P.neck.localToWorld(FX_CTX.head.set(0, 0.2, 0));
-    this.fx.drive(a.run!, { root: a.root, spine: P.spine, color: a.teamCol, t: Math.max(0, a.emote!.t), dt, w, pose: POSE, ...FX_CTX });
+    this.fx.drive(a.run!, { knifeSkin, root: a.root, spine: P.spine, color: a.teamCol, t: Math.max(0, a.emote!.t), dt, w, pose: POSE, ...FX_CTX });
   }
 
   /** A light trail behind the knife's edge during the cutting part of a swing. */
@@ -375,7 +375,9 @@ export class PlayerViews {
     if (!a.slash || a.gunId !== 'knife' || !a.gunModel || !a.root.visible) return;
     const k = 1 - a.slash / KNIFE_SWING_TIME, [h0, h1] = KNIFE_SWINGS[a.slashV].hit;
     if (k < h0 || k > h1) return;
-    if (!a.slashTrail) a.slashTrail = this.fx.trail(0.16, '#ff7a2a', 24);
+    const color = fluxSkin(a.gunFin).colors[2];
+    if (!a.slashTrail) a.slashTrail = this.fx.trail(0.16, color, 24);
+    else a.slashTrail.color.set(color);
     a.root.updateMatrixWorld(true);
     const blade = a.gunModel.children[0];
     a.slashTrail.push(blade.localToWorld(_a.copy(TIP)), blade.localToWorld(_b.copy(MID)));
@@ -502,7 +504,7 @@ export class PlayerViews {
         P.gun.position.x += .13;
         if (a.slash > 0 && a.slashV >= 0) {
           // the same swing the attacker sees in first person, scaled to arm's length, the torso following
-          keys(1 - a.slash / KNIFE_SWING_TIME, KNIFE_SWINGS[a.slashV].keys, KV);
+          swingPose(1 - a.slash / KNIFE_SWING_TIME, KNIFE_SWINGS[a.slashV].keys, KV);
           P.gun.position.x += KV[0] * 1.3; P.gun.position.y += KV[1] * 1.3; P.gun.position.z += KV[2] * 1.2;
           P.gun.rotation.x += KV[3]; P.gun.rotation.y += KV[4]; P.gun.rotation.z += KV[5];
           P.spine.rotation.y += KV[4] * 0.45;

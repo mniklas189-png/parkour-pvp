@@ -1,10 +1,10 @@
-import { EMOTES, Cosmetics, FINISH_BY_ID, SKIN_BY_ID, WEAPON_PRICES, WeaponId, WEAPONS } from '@vr/shared';
+import { fluxSkin, EMOTES, Cosmetics, FINISH_BY_ID, SKIN_BY_ID, WEAPON_PRICES, WeaponId, WEAPONS } from '@vr/shared';
 
 /**
  * Shop wallet: credits earned by playing, owned items and equipped cosmetics (stored on this device).
  * Finishes are bought once and can be applied to any weapon.
  */
-export type ItemKind = 'weapon' | 'finish' | 'skin' | 'emote';
+export type ItemKind = 'weapon' | 'finish' | 'skin' | 'emote' | 'knife';
 export interface Wallet {
   credits: number;
   /** Lifetime credits earned (profile stat). */
@@ -42,6 +42,7 @@ function save() {
 
 const key = (kind: ItemKind, id: string) => `${kind}:${id}`;
 export function price(kind: ItemKind, id: string): number {
+  if (kind === 'knife') return fluxSkin(id).id === id ? fluxSkin(id).price : Infinity;
   if (kind === 'emote') return EMOTES.find(e => e.id === id)?.price ?? 0;
   if (kind === 'weapon') return WEAPON_PRICES[id as WeaponId] ?? 0;
   if (kind === 'finish') return FINISH_BY_ID[id]?.price ?? 0;
@@ -85,7 +86,7 @@ if (typeof window !== 'undefined') window.addEventListener('storage', e => {
 });
 
 export function equipFinish(w: WeaponId, finishId: string) {
-  if (!WEAPONS[w] || !owns('finish', finishId)) return;
+  if (!WEAPONS[w] || !owns(w === 'knife' ? 'knife' : 'finish', finishId)) return;
   if (finishId === 'factory') delete wallet.fin[w]; else wallet.fin[w] = finishId;
   save();
 }

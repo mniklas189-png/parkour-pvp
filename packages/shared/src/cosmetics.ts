@@ -27,6 +27,27 @@ export interface FinishDef {
   glow?: number;
 }
 
+export interface FluxSkin {
+  id: string;
+  name: string;
+  rarity: Rarity;
+  price: number;
+  /** Shadow, face, trail, luminous edge. */
+  colors: [string, string, string, string];
+  blurb: string;
+}
+
+export const FLUX_SKINS: FluxSkin[] = [
+  { id: 'factory', name: 'Solar Flare', rarity: 'common', price: 0, colors: ['#9b1d08','#ff5213','#ff872d','#fff8c0'], blurb: 'The original Flux in glowing amber.' },
+  { id: 'glacier', name: 'Glacier', rarity: 'rare', price: 0, colors: ['#143995','#178eee','#32dcff','#eefeff'], blurb: 'Fractured ice with a bright cyan wake.' },
+  { id: 'viper', name: 'Viper', rarity: 'rare', price: 350, colors: ['#06242a','#009d65','#99ff35','#f2ffc4'], blurb: 'Acid green chevrons over a deep jade core.' },
+  { id: 'sakura', name: 'Sakura', rarity: 'epic', price: 550, colors: ['#6c124e','#ec3980','#ff89bb','#fff0e2'], blurb: 'Cherry blossoms scattered over a rose gradient.' },
+  { id: 'nebula', name: 'Nebula', rarity: 'epic', price: 700, colors: ['#1c105d','#6831d6','#be68ff','#7ffaff'], blurb: 'A violet star field streaked with blue light.' },
+  { id: 'eclipse', name: 'Eclipse', rarity: 'legendary', price: 950, colors: ['#131223','#3b3149','#ffb22f','#fff2ab'], blurb: 'Midnight glass traced with golden rings.' },
+  { id: 'prism', name: 'Prism Shift', rarity: 'legendary', price: 1200, colors: ['#5b22e8','#ff3588','#4bffda','#ffffff'], blurb: 'A full spectrum of color split across crystalline facets.' },
+];
+export const fluxSkin = (id?: string) => FLUX_SKINS.find(s => s.id === id) ?? FLUX_SKINS[0];
+
 export interface SkinDef {
   id: string;
   name: string;
@@ -94,7 +115,8 @@ export function sanitizeCosmetics(c: unknown): Cosmetics {
   if (typeof o.skin === 'string' && SKIN_BY_ID[o.skin]) out.skin = o.skin;
   if (o.fin && typeof o.fin === 'object') {
     for (const [w, f] of Object.entries(o.fin as Record<string, unknown>)) {
-      if ((WEAPONS as Record<string, unknown>)[w] && typeof f === 'string' && FINISH_BY_ID[f] && f !== 'factory') out.fin[w as WeaponId] = f;
+      if (typeof f !== 'string' || f === 'factory' || !Object.hasOwn(WEAPONS, w)) continue;
+      if (w === 'knife' ? fluxSkin(f).id === f : Object.hasOwn(FINISH_BY_ID, f)) out.fin[w as WeaponId] = f;
     }
   }
   return out;
@@ -107,7 +129,7 @@ export function botCosmetics(seed: number): Cosmetics {
   const fin: Partial<Record<WeaponId, string>> = {};
   if (r(3) > 0.4) {
     const f = FINISHES[1 + Math.floor(r(4) * (FINISHES.length - 1))].id;
-    for (const w of Object.keys(WEAPONS) as WeaponId[]) fin[w] = f;
+    for (const w of Object.keys(WEAPONS) as WeaponId[]) fin[w] = w === 'knife' ? FLUX_SKINS[Math.floor(r(5)*FLUX_SKINS.length)].id : f;
   }
   return { skin, fin };
 }

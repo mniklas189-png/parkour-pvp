@@ -64,7 +64,7 @@ export class WeaponPreview {
         const t = (now - start) / 1000, duration = EMOTES[index].dur;
         runner.yaw = Math.PI + this.yaw;
         const emote = { e: index, t: t % duration, key: Math.floor(t / duration) };
-        views.sync([{ p: runner, name: '', friendly: false, isLocal: false, skin: wallet.skin, emote }], frames / 60, this.cam);
+        views.sync([{ p: runner, name: '', friendly: false, isLocal: false, skin: wallet.skin, fin: wallet.fin, emote }], frames / 60, this.cam);
       } else this.holder.rotation.y = this.yaw;
       this.r.render(this.scene, this.cam);
     };
@@ -147,15 +147,20 @@ export class WeaponPreview {
     applyWeaponFinish(m, id, finish ?? equippedFinish(id));
     m.getObjectByName('arm_r')?.removeFromParent();
     m.getObjectByName('arm_l')?.removeFromParent();
+    if (id === 'knife') {
+      // Present the broad face across the turntable, clear of the zoom limits.
+      m.getObjectByName('body')!.rotation.set(0, 0, -1.02);
+      this.yaw = -.32; this.vel = 0;
+    }
     // centre & fit the weapon
     const box = new THREE.Box3().setFromObject(m);
     const size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
     m.position.sub(c);
-    const s = 0.95 / Math.max(size.x, size.y, size.z);
+    const s = (id === 'knife' ? .81 : .95) / Math.max(size.x, size.y, size.z);
     const wrap = new THREE.Group();
     wrap.add(m);
     wrap.scale.setScalar(s);
-    wrap.rotation.y = Math.PI / 2;
+    wrap.rotation.y = id === 'knife' ? 0 : Math.PI / 2;
     this.model = wrap;
     this.holder.add(wrap);
   }

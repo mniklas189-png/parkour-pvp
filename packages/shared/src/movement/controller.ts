@@ -534,12 +534,16 @@ function finishTick(world: World, s: PlayerMove, dt: number) {
   const onGround = s.state === MoveState.Ground || s.state === MoveState.Slide;
   stepSlideMove(world, s, dt, onGround);
 
-  // stick to ground on slopes/stairs going down
-  if (onGround && s.vel.y <= 0.01) {
+  // A positive vertical velocity on a ramp is still grounded motion. Follow
+  // the surface across the crest. Jumps and pads already changed state to Air.
+  if (onGround) {
     tmpA.x = s.pos.x; tmpA.y = s.pos.y - C.stepSize; tmpA.z = s.pos.z;
     world.trace(tr, s.pos, tmpA, HULL_MINS, hullMax(s));
     if (tr.fraction < 1 && !tr.startSolid && tr.normal.y >= C.walkableNormal) {
       s.pos.y = tr.end.y;
+      // Keep horizontal momentum and follow the new plane, including flat landings.
+      const n = tr.normal;
+      s.vel.y = -(s.vel.x * n.x + s.vel.z * n.z) / n.y;
     }
   }
   if (s.pos.y < -200) { s.vel.y = 0; }

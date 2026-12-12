@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, MapDef, BotSkill,
-  FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS, EMOTES,
+  FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS, EMOTES, FLUX_SKINS,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
@@ -489,6 +489,9 @@ export class App {
       const focusId = (document.activeElement as HTMLElement | null)?.dataset?.id;
       clear(tabsEl);
       tabsEl.append(...([['Primary', 0], ['Sidearm', 1]] as [string, 0 | 1][]).map(([label, sv]) => h('button', { class: `btn small${slot === sv ? ' primary' : ''}`, onclick: () => { if (this.loadoutSlot === sv) return; this.loadoutSlot = sv; this.loadoutView = null; update(true); } }, label)));
+      tabsEl.append(h('button', { class: 'btn small', onclick: () => {
+        this.shopTab = 'knife'; this.shopSel = equippedFinish('knife'); this.shopConfirm = null; this.go(this.shopMenu);
+      } }, 'Knife skins'));
       clear(listEl);
       for (const id of list) {
         const w = WEAPONS[id];
@@ -590,7 +593,8 @@ export class App {
       const key = `${tab}|${id}|${tab === 'finish' ? this.shopWeapon : ''}`;
       if (!this.preview || key === shown) return;
       shown = key;
-      if (tab === 'emote') this.preview.showEmote(id);
+      if (tab === 'knife') this.preview.show('knife', id);
+      else if (tab === 'emote') this.preview.showEmote(id);
       else if (tab === 'skin') this.preview.showCharacter(id);
       else if (tab === 'finish') this.preview.show(this.shopWeapon, id);
       else this.preview.show(id as WeaponId);
@@ -599,6 +603,9 @@ export class App {
       ? (Object.keys(WEAPON_PRICES) as WeaponId[]).map((id) => ({ id, name: WEAPONS[id].name, sub: `${WEAPONS[id].cls} · ${WEAPONS[id].slot === 'primary' ? 'PRIMARY' : 'SIDEARM'}`, rarity: 'epic', blurb: WEAPONS[id].blurb, thumb: `${import.meta.env.BASE_URL}models/thumbs/${id}.webp` }))
       : tab === 'finish'
         ? FINISHES.filter((f) => f.id !== 'factory').map((f) => ({ id: f.id, name: f.name, sub: f.full ? 'FULL FINISH' : 'WEAPON FINISH', rarity: f.rarity, blurb: f.full ? 'Covers the whole weapon, metal parts included. Buy once, apply to any weapon.' : 'Paints the furniture and receiver. Buy once, apply to any weapon.', swatch: finishSwatch(f) }))
+        : tab === 'knife'
+          ? FLUX_SKINS.map(s => ({ ...s, sub: 'FLUX KNIFE', swatch: s.id === 'prism'
+            ? 'linear-gradient(90deg,#ffdf40,#ff337a,#8431ff,#45eaff)' : 'linear-gradient(90deg,' + s.colors.join(',') + ')' }))
         : tab === 'emote'
           ? [...EMOTES.filter(e => e.price), ...EMOTES.filter(e => !e.price)].map(e => ({
               id: e.id, name: e.name, sub: e.price ? 'DANCE' : 'EMOTE', rarity: e.price ? 'epic' : 'common',
@@ -614,6 +621,7 @@ export class App {
       const st = resetScroll ? 0 : listEl.scrollTop, stx = resetScroll ? 0 : listEl.scrollLeft;
       const focusId = (document.activeElement as HTMLElement | null)?.dataset?.id;
       const state = (it: Item) => {
+        if (tab === 'knife' && equippedFinish('knife') === it.id) return 'EQUIPPED';
         if (tab === 'emote' && wallet.wheel.includes(it.id)) return 'SLOT ' + (wallet.wheel.indexOf(it.id) + 1);
         if (tab === 'skin' && wallet.skin === it.id) return 'EQUIPPED';
         if (tab === 'finish' && equippedFinish(this.shopWeapon) === it.id) return `ON ${WEAPONS[this.shopWeapon].name}`;
@@ -623,12 +631,13 @@ export class App {
       // tabs + credits
       clear(tabsEl);
       tabsEl.append(
-        ...([['weapon', 'Weapons'], ['finish', 'Finishes'], ['skin', 'Characters'], ['emote', 'Emotes']] as [ItemKind, string][]).map(([k, label]) => h('button', { class: `btn small${tab === k ? ' primary' : ''}`, onclick: () => { if (this.shopTab === k) return; this.shopTab = k; this.shopSel = null; this.shopConfirm = null; update(true); } }, label)),
+        ...([['weapon', 'Weapons'], ['finish', 'Finishes'], ['knife', 'Knives'], ['skin', 'Characters'], ['emote', 'Emotes']] as [ItemKind, string][]).map(([k, label]) => h('button', { class: `btn small${tab === k ? ' primary' : ''}`, onclick: () => { if (this.shopTab === k) return; this.shopTab = k; this.shopSel = null; this.shopConfirm = null; update(true); } }, label)),
         h('div', { class: 'spacer' }),
         h('button', { class: 'shop-cr', 'aria-label': 'How to earn credits', onclick: () => this.openCredits() }, h('span', null, 'CREDITS'), h('b', { class: 'mono' }, wallet.credits.toLocaleString())));
       // list
       clear(listEl);
       for (const it of items) listEl.appendChild(h('button', { class: `wcard shop-card${it.id === sel.id ? ' sel' : ''}${owns(tab, it.id) ? ' owned' : ''}`, 'data-id': it.id, style: `--rar:${RARITY_COLOR[it.rarity]}`, onclick: () => { if (this.shopSel === it.id) return; this.shopSel = it.id; this.shopConfirm = null; audio.play('ui_click', 1, 1, 'ui'); update(); } },
+        tab === 'knife' ? h('i', { class: 'shop-sw flux-swatch', style: '--flux:' + it.swatch }) :
         tab === 'emote' ? h('i', { class: 'shop-sw shop-gesture', innerHTML: emoteIcon(it.id) }) : it.thumb ? h('img', { src: it.thumb, alt: it.name, draggable: false }) : h('i', { class: 'shop-sw', style: `background:${it.swatch}` }),
         h('div', null, h('div', { class: 'wc-cls', style: 'color:var(--rar)' }, `${it.rarity.toUpperCase()} · ${it.sub}`), h('div', { class: 'wc-name' }, it.name), h('div', { class: `wc-eq${owns(tab, it.id) ? '' : ' price'}` }, state(it)))));
       listEl.scrollTop = st; listEl.scrollLeft = stx;
@@ -644,12 +653,18 @@ export class App {
           if (buy(tab, sel.id)) {
             audio.play('kill', 0.7, 1.2, 'ui');
             this.toast(`${sel.name} unlocked`);
+            if (tab === 'knife') equipFinish('knife', sel.id);
             if (tab === 'skin') equipSkin(sel.id);
             if (tab === 'finish') equipFinish(this.shopWeapon, sel.id);
             if (tab !== 'emote') equipLoadout();
           }
           this.shopConfirm = null; update();
         }, innerHTML: `${ICONS.cart}<span>${can ? (confirming ? `Confirm · ${p.toLocaleString()} CR` : `Buy · ${p.toLocaleString()} CR`) : `Need ${(p - wallet.credits).toLocaleString()} more CR`}</span>` }));
+      } else if (tab === 'knife') {
+        actions.push(equippedFinish('knife') === sel.id ? h('span', { class: 'mono dim' }, 'EQUIPPED') :
+          h('button', { class: 'btn primary', 'data-id': 'equip', onclick: () => {
+            equipFinish('knife', sel.id); equipLoadout(); update();
+          } }, 'Equip'));
       } else if (tab === 'emote') {
         actions.push(h('div', { class: 'wheel-slots' }, h('span', { class: 'mono' }, 'CHOOSE WHEEL SLOT'),
           h('div', null, ...wallet.wheel.map((id, i) => {

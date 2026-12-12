@@ -4,6 +4,8 @@ import { Trail } from './trail';
 import { audio } from '../audio/audio';
 import { ss, bell } from './anim';
 import { EmotePose, ROBOT_BEATS, JUGGLE_THROWS, JUGGLE_CATCHES } from './emotes';
+import { fluxSkin } from '@vr/shared';
+import { applyFluxSkin } from './flux';
 import { tpWeaponIfReady } from './models';
 
 /**
@@ -171,6 +173,7 @@ export interface EmoteRun {
 
 /** What the effects need from the avatar this frame (world positions are current). */
 export interface EmoteCtx {
+  knifeSkin?: string;
   root: THREE.Object3D;
   spine: THREE.Object3D;
   color: THREE.Color;
@@ -404,10 +407,11 @@ export class EmoteFx {
           if (body) {
             const k = new THREE.Group();
             k.add(body.clone(true));
+            applyFluxSkin(k, c.knifeSkin);
             c.spine.add(k);
             run.knife = k; run.props.push(k);
           }
-          run.trails.push(this.trail(0.22, EMBER, 40));
+          run.trails.push(this.trail(0.22, fluxSkin(c.knifeSkin).colors[2], 40));
         }
         const p = c.pose.knife;
         if (run.knife) {
@@ -422,7 +426,7 @@ export class EmoteFx {
           const body = run.knife.children[0];
           run.trails[0].push(body.localToWorld(pv.set(-0.027, 0.377, 0)), body.localToWorld(av.set(-0.005, 0.18, 0)));
         }
-        if (at(3.0) && run.knife) { run.knife.children[0].localToWorld(pv.set(-0.027, 0.377, 0)); this.burst(pv, 14, EMBER, 2.5, 0.2, 0.4, 0.08, 0); }
+        if (at(3.0) && run.knife) { run.knife.children[0].localToWorld(pv.set(-0.027, 0.377, 0)); this.burst(pv, 14, run.trails[0].color, 2.5, 0.2, 0.4, 0.08, 0); }
         break;
       }
       case 'zen': {

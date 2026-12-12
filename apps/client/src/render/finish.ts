@@ -1,3 +1,4 @@
+import { applyFluxSkin } from './flux';
 import * as THREE from 'three';
 import { FinishDef, FINISH_BY_ID, SKIN_BY_ID, Pattern, WeaponId } from '@vr/shared';
 
@@ -167,6 +168,7 @@ function weaponPaint(fin: FinishDef | undefined, matName: string, wid: WeaponId)
 
 /** Apply a weapon finish (or the factory look) to every mesh of a weapon model. Arms keep their own look. */
 export function applyWeaponFinish(root: THREE.Object3D, wid: WeaponId, finishId: string | undefined) {
+  if (wid === 'knife') return applyFluxSkin(root, finishId);
   const fin = finishId ? FINISH_BY_ID[finishId] : undefined;
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;

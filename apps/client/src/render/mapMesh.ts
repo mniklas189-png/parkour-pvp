@@ -43,7 +43,9 @@ export function buildMapMeshes(map: MapDef, world: World, mats: MaterialLib, sha
     let bk = buckets.get(key);
     if (!bk) buckets.set(key, (bk = { pos: [], nrm: [], uv: [], col: [], idx: [] }));
     const faces = (def.shape ?? 'box') === 'box' ? BOX_FACES : RAMP_FACES;
-    const center = c.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
+    // The box centre lies exactly on a ramp's incline. Use a strictly interior
+    // point so the winding test always points the riding surface outward.
+    const center = c.set(cx, b.min.y + (b.max.y - b.min.y) / 3, cz);
     const yaw = ((def.yaw ?? 0) * Math.PI) / 180;
     const lx = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
     const lz = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
@@ -62,7 +64,9 @@ export function buildMapMeshes(map: MapDef, world: World, mats: MaterialLib, sha
       // skip faces that are fully buried in the ground slab or hidden bottoms (cheap culling)
       if (n.y < -0.9 && b.min.y <= 0.01 && !(b.flags & BF.DECOR)) continue;
       // tangent frame for UVs
-      if (Math.abs(n.y) > 0.7) { t.copy(lx); bt.copy(lz); }
+      if (def.shape === 'ramp' && n.y > 0) {
+        t.copy(lx); bt.crossVectors(lx, n).normalize();
+      } else if (Math.abs(n.y) > 0.7) { t.copy(lx); bt.copy(lz); }
       else { t.crossVectors(up, n).normalize(); bt.crossVectors(n, t).normalize(); }
       const base = bk.pos.length / 3;
       for (const i of order) {

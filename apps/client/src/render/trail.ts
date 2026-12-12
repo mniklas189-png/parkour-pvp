@@ -49,12 +49,14 @@ export class Trail {
   }
 
   /** Breaks the ribbon: the next sample starts a new streak. */
-  clear() { this.count = 0; }
+  clear() { this.count = 0; this.mesh.visible = false; }
 
   get active() { return this.mesh.visible; }
 
+  advance(dt: number) { this.clock += dt; }
+
   update(dt: number) {
-    this.clock += dt;
+    this.advance(dt);
     let n = 0;
     const { r, g, b } = this.color;
     for (let k = this.count - 1; k >= 0; k--) {
