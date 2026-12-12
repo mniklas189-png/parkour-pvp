@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { fluxSkin, WeaponId, WEAPONS, MoveState, PlayerMove, WeaponState, lenXZ, MOVE } from '@vr/shared';
+import { settings } from '../engine/settings';
+import { applyBlade } from './flux';
+import { bladeModel, fluxSkin, WeaponId, WEAPONS, MoveState, PlayerMove, WeaponState, lenXZ, MOVE } from '@vr/shared';
 import { loadWeapon } from './models';
 import { applyCharacterSkin, applyWeaponFinish } from './finish';
 import { wallet, equippedFinish } from '../game/shop';
@@ -39,6 +41,8 @@ interface Tune {
 }
 
 const TUNE: Record<WeaponId, Tune> = {
+  helix: { hip: [.155, -.16, -.38], eye: .2, reticle: 'holo', reticleColor: '#44ffeb', kick: .03, kickRot: .04, reload: 'mag' },
+  quasar: { hip: [.124, -.13, -.38], eye: .25, reticle: 'dot', reticleColor: '#ffa7ff', kick: .065, kickRot: .15, reload: 'mag' },
   knife: { hip: [.22, -.125, -.46], eye: .2, reticle: 'none', reticleColor: '#ffffff', kick: 0, kickRot: 0, reload: 'mag' },
   kestrel: { hip: [0.15, -0.16, -0.36], eye: 0.2, reticle: 'holo', reticleColor: '#ff5a3c', kick: 0.03, kickRot: 0.05, reload: 'mag' },
   halberd: { hip: [0.15, -0.155, -0.34], eye: 0.13, reticle: 'chevron', reticleColor: '#ffb347', kick: 0.028, kickRot: 0.045, reload: 'mag' },
@@ -114,6 +118,7 @@ export class ViewModel {
   private knifeInspectV = -1;
   private drawTime = 0;
   private knifeSkin = '';
+  private bladeId = '';
   /** Current knife swing (time into it, -1 = none) and which one. */
   private knifeT = -1;
   private knifeV = -1;
@@ -169,7 +174,7 @@ export class ViewModel {
         applyWeaponFinish(model, id, equippedFinish(id));
         for (const bracer of model.getObjectsByProperty('name', 'bracer')) applyCharacterSkin(bracer, wallet.skin);
         const parts: Record<string, THREE.Object3D | undefined> = {};
-        for (const n of ['body', 'mag', 'trigger', 'bolt', 'slide', 'pump', 'drum', 'hammer', 'arm_r', 'arm_l', 'bracer', 'glove', 'digit0', 'digit1', 'digit2', 'digit3', 'sight', 'reticle', 'muzzle']) parts[n] = model.getObjectByName(n) ?? undefined;
+        for (const n of ['body', 'reactor', 'mag', 'trigger', 'bolt', 'slide', 'pump', 'drum', 'hammer', 'arm_r', 'arm_l', 'bracer', 'glove', 'digit0', 'digit1', 'digit2', 'digit3', 'sight', 'reticle', 'muzzle']) parts[n] = model.getObjectByName(n) ?? undefined;
         const base = new Map<THREE.Object3D, { p: THREE.Vector3; r: THREE.Euler }>();
         for (const o of Object.values(parts)) if (o) base.set(o, { p: o.position.clone(), r: o.rotation.clone() });
         const sight = parts.sight?.position.clone() ?? new THREE.Vector3(0, 0.08, 0);
@@ -373,13 +378,9 @@ export class ViewModel {
     // inspect (cancelled by any action)
     if (this.inspectT >= 0) {
       if (ws.ads > 0.05 || reloading || ws.sinceShot < 0.1 || sprinting || ws.switchT > 0 || this.knifeT >= 0) this.inspectT = -1;
-      else { this.inspectT += dt; if (this.inspectT > (id === 'knife' ? KNIFE_INSPECTS[this.knifeInspectV] ?? 2.4 : 3.2)) this.inspectT = -1; }
+      else { this.inspectT += dt; if (this.inspectT > (id === 'knife' ? KNIFE_INSPECTS[this.knifeInspectV] ?? 2.4 : 4.1)) this.inspectT = -1; }
     }
     const it = this.inspectT;
-    // the knife has its own inspects (below)
-    const gen = it >= 0 && id !== 'knife';
-    const insA = gen ? ease(seg(it, 0, 0.5)) * (1 - ease(seg(it, 1.3, 1.8))) : 0;
-    const insB = gen ? ease(seg(it, 1.3, 1.8)) * (1 - ease(seg(it, 2.6, 3.2))) : 0;
     // reload progress
     let rt = 0;
     if (reloading) {
@@ -401,19 +402,48 @@ export class ViewModel {
     const aimPos = new THREE.Vector3(0, 0, -T.eye).sub(sightRot);
     const pos = hip.clone().lerp(aimPos, ads);
     const free = 1 - ads;
-    pos.x += (this.swayX.x * 0.5 + bobX) + (sp * -0.05 + insA * -0.06 + insB * -0.05) * free;
-    pos.y += (this.swayY.x * 0.5 + bobY + breathe + ly) + (sp * -0.045 - relTilt * 0.03 + insA * 0.03 + insB * 0.02) * free - sw * 0.28;
-    pos.z += kz * (1 - ads * 0.5) + (insA * 0.06 + insB * 0.04) * free;
+    pos.x += (this.swayX.x * 0.5 + bobX) + (sp * -0.05) * free;
+    pos.y += (this.swayY.x * 0.5 + bobY + breathe + ly) + (sp * -0.045 - relTilt * 0.03) * free - sw * 0.28;
+    pos.z += kz * (1 - ads * 0.5);
     rig.root.position.copy(pos);
-    const rx = rig.aimPitch * ads + kr * (1 - ads * 0.55) + (sp * -0.22 - relTilt * 0.25 + insA * 0.25 - insB * 0.15) * free + sw * -0.7;
-    const ry = this.swayX.x * 1.2 * free + (sp * 0.62 + relTilt * 0.22 + 0.04 + insA * 0.6 - insB * 0.5) * free;
-    const rz = tl + (sp * 0.22 + relTilt * 0.55 + insA * 0.3 + insB * -0.5) * free;
+    const rx = rig.aimPitch * ads + kr * (1 - ads * 0.55) + (sp * -0.22 - relTilt * 0.25) * free + sw * -0.7;
+    const ry = this.swayX.x * 1.2 * free + (sp * 0.62 + relTilt * 0.22 + 0.04) * free;
+    const rz = tl + (sp * 0.22 + relTilt * 0.55) * free;
     rig.root.rotation.set(rx, ry, rz, 'YXZ');
+
+    // Lift into profile, roll through a top view and linger on the reverse face.
+    // The longer models need more distance to keep the back of the model in frame.
+    if (it >= 0 && id !== 'knife') {
+      const lift = ease(seg(it, 0, .56)) * (1 - ease(seg(it, 3.48, 4.1)));
+      const turn = settings.reduceMotion ? 0 : ease(seg(it, 1.53, 2.32));
+      const side = 1 - 2*turn;
+      const dip = Math.sin(Math.PI*turn);
+      const short = def.slot === 'secondary';
+      const drift = settings.reduceMotion ? 0 : Math.sin(it*4.4);
+      const target = this.tmp.set(
+        (short ? .066 : .143)*side + .025*dip,
+        (short ? -.045 : -.074) + .014*drift - .018*dip,
+        (short ? -.32 : id === 'longbow' ? -.76 : -.61) + .024*drift - .05*dip);
+      rig.root.position.lerp(target, lift);
+      rig.root.rotation.y += lift*(side*(1.22 + .085*drift) - .04);
+      rig.root.rotation.x += lift*(.2 + .085*drift + dip*.24);
+      rig.root.rotation.z += lift*(side*(.35 + .26*drift) + .84*dip);
+    }
+    if (P.reactor) {
+      const charge = it < 0 ? 0 : ease(seg(it, .48, 1.45)) + ease(seg(it, 2.28, 3.32));
+      P.reactor.rotation.z = settings.reduceMotion ? 0 : this.time*2.35 + charge*Math.PI*2;
+      P.reactor.scale.setScalar(settings.reduceMotion ? 1 : 1 + .11*Math.sin(charge*Math.PI*2));
+    }
 
     if (id === 'knife') {
       this.flashT = 0;
       const finish = equippedFinish('knife');
-      if (this.knifeSkin !== finish) {
+      if (this.knifeSkin !== finish || this.bladeId !== wallet.blade) {
+        this.bladeId = wallet.blade;
+        applyBlade(rig.model, this.bladeId);
+        const [tx, ty] = bladeModel(this.bladeId).tip;
+        TIP.set(tx, ty, 0);
+        MID.x = TIP.x * .4;
         this.knifeSkin = finish;
         applyWeaponFinish(rig.model, id, finish);
         this.trail.color.set(fluxSkin(finish).colors[2]).multiplyScalar(.64);

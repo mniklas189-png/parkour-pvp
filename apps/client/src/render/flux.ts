@@ -1,8 +1,20 @@
 import * as T from 'three';
-import { FluxSkin, fluxSkin } from '@vr/shared';
+import { bladeModel, FluxSkin, fluxSkin } from '@vr/shared';
 
 // Stylised hard-light shard. The same geometry is used in both camera views.
-export function fluxKnife(firstPerson: boolean) {
+const templates = new Map<string, T.Group>();
+
+export function applyBlade(root: T.Object3D, id?: string) {
+  const shape = bladeModel(id).id;
+  const slot = root.getObjectByName('blade');
+  if (!slot || slot.userData.shape === shape) return;
+  if (!templates.has(shape)) fluxKnife(false, shape);
+  slot.clear();
+  for (const piece of templates.get(shape)!.children) slot.add(piece.clone());
+  slot.userData.shape = shape;
+}
+
+export function fluxKnife(firstPerson: boolean, shape = 'flux') {
   const root = new T.Group(), body = new T.Group();
   body.name = 'body';
   root.add(body);
@@ -20,21 +32,66 @@ export function fluxKnife(firstPerson: boolean) {
     parent.add(mesh);
     return mesh;
   }
+  const blade = new T.Group();
+  blade.name = 'blade';
+  blade.userData.shape = shape;
+  body.add(blade);
   // Facets meet on a bright central ridge.
   const a = [-.027, .087, 0], b = [.023, .087, 0], c = [.026, .254, 0];
   const tip = [-.027, .377, 0], d = [-.036, .168, 0];
+  const facets = new Map<T.Material, number[][]>();
   function facet(mat: T.Material, ...pts: number[][]) {
-    const g = new T.BufferGeometry();
-    g.setAttribute('position', new T.Float32BufferAttribute(pts.flat(), 3));
-    g.setAttribute('uv', new T.Float32BufferAttribute(pts.flatMap(([x,y]) => [(x+.036)/.062, (y-.087)/.29]), 2));
-    add(body, g, mat);
+    if (!facets.has(mat)) facets.set(mat, []);
+    facets.get(mat)!.push(...pts);
   }
-  for (const side of [-1, 1]) {
+  // A spine of [left edge, right edge, height] sections defines each silhouette.
+  function crystal(...rows: [number, number, number][]) {
+    for (const side of [-1,1]) {
+      const strip = rows.map(([l,r,y]) => {
+        const x = l + (r-l)*.63, z = side*Math.min(.016, (r-l)*.32);
+        return [[l,y,0], [x-(r-l)*.09,y,z], [x,y,z], [r,y,0]];
+      });
+      for (let j=1; j<strip.length; j++) {
+        const lo = strip[j-1], hi = strip[j];
+        [face, core, gold].forEach((mat,i) => facet(mat,lo[i],lo[i+1],hi[i],hi[i],lo[i+1],hi[i+1]));
+      }
+    }
+  }
+  if (shape === 'crescent') {
+    crystal([-.023,.022,.09],[-.016,.052,.145],[-.021,.06,.192],[-.04,.048,.236],
+      [-.068,.011,.274],[-.103,-.048,.304],[-.135,-.135,.32]);
+    add(blade,new T.TorusGeometry(.032,.009,8,24),graphite,0,-.121);
+    add(blade,new T.TorusGeometry(.032,.003,8,24),ember,0,-.121,.008);
+  } else if (shape === 'forklight') {
+    for (const s of [-1,1]) {
+      crystal([Math.min(0,s*.029),Math.max(0,s*.029),.09],[s*.036-.022,s*.036+.022,.166],
+        [s*.043-.014,s*.043+.014,.31],[s*.059,s*.059,.374]);
+    }
+    const gem = add(blade,new T.OctahedronGeometry(.012),core,0,.225);
+    gem.scale.y = 4;
+    gem.name = 'spark';
+  } else if (shape === 'shard') {
+    crystal([-.024,.024,.09],[-.07,.043,.19],[-.042,.065,.285],[.034,.034,.362]);
+    crystal([-.068,-.038,.14],[-.09,-.064,.202],[-.083,-.083,.267]);
+    crystal([.053,.053,.139],[.055,.087,.194],[.079,.079,.304]);
+  } else for (const side of [-1, 1]) {
     const r = [-.006, .1, side * .014], t = [-.004, .243, side * .011];
     facet(face, a, r, d, d, r, t, d, t, tip);
     facet(gold, b, c, r, r, c, t, c, tip, t);
     facet(core, t, tip, [-.011, .243, side * .011], r, t, [-.011, .243, side * .011]);
   }
+  // One draw per material, independent of the number of segments or prongs.
+  const details = [...blade.children];
+  blade.clear();
+  for (const [mat, pts] of facets) {
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.Float32BufferAttribute(pts.flat(), 3));
+    g.setAttribute('uv', new T.Float32BufferAttribute(pts.flatMap(([x,y]) =>
+      [shape === 'flux' ? (x+.036)/.062 : (x+.14)/.24, (y-.087)/.29]), 2));
+    add(blade, g, mat);
+  }
+  for (const detail of details) blade.add(detail);
+  if (!templates.has(shape)) templates.set(shape, blade.clone(true));
   for (const y of [-.085, .074, .1]) {
     add(body, new T.CylinderGeometry(.034, .032, .023, 8), dark, 0, y);
     add(body, new T.CylinderGeometry(.035, .035, .005, 8), ember, 0, y);

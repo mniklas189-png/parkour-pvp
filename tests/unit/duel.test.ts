@@ -68,15 +68,17 @@ describe('1v1 duel', () => {
 
 describe('cosmetics', () => {
   it('rejects unknown skins/finishes and weapons', () => {
-    const c = sanitizeCosmetics({ skin: 'hacker', fin: { kestrel: 'gold', nuke: 'gold', knife: 'gold', wisp: 'nebula', p9: 'tiger' } });
+    const c = sanitizeCosmetics({ skin: 'hacker', blade: 'unknown', fin: { kestrel: 'gold', nuke: 'gold', knife: 'gold', wisp: 'nebula', p9: 'tiger' } });
+    expect(c.blade).toBeUndefined();
     expect(c.skin).toBe('runner');
     expect(c.fin).toEqual({ kestrel: 'gold', p9: 'tiger' });
     expect(sanitizeCosmetics('junk')).toEqual({ skin: 'runner', fin: {} });
   });
   it('roster shows equipped finishes only for the loadout', () => {
     const sim = new GameSim(MAPS.arena, { mode: 'ffa', mapId: 'arena', scoreLimit: 10, timeLimit: 300, bots: 0, botSkill: 1 });
-    const p = sim.addPlayer('P', { loadout: ['vandal', 'hornet'], cos: { skin: 'regent', fin: { vandal: 'gold', kestrel: 'tiger', knife: 'nebula' } } });
+    const p = sim.addPlayer('P', { loadout: ['vandal', 'hornet'], cos: { skin: 'regent', blade: 'crescent', fin: { vandal: 'gold', kestrel: 'tiger', knife: 'nebula' } } });
     const r = sim.roster().find((e) => e.id === p.id)!;
+    expect(r.blade).toBe('crescent');
     expect(r.skin).toBe('regent');
     expect(r.fin).toEqual({ vandal: 'gold', knife: 'nebula' });
     expect(WEAPONS.vandal.slot).toBe('primary');

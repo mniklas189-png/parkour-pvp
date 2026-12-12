@@ -1,6 +1,6 @@
 # VECTOR RUSH
 
-A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and double-jump through six hand-built maps, outgun adaptive bots offline, chase time-trial records, or play private matches with friends over an authoritative server.
+A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and double-jump through eight hand-built maps, outgun adaptive bots offline, chase time-trial records, or play private matches with friends over an authoritative server.
 
 **Play:** https://mniklas189-png.github.io/parkour-pvp/
 
@@ -9,15 +9,15 @@ A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and
 ## Features
 
 - **Movement:** sprint, slide and slide-jump, wall run and wall jump, double jump, mantle and vault, crouch, Source-style air strafing and bunny hopping (jump buffering + coyote time), jump pads, and momentum that carries between all of them.
-- **Hotbar** shows the equipped primary, sidearm and a permanent Flux knife. Scroll in either direction to cycle through all three, or tap a slot on a phone.
-- **Flux skins** are in Shop → Knives or Loadout → Knife skins. Solar Flare and Glacier are free. Unlock Viper, Sakura, Nebula, Eclipse and Prism Shift with CR. Each has a matching trail. Press T with the Flux selected to cycle through four inspections, letting each animation finish first.
-- **Gunplay:** 10 original weapons (2 ARs, SMG, shotgun, sniper, LMG, marksman rifle, 2 pistols, machine pistol), modeled in Blender with baked ambient occlusion and edge wear, with first-person arms, working optics (see-through reflex/holo/prism sights, iron sights, magnified scope) and procedural fire/reload/equip/inspect animations. Learnable recoil patterns, ADS, hip-fire and movement-based spread, headshot multipliers, damage falloff, hitmarkers, kill confirms, damage numbers and spatial audio.
+- **Hotbar** shows the equipped primary, sidearm and a permanent knife slot. Scroll in either direction to cycle through all three, or tap a slot on a phone.
+- **Knife models and skins** are in Shop → Knives or Loadout → Knife skins. Choose Flux, Crescent, Forklight or Shard for free. Each model takes all seven skins. Solar Flare and Glacier are free. Unlock Viper, Sakura, Nebula, Eclipse and Prism Shift with CR. Each has a matching trail. Press T with a knife selected to cycle through four inspections, letting each animation finish first.
+- **Gunplay** includes 12 guns. Helix fires paired pulses and Quasar scatters six sparks. Both are free in Loadout and have animated energy cores. The original 10 guns (2 ARs, SMG, shotgun, sniper, LMG, marksman rifle, 2 pistols, machine pistol) were modeled in Blender with baked ambient occlusion and edge wear, with first-person arms, working optics (see-through reflex/holo/prism sights, iron sights, magnified scope) and procedural fire/reload/equip/inspect animations. Learnable recoil patterns, ADS, hip-fire and movement-based spread, headshot multipliers, damage falloff, hitmarkers, kill confirms, damage numbers and spatial audio.
 - **Characters** wear a faceted helmet, luminous visor, articulated scarf and layered racing armour. The equipped skin carries over to the first-person bracers. Procedural animation drives the runner's stride, slides, wall runs and emotes.
-- **Maps:** *Meridian* (urban district), *Kiln Works* (industrial complex), *Halcyon* (futuristic arena), *Crucible* (compact 1v1 arena), *Afterglow* (neon skybridges) and *Sunfall* (hilltop gardens), plus the *Proving Grounds* practice range.
+- **Maps:** *Meridian* (urban district), *Kiln Works* (industrial complex), *Halcyon* (futuristic arena), *Crucible* (compact 1v1 arena), *Afterglow* (neon skybridges), *Sunfall* (hilltop gardens), *Riptide* (twin ships in a tropical lagoon) and *Event Horizon* (a low-gravity orbital track with launch pads), plus the *Proving Grounds* practice range.
 - **Modes:** Free for All, Team Deathmatch, **1v1 Duel** (round-based, offline vs a bot or online via Quick 1v1 / private rooms), Parkour Time Trials (personal records, splits and ghost runs), Practice Range, offline matches vs bots (3 difficulties), and online public and private rooms with codes and invite links.
 - **Shop:** earn credits from kills, wins, duel rounds and time-trial runs; spend them on 3 extra weapons (Vandal LMG, Talon DMR, Hornet machine pistol), 12 weapon finishes (camo, digital, tiger, carbon, glowing circuit, ember fade, damascus, gold…) 9 character skins and 4 dances. Other players see your skin and finishes online. Purchases are stored on your device.
 - **Social** includes filtered chat (Enter) and eight customizable emote slots. Other players see your moves and effects in real time. Shop → Emotes has live previews of every move. Buy Loser Dance, Jet Shuffle, Disco Nova or Double Dab with CR, then pick a slot to move it. You can put any of the eight starter emotes back for free.
-- **Quick 1v1** pairs two people. Warm up on the map while you wait for another player. Play 1v1 Duel offline for an immediate bot match.
+- **Quick 1v1** pairs two people. A three-beat countdown shows both players, the round number and match point. Warm up on the map while you wait for another player. Play 1v1 Duel offline for an immediate bot match.
 - **Music** begins with the first click or keypress and fades down during matches. Adjust Music in Settings → Audio.
 - **Progress** stays in the same browser and site on this device. Click the CR balance for a breakdown of the rewards for finishing matches, winning rounds and setting time-trial records.
 - **Netcode:** an authoritative 60 Hz server with client-side prediction and reconciliation, entity interpolation, lag-compensated hitscan, input validation and rate limiting.
@@ -38,9 +38,9 @@ A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and
 | Sprint | Shift (auto-sprint on by default) | L3 | — |
 | Fire / Aim | LMB / RMB | RT / LT | FIRE / AIM |
 | Reload / Swap | R / Q or mouse wheel | X / Y | RLD / SWAP |
-| Primary / Sidearm / Flux knife | 1 / 2 / 3 | Cycle with Y | Tap a hotbar slot |
+| Primary / Sidearm / Knife | 1 / 2 / 3 | Cycle with Y | Tap a hotbar slot |
 | Restart trial | F | R3 | RESET |
-| Inspect weapon | T | — | — |
+| Inspect weapon | T | D-pad right | VIEW |
 | Emote wheel | Tap or hold B, then use the mouse or 1–8 | Hold D-pad up (right stick) | EMO button |
 | Chat | Enter | — | CHAT button |
 | Scoreboard / Pause | Tab / Esc | Back / Start | TAB / II |

@@ -129,4 +129,4 @@ export interface Snapshot {
   events: SimEvent[];
 }
 
-export interface RosterEntry { id: number; name: string; team: number; kills: number; deaths: number; score: number; ping: number; bot: boolean; skin: string; fin: Partial<Record<WeaponId, string>> }
+export interface RosterEntry { id: number; name: string; team: number; kills: number; deaths: number; score: number; ping: number; bot: boolean; skin: string; blade?: string; fin: Partial<Record<WeaponId, string>> }

@@ -51,3 +51,21 @@ it('still allows a deliberate jump on a ramp', () => {
   expect(jump.grounded).toBe(false);
   expect(jump.vel.y).toBeGreaterThan(5);
 });
+
+it('each Event Horizon pad carries a stationary runner onto its destination', () => {
+  const map = MAPS.orbit;
+  const orbit = new World(map.brushes, map.gravityScale);
+  const pads = map.brushes.filter(b => b.pad);
+  expect(pads).toHaveLength(8);
+  for (const pad of pads) {
+    const [x,y,z] = pad.p;
+    const player = newPlayerMove();
+    Object.assign(player.pos, { x, y: y + pad.s[1] + .01, z });
+    for (let tick = 0; tick < 240; tick++) {
+      movePlayer(orbit, player, { fwd: 0, right: 0, yaw: 0, pitch: 0, buttons: 0 }, 1/60);
+      if (tick > 3 && player.grounded) break;
+    }
+    expect(player.grounded).toBe(true);
+    expect(player.pos.y, 'pad at ' + pad.p).toBeCloseTo(z === 0 ? 8.6 : 6, 2);
+  }
+});

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { emoteIcon } from './emoteIcons';
-import { EMOTES, MapDef, ModeId, RosterEntry, WEAPONS, WeaponId, MAX_HEALTH, MoveState } from '@vr/shared';
+import { wallet } from '../game/shop';
+import { bladeModel, EMOTES, MapDef, ModeId, RosterEntry, WEAPONS, WeaponId, MAX_HEALTH, MoveState } from '@vr/shared';
 import { h, clear, fmtTime } from './dom';
 import { settings } from '../engine/settings';
 
@@ -97,6 +98,13 @@ export class Hud {
         r('deathBy', h('div', { class: 'death-by' })),
         r('deathT', h('div', { class: 'death-t mono' })),
       )),
+      r('duel', h('div', { class: 'duel-clock hidden' },
+        r('roundLabel', h('div', { class: 'duel-title mono' })),
+        h('div', { class: 'duel-line' },
+          r('duelMe', h('div', { class: 'duel-name' })),
+          h('div', { class: 'duel-ring' }, r('digit', h('b', { role: 'status' }))),
+          r('duelRival', h('div', { class: 'duel-name' }))),
+        r('goal', h('div', { class: 'duel-goal mono' })))),
       r('banner', h('div', { class: 'hud-banner hidden' })),
       this.board,
     );
@@ -233,7 +241,7 @@ export class Hud {
     this.localId = -1;
     this.els.lastHit.textContent = this.els.lastDist.textContent = '—';
     this.els.trialSub.textContent = 'Move to start';
-    for (const key of ['waypoint','death','banner','wheel']) this.els[key].classList.add('hidden');
+    for (const key of ['waypoint','death','banner','wheel','duel']) this.els[key].classList.add('hidden');
     for (const key of ['hit','kill']) this.els[key].classList.remove('on');
     for (const list of [this.cues, this.indicators, this.dmgNums]) {
       list.forEach(item => item.el.remove());
@@ -307,6 +315,29 @@ export class Hud {
     const n = h('div', { class: 'notice' }, text);
     this.els.notices.appendChild(n);
     setTimeout(() => n.remove(), 3500);
+  }
+
+  duelClock(seconds: number, round = 0, me = '', rival = '', goal = '') {
+    const clock = this.els.duel;
+    clock.classList.toggle('hidden', seconds < 0);
+    if (seconds < 0) return;
+    this.els.banner.classList.add('hidden');
+    const digit = Math.ceil(seconds);
+    clock.classList.toggle('go', !digit);
+    clock.classList.toggle('still', settings.reduceMotion);
+    clock.classList.toggle('point', goal === 'MATCH POINT');
+    clock.style.setProperty('--arc', (seconds / 3 * 360) + 'deg');
+    this.set('roundLabel', 'ROUND ' + String(round).padStart(2, '0'));
+    this.set('duelMe', me);
+    this.set('duelRival', rival);
+    this.set('goal', goal);
+    const label = digit ? String(digit) : 'GO';
+    if (this.els.digit.textContent !== label) {
+      this.set('digit', label);
+      if (!settings.reduceMotion) this.els.digit.animate([
+        { transform: 'scale(1.38)', opacity: .36 }, { transform: 'scale(1)', opacity: 1 }
+      ], { duration: 250, easing: 'ease-out' });
+    }
   }
 
   banner(text: string, ms = 2000) {
@@ -418,17 +449,18 @@ export class Hud {
     this.els.reload.classList.toggle('on', s.reload);
     if (s.reload) (this.els.reload.firstChild as HTMLElement).style.transform = `scaleX(${s.reloadK})`;
     const keys = [settings.keys.slot1, settings.keys.slot2, settings.keys.slot3];
-    const slotKey = s.weaponSlots.join(',') + keys.join(',');
+    const slotKey = s.weaponSlots.join(',') + keys.join(',') + wallet.blade;
     if (this.lastState.slots !== slotKey) {
       this.lastState.slots = slotKey;
       clear(this.els.wslots);
       s.weaponSlots.forEach((id, i) => {
-        const src = import.meta.env.BASE_URL + (id === 'knife' ? 'flux.svg' : 'models/thumbs/' + id + '.webp');
-        this.els.wslots.appendChild(h('button', { class: 'hot-slot', 'aria-label': WEAPONS[id].name,
+        const label = id === 'knife' ? bladeModel(wallet.blade).name.toUpperCase() + ' KNIFE' : WEAPONS[id].name;
+        const src = import.meta.env.BASE_URL + (id === 'knife' ? wallet.blade + '.svg' : 'models/thumbs/' + id + '.webp');
+        this.els.wslots.appendChild(h('button', { class: 'hot-slot', 'aria-label': label,
           onclick: () => this.onSlot?.(i) },
           h('kbd', null, keys[i].replace(/^(Digit|Key)/, '')),
           h('img', { alt: '', src, draggable: 'false' }),
-          h('span', null, WEAPONS[id].name.replace(' SIDEARM', ''))));
+          h('span', null, label.replace(' SIDEARM', ''))));
       });
       delete this.lastState.active;
     }
@@ -446,6 +478,7 @@ export class Hud {
     this.els.scope.classList.toggle('prism', s.scopeKind === 'prism');
     // top: timer & scores
     if (this.mode === 'ffa' || this.mode === 'tdm' || this.mode === 'duel') {
+      this.els.timer.classList.toggle('urgent', s.timeLeft > 0 && s.timeLeft <= 10);
       this.set('timer', fmtTime(s.timeLeft, false));
       let sc = '';
       if (this.mode === 'tdm' || this.mode === 'duel') sc = `${s.teamScores[0]}|${s.teamScores[1]}`;

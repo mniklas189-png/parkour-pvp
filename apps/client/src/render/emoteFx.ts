@@ -5,7 +5,7 @@ import { audio } from '../audio/audio';
 import { ss, bell } from './anim';
 import { EmotePose, ROBOT_BEATS, JUGGLE_THROWS, JUGGLE_CATCHES } from './emotes';
 import { fluxSkin } from '@vr/shared';
-import { applyFluxSkin } from './flux';
+import { applyBlade, applyFluxSkin } from './flux';
 import { tpWeaponIfReady } from './models';
 
 /**
@@ -174,6 +174,7 @@ export interface EmoteRun {
 /** What the effects need from the avatar this frame (world positions are current). */
 export interface EmoteCtx {
   knifeSkin?: string;
+  blade?: string;
   root: THREE.Object3D;
   spine: THREE.Object3D;
   color: THREE.Color;
@@ -407,6 +408,7 @@ export class EmoteFx {
           if (body) {
             const k = new THREE.Group();
             k.add(body.clone(true));
+            applyBlade(k, c.blade);
             applyFluxSkin(k, c.knifeSkin);
             c.spine.add(k);
             run.knife = k; run.props.push(k);

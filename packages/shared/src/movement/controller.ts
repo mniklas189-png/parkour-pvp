@@ -445,7 +445,8 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
       s.slideTime += dt;
       // gravity along slope
       const n = s.groundNormal;
-      const gx = -C.gravity * -n.y * n.x, gz = -C.gravity * -n.y * n.z;
+      const g = C.gravity * world.gravityScale * n.y;
+      const gx = g * n.x, gz = g * n.z;
       s.vel.x += gx * dt; s.vel.z += gz * dt;
       const hs = lenXZ(s.vel);
       const downhill = (gx * s.vel.x + gz * s.vel.z) > 0.5;
@@ -472,7 +473,7 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
     }
     case MoveState.Air: {
       s.airTime += dt;
-      s.vel.y -= C.gravity * dt;
+      s.vel.y -= C.gravity * world.gravityScale * dt;
       if (s.vel.y < -C.terminalVelocity) s.vel.y = -C.terminalVelocity;
       airAccelerate(s.vel, wishDir, (s.sprinting ? C.sprintSpeed : C.walkSpeed) * wishLen, C.airAccel, dt);
       const hs = lenXZ(s.vel);
@@ -504,7 +505,7 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
       if (fIn <= 0) ts = Math.max(0, ts - 6 * dt);
       s.vel.x = tx * ts - n.x * 0.8; s.vel.z = tz * ts - n.z * 0.8;
       const gScale = s.wallTime < C.wallRunGraceTime ? 0.08 : 0.25 + 0.75 * ((s.wallTime - C.wallRunGraceTime) / (C.wallRunMaxTime - C.wallRunGraceTime));
-      s.vel.y -= C.gravity * gScale * dt;
+      s.vel.y -= C.gravity * world.gravityScale * gScale * dt;
       if (s.vel.y < -6) s.vel.y = -6;
       const awayInput = wishDir.x * n.x + wishDir.z * n.z > 0.75;
       if (s.wallTime >= C.wallRunMaxTime || wantCrouch || ts < C.wallRunMinSpeed * 0.5 || awayInput) endWallRun(s, 1.2);

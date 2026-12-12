@@ -1,3 +1,5 @@
+import { ORBIT } from './orbit';
+import { RIPTIDE } from './riptide';
 import { AFTERGLOW } from './afterglow';
 import { SUNFALL } from './sunfall';
 import { MapDef } from './types';
@@ -15,6 +17,8 @@ export const MAPS: Record<string, MapDef> = {
   crucible: CRUCIBLE,
   afterglow: AFTERGLOW,
   sunfall: SUNFALL,
+  riptide: RIPTIDE,
+  orbit: ORBIT,
   range: RANGE,
 };
 export const COMBAT_MAPS = (): MapDef[] => Object.values(MAPS).filter((m) => m.modes.includes('ffa'));

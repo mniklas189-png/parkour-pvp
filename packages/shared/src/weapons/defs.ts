@@ -3,8 +3,8 @@
  * a viewmodel recipe in apps/client/src/render/viewmodels.ts and a sound
  * preset in apps/client/src/audio/sfx.ts. See docs/ADDING_CONTENT.md.
  */
-export type WeaponId = 'kestrel' | 'halberd' | 'wisp' | 'breaker' | 'longbow' | 'p9' | 'rook' | 'vandal' | 'talon' | 'hornet' | 'knife';
-export type WeaponClass = 'AR' | 'SMG' | 'SHOTGUN' | 'SNIPER' | 'PISTOL' | 'LMG' | 'DMR' | 'MELEE';
+export type WeaponId = 'kestrel' | 'halberd' | 'wisp' | 'breaker' | 'longbow' | 'p9' | 'rook' | 'vandal' | 'talon' | 'hornet' | 'knife' | 'helix' | 'quasar';
+export type WeaponClass = 'AR' | 'SMG' | 'SHOTGUN' | 'SNIPER' | 'PISTOL' | 'LMG' | 'DMR' | 'MELEE' | 'PULSE' | 'ARC';
 export type FireMode = 'auto' | 'semi' | 'burst' | 'pump' | 'bolt';
 
 export interface SpreadDef {
@@ -176,6 +176,24 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     spread: { hip: 0, ads: 0, move: 0, air: 0, slide: 0, bloom: 0, bloomMax: 0, bloomDecay: 0, adsMoveMul: 1 },
     recoil: [[0, 0]], recoilRandom: 0, recoilRecover: 0, adsRecoilMul: 1, adsMoveSpeed: 1,
     blurb: 'A hard-light blade carried by every runner.',
+  },
+  helix: {
+    id: 'helix', name: 'HELIX', cls: 'PULSE', slot: 'primary', mode: 'burst',
+    interval: .31, burstCount: 2, burstInterval: .078, damage: 35, pellets: 1, headMul: 1.65, legMul: .9,
+    falloffStart: 32, falloffEnd: 78, falloffMin: .72, range: 240,
+    mag: 20, reload: 1.72, reloadEmpty: 2.12, adsTime: .19, adsFov: .68, switchTime: .43,
+    spread: { hip: 1.8, ads: .08, move: 1.4, air: 2.2, slide: 1.3, bloom: .18, bloomMax: .85, bloomDecay: 4, adsMoveMul: .45 },
+    recoil: [[.64, -.13], [.76, .13]], recoilRandom: .06, recoilRecover: .92, adsRecoilMul: .65, adsMoveSpeed: .75,
+    blurb: 'A spinning double helix sends out two quick pulses with every tap.',
+  },
+  quasar: {
+    id: 'quasar', name: 'QUASAR', cls: 'ARC', slot: 'secondary', mode: 'semi',
+    interval: .53, damage: 15, pellets: 6, headMul: 1.35, legMul: .87,
+    falloffStart: 6, falloffEnd: 24, falloffMin: .32, range: 52,
+    mag: 5, reload: 1.63, reloadEmpty: 1.95, adsTime: .16, adsFov: .84, switchTime: .32,
+    spread: { hip: 5, ads: 3.7, move: .8, air: 1.4, slide: .7, bloom: .4, bloomMax: .8, bloomDecay: 4, adsMoveMul: .6 },
+    recoil: [[2.3, .19], [2.4, -.18]], recoilRandom: .24, recoilRecover: .88, adsRecoilMul: .85, adsMoveSpeed: .86,
+    blurb: 'A pocket star that scatters six sparks in a single flash.',
   },
 };
 

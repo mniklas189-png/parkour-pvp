@@ -99,7 +99,16 @@ export const WEAPON_PRICES: Partial<Record<WeaponId, number>> = { vandal: 1500, 
 export const FINISH_BY_ID: Record<string, FinishDef> = Object.fromEntries(FINISHES.map((f) => [f.id, f]));
 export const SKIN_BY_ID: Record<string, SkinDef> = Object.fromEntries(SKINS.map((s) => [s.id, s]));
 
+export const BLADE_MODELS = [
+  { id: 'flux', name: 'Flux', tip: [-.027, .377] },
+  { id: 'crescent', name: 'Crescent', tip: [-.135, .32] },
+  { id: 'forklight', name: 'Forklight', tip: [-.059, .374] },
+  { id: 'shard', name: 'Shard', tip: [.034, .362] },
+] as const;
+export const bladeModel = (id?: string) => BLADE_MODELS.find(m => m.id === id) ?? BLADE_MODELS[0];
+
 export interface Cosmetics {
+  blade?: string;
   skin: string;
   /** Equipped finish per weapon. */
   fin: Partial<Record<WeaponId, string>>;
@@ -113,6 +122,7 @@ export function sanitizeCosmetics(c: unknown): Cosmetics {
   if (!c || typeof c !== 'object') return out;
   const o = c as Record<string, unknown>;
   if (typeof o.skin === 'string' && SKIN_BY_ID[o.skin]) out.skin = o.skin;
+  if (typeof o.blade === 'string' && bladeModel(o.blade).id !== 'flux') out.blade = o.blade;
   if (o.fin && typeof o.fin === 'object') {
     for (const [w, f] of Object.entries(o.fin as Record<string, unknown>)) {
       if (typeof f !== 'string' || f === 'factory' || !Object.hasOwn(WEAPONS, w)) continue;

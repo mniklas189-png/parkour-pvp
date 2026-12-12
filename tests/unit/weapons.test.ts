@@ -4,9 +4,10 @@ import {
 } from '@vr/shared';
 
 const DT = 1 / 60;
-function fireFor(id: 'kestrel' | 'wisp' | 'p9', ticks: number, seed = 1) {
-  const ws = newWeaponState(id === 'p9' ? 'kestrel' : id, 'p9');
-  if (id === 'p9') ws.active = 1;
+function fireFor(id: 'kestrel' | 'wisp' | 'p9' | 'helix' | 'quasar', ticks: number, seed = 1) {
+  const secondary = WEAPONS[id].slot === 'secondary';
+  const ws = newWeaponState(secondary ? 'kestrel' : id, secondary ? id : 'p9');
+  if (secondary) ws.active = 1;
   ws.switchT = 0;
   const mv = newPlayerMove(); mv.state = MoveState.Ground;
   const out: Shot[] = [];
@@ -16,6 +17,14 @@ function fireFor(id: 'kestrel' | 'wisp' | 'p9', ticks: number, seed = 1) {
 }
 
 describe('weapons', () => {
+  it('Helix releases a pair of pulses and Quasar emits a six-spark fan', () => {
+    const pair = fireFor('helix', 12), fan = fireFor('quasar', 12);
+    expect(pair.out.map(s => s.dirs.length)).toEqual([1,1]);
+    expect(fan.out.map(s => s.dirs.length)).toEqual([6]);
+    expect(pair.ws.mags[0]).toBe(18);
+    expect(fan.ws.mags[1]).toBe(4);
+  });
+
   it('every weapon has sane data', () => {
     for (const id of WEAPON_IDS) {
       const d = WEAPONS[id];

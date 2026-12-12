@@ -34,6 +34,8 @@ const env = (t: number, a: number, d: number) => (t < a ? t / a : Math.exp(-(t -
 
 interface GunVoice { body: number; decay: number; tail: number; crack: number; thump: number; gain: number }
 const GUN: Record<Exclude<WeaponId, 'knife'>, GunVoice> = {
+  helix: { body: .15, decay: .046, tail: .21, crack: .41, thump: 255, gain: .77 },
+  quasar: { body: .66, decay: .1, tail: .45, crack: .53, thump: 88, gain: .86 },
   kestrel: { body: 0.35, decay: 0.06, tail: 0.32, crack: 0.8, thump: 110, gain: 0.85 },
   halberd: { body: 0.32, decay: 0.07, tail: 0.38, crack: 0.9, thump: 95, gain: 0.9 },
   wisp: { body: 0.45, decay: 0.04, tail: 0.2, crack: 0.6, thump: 140, gain: 0.7 },
@@ -107,6 +109,11 @@ export class AudioEngine {
           st.ph += (g.thump * (1 + 2.5 * Math.exp(-t * 60)) * 2 * Math.PI) / SR;
           const thump = Math.sin(st.ph) * env(t, 0.001, g.decay * 1.3) * 0.9;
           const tail = lp(st, 'b', r(), 0.04) * env(t, 0.01, g.tail * 0.45) * 2.2;
+          if (id === 'helix' || id === 'quasar') {
+            const hz = id === 'helix' ? 960 : 520;
+            const chirp = Math.sin(2*Math.PI*hz*(.21*t + .038*(1-Math.exp(-32*t))));
+            return thump + tail + .4*crack + chirp*env(t,.002,g.decay)*.78;
+          }
           return crack + bodyN + thump + tail;
         }, 11 + v * 7 + id.length * 13, g.gain));
       }
@@ -133,6 +140,10 @@ export class AudioEngine {
     this.bufs.set('hurt', synth(c, 0.25, (t, r, st) => lp(st, 'a', r(), 0.06) * env(t, 0.002, 0.06) + Math.sin(t * 2 * Math.PI * 55) * env(t, 0.002, 0.08), 53, 0.7));
     this.bufs.set('impact', synth(c, 0.12, (t, r, st) => lp(st, 'a', r(), 0.6) * env(t, 0.0005, 0.015), 54, 0.4));
     this.bufs.set('ui_hover', synth(c, 0.04, (t) => Math.sin(t * 2 * Math.PI * 1800) * env(t, 0.001, 0.008), 60, 0.15));
+    this.bufs.set('ready', synth(c, .23, t =>
+      (Math.sin(t*2*Math.PI*440) + .4*Math.sin(t*2*Math.PI*880))*env(t,.004,.046), 64, .48));
+    this.bufs.set('launch', synth(c, .49, t =>
+      (Math.sin(t*2*Math.PI*880) + .5*Math.sin(t*2*Math.PI*1320))*env(t,.003,.105), 65, .56));
     this.bufs.set('ui_click', synth(c, 0.08, (t) => Math.sin(t * 2 * Math.PI * (1200 - t * 4000)) * env(t, 0.001, 0.02), 61, 0.3));
     this.bufs.set('cp', synth(c, 0.5, (t) => (Math.sin(t * 2 * Math.PI * 1046) * (t < 0.1 ? 1 : 0) + Math.sin(t * 2 * Math.PI * 1568) * (t >= 0.1 ? 1 : 0)) * env(t % 0.1, 0.002, 0.08), 62, 0.5));
     this.bufs.set('spawn', synth(c, 0.6, (t, r, st) => Math.sin(st.ph += (2 * Math.PI * (300 + t * 500)) / SR) * env(t, 0.05, 0.2) * 0.5, 63, 0.4));

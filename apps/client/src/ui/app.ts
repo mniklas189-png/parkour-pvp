@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, MapDef, BotSkill,
-  FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS, EMOTES, FLUX_SKINS,
+  FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS, EMOTES, FLUX_SKINS, BLADE_MODELS, bladeModel,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
@@ -22,7 +22,7 @@ import { profile, level, trialPR } from '../game/profile';
 import { FrameProfiler } from '../engine/bench';
 import { preloadWeapons } from '../render/models';
 import { emoteIcon } from './emoteIcons';
-import { wallet, equipEmote, onWallet, owns, buy, price, equipFinish, equipSkin, equippedFinish, weaponUnlocked, ItemKind } from '../game/shop';
+import { wallet, equipBlade, equipEmote, onWallet, owns, buy, price, equipFinish, equipSkin, equippedFinish, weaponUnlocked, ItemKind } from '../game/shop';
 import { finishSwatch } from '../render/finish';
 
 const VERSION = '2.0.0';
@@ -37,7 +37,7 @@ const MODE_INFO: Record<string, { name: string; desc: string; icon: string }> = 
   range: { name: 'Practice Range', desc: 'Targets at marked distances and a full movement course.', icon: ICONS.gun },
 };
 
-const MAP_KIND: Record<string, string> = { urban: 'URBAN DISTRICT', industrial: 'INDUSTRIAL COMPLEX', arena: 'FUTURISTIC ARENA', range: 'TRAINING', crucible: 'DUEL ARENA', afterglow: 'SKY STATION', sunfall: 'HILLTOP GARDENS' };
+const MAP_KIND: Record<string, string> = { urban: 'URBAN DISTRICT', industrial: 'INDUSTRIAL COMPLEX', arena: 'FUTURISTIC ARENA', range: 'TRAINING', crucible: 'DUEL ARENA', afterglow: 'SKY STATION', sunfall: 'HILLTOP GARDENS', orbit: 'LOW GRAVITY', riptide: 'SHIPWRECK LAGOON' };
 const RARITY_COLOR: Record<string, string> = { common: '#9aa0a8', rare: '#7a9cc0', epic: '#b48ad6', legendary: '#e0a84a' };
 function keyLabel(code: string) { return code.replace(/^Key|^Digit/, '').replace('ControlLeft', 'L-CTRL').replace('ControlRight', 'R-CTRL').replace('ShiftLeft', 'L-SHIFT').replace('ShiftRight', 'R-SHIFT').replace('AltLeft', 'L-ALT').replace('Space', 'SPACE').toUpperCase(); }
 
@@ -164,6 +164,7 @@ export class App {
     this.touch.onPause = () => this.togglePause(true);
     this.touch.onBoard = (v) => this.hud.showBoard(v);
     this.touch.onChat = () => this.openChat();
+    this.touch.onInspect = () => this.session?.vm.inspect();
     this.touch.onEmote = () => { if (!this.session) return; this.touch.clearAim(); if (this.session.wheelOpen) this.session.closeWheel(false); else this.session.openWheel(); };
     window.addEventListener('keydown', (e) => {
       if (e.code !== 'Escape' || this.capturingKey) return;
@@ -590,7 +591,7 @@ export class App {
     let shown = '';
     const showPreview = () => {
       const tab = this.shopTab, id = this.shopSel ?? '';
-      const key = `${tab}|${id}|${tab === 'finish' ? this.shopWeapon : ''}`;
+      const key = `${tab}|${id}|${tab === 'finish' ? this.shopWeapon : tab === 'knife' ? wallet.blade : ''}`;
       if (!this.preview || key === shown) return;
       shown = key;
       if (tab === 'knife') this.preview.show('knife', id);
@@ -604,7 +605,7 @@ export class App {
       : tab === 'finish'
         ? FINISHES.filter((f) => f.id !== 'factory').map((f) => ({ id: f.id, name: f.name, sub: f.full ? 'FULL FINISH' : 'WEAPON FINISH', rarity: f.rarity, blurb: f.full ? 'Covers the whole weapon, metal parts included. Buy once, apply to any weapon.' : 'Paints the furniture and receiver. Buy once, apply to any weapon.', swatch: finishSwatch(f) }))
         : tab === 'knife'
-          ? FLUX_SKINS.map(s => ({ ...s, sub: 'FLUX KNIFE', swatch: s.id === 'prism'
+          ? FLUX_SKINS.map(s => ({ ...s, sub: bladeModel(wallet.blade).name.toUpperCase() + ' KNIFE', swatch: s.id === 'prism'
             ? 'linear-gradient(90deg,#ffdf40,#ff337a,#8431ff,#45eaff)' : 'linear-gradient(90deg,' + s.colors.join(',') + ')' }))
         : tab === 'emote'
           ? [...EMOTES.filter(e => e.price), ...EMOTES.filter(e => !e.price)].map(e => ({
@@ -637,7 +638,7 @@ export class App {
       // list
       clear(listEl);
       for (const it of items) listEl.appendChild(h('button', { class: `wcard shop-card${it.id === sel.id ? ' sel' : ''}${owns(tab, it.id) ? ' owned' : ''}`, 'data-id': it.id, style: `--rar:${RARITY_COLOR[it.rarity]}`, onclick: () => { if (this.shopSel === it.id) return; this.shopSel = it.id; this.shopConfirm = null; audio.play('ui_click', 1, 1, 'ui'); update(); } },
-        tab === 'knife' ? h('i', { class: 'shop-sw flux-swatch', style: '--flux:' + it.swatch }) :
+        tab === 'knife' ? h('i', { class: 'shop-sw flux-swatch ' + wallet.blade, style: '--flux:' + it.swatch }) :
         tab === 'emote' ? h('i', { class: 'shop-sw shop-gesture', innerHTML: emoteIcon(it.id) }) : it.thumb ? h('img', { src: it.thumb, alt: it.name, draggable: false }) : h('i', { class: 'shop-sw', style: `background:${it.swatch}` }),
         h('div', null, h('div', { class: 'wc-cls', style: 'color:var(--rar)' }, `${it.rarity.toUpperCase()} · ${it.sub}`), h('div', { class: 'wc-name' }, it.name), h('div', { class: `wc-eq${owns(tab, it.id) ? '' : ' price'}` }, state(it)))));
       listEl.scrollTop = st; listEl.scrollLeft = stx;
@@ -683,12 +684,19 @@ export class App {
         const slotIx = WEAPONS[w].slot === 'primary' ? 0 : 1;
         actions.push(settings.loadout[slotIx] === w ? h('span', { class: 'mono dim' }, 'EQUIPPED') : h('button', { class: 'btn primary', 'data-id': 'equip', onclick: () => { settings.loadout[slotIx] = w; saveSettings(); equipLoadout(); update(); } }, `Equip as ${slotIx === 0 ? 'primary' : 'sidearm'}`));
       }
+      const bladeRow = tab === 'knife' ? h('div', { class: 'shop-wrow' },
+        h('label', null, 'KNIFE MODEL · ALL INCLUDED'),
+        h('div', { class: 'seg' }, ...BLADE_MODELS.map(m => h('button', {
+          class: m.id === wallet.blade ? 'on' : '', 'data-id': 'blade-' + m.id, 'aria-pressed': String(m.id === wallet.blade),
+          onclick: () => { equipBlade(m.id); equipLoadout(); update(); },
+        }, m.name)))) : null;
       const weaponRow = tab === 'finish' ? h('div', { class: 'shop-wrow' }, h('label', null, 'PREVIEW ON'),
         h('div', { class: 'seg' }, ...WEAPON_IDS.filter(w => w !== 'knife' && weaponUnlocked(w)).map((w) => h('button', { class: w === this.shopWeapon ? 'on' : '', 'data-id': 'w-' + w, onclick: () => { if (this.shopWeapon === w) return; this.shopWeapon = w; update(); } }, WEAPONS[w].name.replace(' SIDEARM', ''))))) : null;
       clear(detailEl);
       detailEl.append(
         h('div', { class: 'wd-head' }, h('div', { class: 'wd-name' }, sel.name), h('div', { class: 'wd-cls', style: `color:${RARITY_COLOR[sel.rarity]}` }, `${sel.rarity.toUpperCase()} · ${sel.sub}`)),
         h('div', { class: 'wd-blurb' }, sel.blurb),
+        ...(bladeRow ? [bladeRow] : []),
         ...(weaponRow ? [weaponRow] : []),
         h('div', { class: 'row', style: 'margin-top:14px' }, ...actions),
         h('button', { class: 'cr-link', onclick: () => this.openCredits() }, 'How do I earn CR?'));
@@ -777,7 +785,7 @@ export class App {
         break;
       }
       case 'keys': {
-        const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['slot3', 'Flux knife'], ['inspect', 'Inspect weapon'], ['emote', 'Emote wheel'], ['chat', 'Chat'], ['use', 'Restart trial'], ['scoreboard', 'Scoreboard']];
+        const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['slot3', 'Knife'], ['inspect', 'Inspect weapon'], ['emote', 'Emote wheel'], ['chat', 'Chat'], ['use', 'Restart trial'], ['scoreboard', 'Scoreboard']];
         const counts = new Map<string, number>();
         for (const [k] of names) counts.set(settings.keys[k], (counts.get(settings.keys[k]) ?? 0) + 1);
         const risky = names.filter(([k]) => RISKY_KEYS.has(settings.keys[k]));

@@ -120,7 +120,7 @@ export class GameSim {
   constructor(map: MapDef, cfg: MatchConfig) {
     this.map = map;
     this.cfg = { ...cfg };
-    this.world = new World(map.brushes);
+    this.world = new World(map.brushes, map.gravityScale);
     this.timeLeft = cfg.timeLimit;
     if (cfg.mode === 'range' && map.targets) {
       for (const t of map.targets) this.addDummy(t.p, t.yaw, t.strafe, t.label);
@@ -627,7 +627,7 @@ export class GameSim {
       for (const w of p.loadout) if (p.cos.fin[w]) fin[w] = p.cos.fin[w];
       // The permanent third slot isn't part of the selected two-weapon loadout.
       if (p.cos.fin.knife) fin.knife = p.cos.fin.knife;
-      out.push({ id: p.id, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths, score: p.score, ping: p.ping, bot: p.isBot, skin: p.cos.skin, fin });
+      out.push({ id: p.id, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths, score: p.score, ping: p.ping, bot: p.isBot, skin: p.cos.skin, blade: p.cos.blade, fin });
     }
     return out.sort((a, b) => this.cfg.mode === 'ffa' ? b.kills - a.kills || b.score - a.score : b.score - a.score || b.kills - a.kills);
   }

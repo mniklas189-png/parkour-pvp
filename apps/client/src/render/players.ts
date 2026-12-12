@@ -1,6 +1,7 @@
 import { runnerSilhouette } from './runner';
 import * as THREE from 'three';
-import { NetPlayer, MoveState, MOVE, WEAPON_IDS, WEAPONS, SKIN_BY_ID, EMOTES, fluxSkin } from '@vr/shared';
+import { applyBlade } from './flux';
+import { bladeModel, NetPlayer, MoveState, MOVE, WEAPON_IDS, WEAPONS, SKIN_BY_ID, EMOTES, fluxSkin } from '@vr/shared';
 import { settings } from '../engine/settings';
 import { tpWeaponIfReady, runnerIfReady } from './models';
 import { applyCharacterSkin, applyWeaponFinish } from './finish';
@@ -55,6 +56,8 @@ interface Avatar {
   gunModel?: THREE.Object3D;
   gunId?: string;
   gunFin?: string;
+  blade?: string;
+  reactor?: THREE.Object3D;
   pistol?: boolean;
   /** Knife swing: time left, which swing, its light trail. */
   slash?: number;
@@ -304,9 +307,9 @@ export class PlayerViews {
    * `emote`: what the player is performing at the rendered moment (from the server's snapshots, or
    * predicted for the local player); `key` identifies one performance.
    */
-  sync(list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; emote?: { e: number; t: number; key: number }; skin?: string; fin?: Partial<Record<WeaponId, string>> }[], dt: number, camera: THREE.Camera) {
+  sync(list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; emote?: { e: number; t: number; key: number }; skin?: string; blade?: string; fin?: Partial<Record<WeaponId, string>> }[], dt: number, camera: THREE.Camera) {
     const seen = new Set<number>();
-    for (const { p, name, friendly, isLocal, emote, skin = 'runner', fin } of list) {
+    for (const { p, name, friendly, isLocal, emote, skin = 'runner', blade, fin } of list) {
       seen.add(p.id);
       const dummy = (p.flags & 32) !== 0;
       let a = this.avatars.get(p.id);
@@ -345,13 +348,14 @@ export class PlayerViews {
         if (a.emote.out >= CANCEL_FADE) this.endEmote(a);
       }
       const w = this.animate(a, p, dt);
-      if (a.emote && a.run) this.driveFx(a, w, dt, fin?.knife);
+      if (a.emote && a.run) this.driveFx(a, w, dt, fin?.knife, blade);
       this.slashTrail(a);
       a.lod.update(camera);
       // hit flash
       if (a.hitT > 0) { a.hitT -= dt; a.accent.color.set('#ffffff'); }
       else if (a.run && a.run.flash > 0) a.accent.color.lerp(WHITE, 0.75);
-      this.syncGun(a, WEAPON_IDS[p.weapon], fin?.[WEAPON_IDS[p.weapon]]);
+      this.syncGun(a, WEAPON_IDS[p.weapon], fin?.[WEAPON_IDS[p.weapon]], blade);
+      if (a.reactor) a.reactor.rotation.z += dt * 2;
     }
     for (const [id, a] of this.avatars) {
       if (!seen.has(id)) { this.release(a); this.avatars.delete(id); }
@@ -360,14 +364,14 @@ export class PlayerViews {
   }
 
   /** Emote effects need the posed avatar's world positions (hands, head, feet). */
-  private driveFx(a: Avatar, w: number, dt: number, knifeSkin?: string) {
+  private driveFx(a: Avatar, w: number, dt: number, knifeSkin?: string, blade?: string) {
     const P = a.parts;
     a.root.updateMatrixWorld(true);
     a.root.getWorldPosition(FX_CTX.feet);
     P.elR.localToWorld(FX_CTX.handR.set(0, -FORE_LEN, 0));
     P.elL.localToWorld(FX_CTX.handL.set(0, -FORE_LEN, 0));
     P.neck.localToWorld(FX_CTX.head.set(0, 0.2, 0));
-    this.fx.drive(a.run!, { knifeSkin, root: a.root, spine: P.spine, color: a.teamCol, t: Math.max(0, a.emote!.t), dt, w, pose: POSE, ...FX_CTX });
+    this.fx.drive(a.run!, { knifeSkin, blade, root: a.root, spine: P.spine, color: a.teamCol, t: Math.max(0, a.emote!.t), dt, w, pose: POSE, ...FX_CTX });
   }
 
   /** A light trail behind the knife's edge during the cutting part of a swing. */
@@ -380,12 +384,14 @@ export class PlayerViews {
     else a.slashTrail.color.set(color);
     a.root.updateMatrixWorld(true);
     const blade = a.gunModel.children[0];
+    const [tx, ty] = bladeModel(a.blade).tip;
+    TIP.set(tx, ty, 0);
     a.slashTrail.push(blade.localToWorld(_a.copy(TIP)), blade.localToWorld(_b.copy(MID)));
   }
 
   /** Third-person weapon: the same Blender model as first person (body mesh only, shared geometry). */
-  private syncGun(a: Avatar, id: WeaponId, finish?: string) {
-    if (!a.parts.gun || (a.gunId === id && a.gunFin === finish)) return;
+  private syncGun(a: Avatar, id: WeaponId, finish?: string, blade?: string) {
+    if (!a.parts.gun || (a.gunId === id && a.gunFin === finish && a.blade === blade)) return;
     const src = tpWeaponIfReady(id);
     if (!src) return;
     // Blender names the decimated copy 'body.001' -> 'body001'
@@ -395,6 +401,9 @@ export class PlayerViews {
     const g = new THREE.Group();
     const m = body.clone(true);
     m.traverse((o) => { o.castShadow = true; o.frustumCulled = true; });
+    if (id === 'knife') applyBlade(m, blade);
+    a.blade = blade;
+    a.reactor = m.getObjectByName('reactor');
     applyWeaponFinish(m, id, finish);
     g.add(m);
     a.pistol = WEAPONS[id].slot === 'secondary';

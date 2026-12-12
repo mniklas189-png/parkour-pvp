@@ -32,7 +32,7 @@ export class World {
   private stampId = 1;
   bounds = { min: v3(Infinity, Infinity, Infinity), max: v3(-Infinity, -Infinity, -Infinity) };
 
-  constructor(defs: BrushDef[]) {
+  constructor(defs: BrushDef[], readonly gravityScale = 1) {
     defs.forEach((d) => {
       const b = buildBrush(d, this.brushes.length);
       this.brushes.push(b);

@@ -35,6 +35,7 @@ export class TouchControls {
   onPause: () => void = () => {};
   onBoard: (show: boolean) => void = () => {};
   onChat: () => void = () => {};
+  onInspect: () => void = () => {};
   onEmote: () => void = () => {};
   private gyroOn = false;
   private defs: BtnDef[];
@@ -48,6 +49,7 @@ export class TouchControls {
     const top = h('div', { class: 't-top' },
       h('button', { onclick: () => this.onPause(), 'aria-label': 'Pause' }, 'II'),
       h('button', { onpointerdown: () => this.onBoard(true), onpointerup: () => this.onBoard(false), onpointercancel: () => this.onBoard(false), 'aria-label': 'Scoreboard' }, 'TAB'),
+      h('button', { onclick: () => this.onInspect(), 'aria-label': 'Inspect' }, 'VIEW'),
       h('button', { onclick: () => this.onEmote(), 'aria-label': 'Emotes' }, 'EMO'),
       h('button', { onclick: () => this.onChat(), 'aria-label': 'Chat' }, 'CHAT'));
     this.root = h('div', { class: 'touch hidden' }, zoneL, zoneR, this.stick, top);

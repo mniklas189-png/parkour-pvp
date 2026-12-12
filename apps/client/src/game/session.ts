@@ -5,7 +5,7 @@ import {
   World, PlayerMove, WeaponState, InputCmd, Snapshot, NetPlayer, RosterEntry, EvType, SimEvent, Shot,
   newPlayerMove, newWeaponState, copyPlayerMove, copyWeaponState, simulateCmd, eyeHeight, WEAPONS, WEAPON_IDS,
   MoveState, MEV, BTN, DEG, clamp, lenXZ, MOVE, MAX_HEALTH, newTrace, MASK_SHOT, currentSpread, activeDef, HitZone, WeaponId,
-  inputFrozen, EMOTES, EMOTE_COOLDOWN, emoteCancelled,
+  bladeModel, inputFrozen, EMOTES, EMOTE_COOLDOWN, emoteCancelled,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
@@ -21,7 +21,7 @@ import { audio } from '../audio/audio';
 import { Transport } from '../net/transport';
 import type { Hud } from '../ui/hud';
 import { profile, recordMatch, recordTrial, trialPR, saveGhost, loadGhost } from './profile';
-import { award, matchReward, equippedEmotes, owns, WHEEL_SIZE } from './shop';
+import { wallet, award, matchReward, equippedEmotes, owns, WHEEL_SIZE } from './shop';
 import { QUALITY_PRESETS } from '../engine/settings';
 
 const DT = 1 / MOVE.tickRate;
@@ -93,7 +93,7 @@ export class GameSession {
 
   constructor(private r: Renderer, private input: Input, private hud: Hud, readonly t: Transport) {
     const map = t.map;
-    this.world = t.sim?.world ?? new World(map.brushes);
+    this.world = t.sim?.world ?? new World(map.brushes, map.gravityScale);
     this.mats = createMaterialLib(settings.quality, map.theme.palette, QUALITY_PRESETS[settings.quality].anisotropy);
     const shadows = r.gl.shadowMap.enabled;
     this.mapGroup = buildMapMeshes(map, this.world, this.mats, shadows);
@@ -413,6 +413,7 @@ export class GameSession {
   /** 1v1: round countdown / fight / waiting banners driven by the snapshot. */
   private duelCount = 0;
   private waitT = 0;
+  private goT = 0;
   private updateDuel(dt: number) {
     const s = this.latest;
     if (this.t.cfg.mode !== 'duel' || !s) return;
@@ -420,12 +421,27 @@ export class GameSession {
     if (s.phase === 'warmup' && s.roundT > 0 && s.roundT <= 3) {
       const n = Math.ceil(s.roundT);
       this.waitT = 0;
-      if (n !== this.duelCount) { this.duelCount = n; this.hud.banner(`ROUND ${round}  ·  ${n}`, 950); audio.play('ui_click', 1, 1.2, 'ui'); }
+      const rival = s.players.find(p => p.id !== this.t.localId);
+      const limit = this.t.cfg.scoreLimit;
+      const goal = limit && Math.max(...s.teamScores) === limit - 1 ? 'MATCH POINT' : limit ? 'FIRST TO ' + limit : 'DUEL';
+      this.hud.duelClock(s.roundT, round, this.nameOf(this.t.localId), rival ? this.nameOf(rival.id) : 'RIVAL', goal);
+      if (n !== this.duelCount) {
+        this.duelCount = n;
+        audio.play('ready', 1, [1, 1.5, 1.25, 1][n], 'ui');
+      }
     } else if (s.phase === 'live' && this.duelCount > 0) {
-      this.duelCount = 0; this.hud.banner('FIGHT', 900); audio.play('ui_click', 1, 1.6, 'ui');
+      this.duelCount = 0;
+      this.goT = .68;
+      this.hud.duelClock(0);
+      audio.play('launch', 1, 1, 'ui');
+    } else if (this.goT > 0) {
+      this.goT -= dt;
+      if (this.goT <= 0) this.hud.duelClock(-1);
     } else if (s.phase === 'warmup' && s.roundT === 0) {
+      if (this.duelCount) this.hud.duelClock(-1);
+      this.duelCount = 0;
       this.waitT -= dt;
-      if (this.waitT <= 0) { this.duelCount = 0; this.waitT = 5; this.hud.banner('SEARCHING FOR A PLAYER…', 5100); }
+      if (this.waitT <= 0) { this.waitT = 5; this.hud.banner('SEARCHING FOR A PLAYER…', 5100); }
     }
   }
 
@@ -516,6 +532,7 @@ export class GameSession {
     this.renderPos.copy(pos);
     this.updateCamera(dt, pos);
     if (this.localEmote) this.emoteCamera(dt, pos);
+    this.decor.userData.animate?.(settings.reduceMotion ? 0 : this.time);
     this.updateRemote(dt);
     this.vm.update(dt, this.mv, this.ws, this.viewYaw, this.viewPitch, this.wallSide());
     this.r.drawViewmodel = this.alive && !this.localEmote;
@@ -722,7 +739,7 @@ export class GameSession {
 
   private updateRemote(dt: number) {
     const renderTick = this.clockTick - this.interpDelay();
-    const list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; emote?: { e: number; t: number; key: number }; skin?: string; fin?: Partial<Record<WeaponId, string>> }[] = [];
+    const list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; emote?: { e: number; t: number; key: number }; skin?: string; blade?: string; fin?: Partial<Record<WeaponId, string>> }[] = [];
     for (const [id, buf] of this.interp) {
       if (!buf.length) continue;
       let p: NetPlayer;
@@ -750,7 +767,7 @@ export class GameSession {
       let emote: { e: number; t: number; key: number } | undefined;
       if (self) emote = this.localEmote ?? undefined;
       else if (p.emote >= 0 && renderTick >= p.emoteStart) emote = { e: p.emote, t: (renderTick - p.emoteStart) * DT, key: p.emoteStart };
-      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: self && !this.localEmote, emote, skin: re?.skin, fin: re?.fin });
+      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: self && !this.localEmote, emote, skin: re?.skin, blade: re?.blade, fin: re?.fin });
     }
     this.players.sync(list, dt, this.r.camera);
   }
@@ -797,7 +814,7 @@ export class GameSession {
     const pxPerDeg = window.innerHeight / this.r.camera.fov;
     this.hud.update(dt, {
       hp: this.hp, alive: this.alive, respawnT: this.respawnT,
-      weapon: def.name, cls: def.cls, mag: this.ws.mags[this.ws.active], magSize: def.mag, reload: this.ws.reload > 0,
+      weapon: def.id === 'knife' ? bladeModel(wallet.blade).name.toUpperCase() + ' KNIFE' : def.name, cls: def.cls, mag: this.ws.mags[this.ws.active], magSize: def.mag, reload: this.ws.reload > 0,
       reloadK: this.ws.reload > 0 ? 1 - this.ws.reload / (def.perShell ?? (this.ws.mags[this.ws.active] === 0 ? def.reloadEmpty : def.reload)) : 0,
       secondary: WEAPONS[this.ws.slots[this.ws.active === 0 ? 1 : 0]].name,
       spreadPx: spread * pxPerDeg, ads: this.ws.ads, scope: this.vm.scoped, scopeKind: this.vm.scopeKind,

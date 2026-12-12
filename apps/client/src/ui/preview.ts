@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EMOTES, MoveState, NetPlayer, WeaponId } from '@vr/shared';
 import { loadWeapon, loadRunner } from '../render/models';
+import { applyBlade } from '../render/flux';
 import { applyWeaponFinish, applyCharacterSkin } from '../render/finish';
 import { settings } from '../engine/settings';
 import { PlayerViews } from '../render/players';
@@ -64,8 +65,12 @@ export class WeaponPreview {
         const t = (now - start) / 1000, duration = EMOTES[index].dur;
         runner.yaw = Math.PI + this.yaw;
         const emote = { e: index, t: t % duration, key: Math.floor(t / duration) };
-        views.sync([{ p: runner, name: '', friendly: false, isLocal: false, skin: wallet.skin, fin: wallet.fin, emote }], frames / 60, this.cam);
-      } else this.holder.rotation.y = this.yaw;
+        views.sync([{ p: runner, name: '', friendly: false, isLocal: false, skin: wallet.skin, blade: wallet.blade, fin: wallet.fin, emote }], frames / 60, this.cam);
+      } else {
+        this.holder.rotation.y = this.yaw;
+        const coil = this.model?.getObjectByName('reactor');
+        if (coil && !settings.reduceMotion) coil.rotation.z += frames * .026;
+      }
       this.r.render(this.scene, this.cam);
     };
     loop(last);
@@ -144,6 +149,7 @@ export class WeaponPreview {
     this.clearDance();
     if (this.model) this.holder.remove(this.model);
     const m = src.clone(true);
+    if (id === 'knife') applyBlade(m, wallet.blade);
     applyWeaponFinish(m, id, finish ?? equippedFinish(id));
     m.getObjectByName('arm_r')?.removeFromParent();
     m.getObjectByName('arm_l')?.removeFromParent();

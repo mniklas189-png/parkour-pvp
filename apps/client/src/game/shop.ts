@@ -1,4 +1,4 @@
-import { fluxSkin, EMOTES, Cosmetics, FINISH_BY_ID, SKIN_BY_ID, WEAPON_PRICES, WeaponId, WEAPONS } from '@vr/shared';
+import { bladeModel, fluxSkin, EMOTES, Cosmetics, FINISH_BY_ID, SKIN_BY_ID, WEAPON_PRICES, WeaponId, WEAPONS } from '@vr/shared';
 
 /**
  * Shop wallet: credits earned by playing, owned items and equipped cosmetics (stored on this device).
@@ -11,6 +11,7 @@ export interface Wallet {
   earned: number;
   owned: string[];
   fin: Partial<Record<WeaponId, string>>;
+  blade: string;
   skin: string;
   wheel: string[];
 }
@@ -21,7 +22,7 @@ export const START_CREDITS = 1500;
 export const WHEEL_SIZE = 8;
 const defaultWheel = EMOTES.slice(0, WHEEL_SIZE).map(e => e.id);
 function load(): Wallet {
-  const base: Wallet = { credits: START_CREDITS, earned: 0, owned: [], fin: {}, skin: 'runner', wheel: [...defaultWheel] };
+  const base: Wallet = { credits: START_CREDITS, earned: 0, owned: [], fin: {}, blade: 'flux', skin: 'runner', wheel: [...defaultWheel] };
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return base;
@@ -29,6 +30,7 @@ function load(): Wallet {
     if (!Array.isArray(saved.owned) || !Number.isFinite(saved.credits)) return base;
     if (!Array.isArray(saved.wheel) || saved.wheel.length !== WHEEL_SIZE || new Set(saved.wheel).size !== WHEEL_SIZE ||
         !saved.wheel.every(id => EMOTES.some(e => e.id === id && (!e.price || saved.owned.includes('emote:' + id))))) saved.wheel = base.wheel;
+    saved.blade = bladeModel(saved.blade).id;
     return saved;
   } catch { return base; }
 }
@@ -90,9 +92,10 @@ export function equipFinish(w: WeaponId, finishId: string) {
   if (finishId === 'factory') delete wallet.fin[w]; else wallet.fin[w] = finishId;
   save();
 }
+export function equipBlade(id: string) { wallet.blade = bladeModel(id).id; save(); }
 export function equipSkin(id: string) { if (owns('skin', id)) { wallet.skin = id; save(); } }
 export const equippedFinish = (w: WeaponId): string => wallet.fin[w] ?? 'factory';
-export const cosmetics = (): Cosmetics => ({ skin: wallet.skin, fin: { ...wallet.fin } });
+export const cosmetics = (): Cosmetics => ({ blade: wallet.blade, skin: wallet.skin, fin: { ...wallet.fin } });
 
 /** Grant credits; returns the amount actually granted. */
 export function award(amount: number): number {

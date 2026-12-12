@@ -22,6 +22,9 @@ export interface MatDef {
 }
 
 export const MATS: Record<string, MatDef> = {
+  lagoon: { tex: 'plain', color: '#14a5b1', scale: 4, rough: .22 },
+  reef: { tex: 'concrete', color: '#a76a45', scale: 5, rough: .96 },
+  timber: { tex: 'roof', color: '#ab693d', scale: 3.5, rough: .86 },
   floor_grid: { tex: 'grid', color: '#727e97', scale: 4, rough: 0.85 },
   panel_dark: { tex: 'panel', color: '#3a3f46', scale: 4, rough: 0.7, metal: 0.1 },
   panel_grey: { tex: 'panel', color: '#46597a', scale: 3, rough: 0.7 },

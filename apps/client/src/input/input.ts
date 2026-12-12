@@ -195,7 +195,7 @@ export class Input {
     if (b(3)) btn |= BTN.SWAP;
     if (b(11)) btn |= BTN.USE;
     // The pad only takes over after deliberate input: a button, or a stick pushed well past the deadzone.
-    const deliberate = b(12) || b(8) || b(9) || btn !== 0 || Math.hypot(mx, my) > 0.45 || Math.hypot(lx, ly) > 0.45;
+    const deliberate = b(15) || b(12) || b(8) || b(9) || btn !== 0 || Math.hypot(mx, my) > 0.45 || Math.hypot(lx, ly) > 0.45;
     if (deliberate && !P.active) { P.active = true; this.padIndex = gp.index; }
     if (deliberate && this.device !== 'touch') this.device = 'pad';
     if (!P.active) { P.buttons = 0; P.moveX = P.moveY = P.lookX = P.lookY = 0; return; }
@@ -211,6 +211,8 @@ export class Input {
     if (b(8) && !(prev & 0x20000)) this.onAction('scoreboard-down');
     if (!b(8) && prev & 0x20000) this.onAction('scoreboard-up');
     if (b(8)) P.buttons |= 0x20000;
+    if (b(15) && !(prev & 0x80000)) this.onAction('inspect');
+    if (b(15)) P.buttons |= 0x80000;
     // D-pad up: hold for the emote wheel (right stick picks)
     if (b(12) && !(prev & 0x40000)) this.onAction('emote-down');
     if (!b(12) && prev & 0x40000) this.onAction('emote-up');

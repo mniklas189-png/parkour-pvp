@@ -162,9 +162,12 @@ test('offline 1v1 duel: countdown, rounds, victory pays credits', async ({ page 
   test.setTimeout(150_000);
   const errors = await boot(page);
   await page.evaluate(() => { const a = (window as any).__vr; a.startLocal({ mode: 'duel', mapId: 'crucible', scoreLimit: 2, timeLimit: 600, bots: 1, botSkill: 0 }); a.resumeNow(); });
+  await expect(page.locator('.duel-clock')).toBeVisible();
+  await expect(page.locator('.duel-goal')).toHaveText('FIRST TO 2');
   // countdown first (frozen), then live
   await page.waitForFunction(() => { const s = (window as any).__vr.session.latest; return s && s.phase === 'warmup' && s.roundT > 0; });
   await page.waitForFunction(() => (window as any).__vr.session.latest?.phase === 'live', null, { timeout: 40000 });
+  await expect(page.locator('.duel-clock')).toBeHidden();
   // the bot stands still (slow software rendering would otherwise let it win rounds)
   await page.evaluate(() => (window as any).__vr.session.t.sim.bots.clear());
   const credits0 = await page.evaluate(() => (window as any).__vrShop.wallet.credits);
@@ -356,6 +359,7 @@ test('Quick 1v1 matches two people and renders dances and knife skins for the op
     await page.evaluate(() => {
       const shop = (window as any).__vrShop;
       shop.buy('emote','loser');
+      shop.equipBlade('forklight');
       shop.equipFinish('knife','glacier');
     });
     for (const player of [page, opponent]) {
@@ -381,6 +385,7 @@ test('Quick 1v1 matches two people and renders dances and knife skins for the op
     await opponent.waitForFunction(id => {
       const avatar = (window as any).__vr.session.players.avatars.get(id);
       return avatar?.gunId === 'knife' && avatar.gunFin === 'glacier' &&
+        avatar.gunModel?.getObjectByName('blade')?.userData.shape === 'forklight' &&
         avatar.gunModel?.getObjectByProperty('isMesh', true)?.material.map?.isTexture;
     }, id, { timeout: 10000 });
     expect([...errors, ...otherErrors]).toEqual([]);
@@ -392,6 +397,10 @@ test('Flux skins preview, persist and recolor an already loaded knife', async ({
   await page.getByRole('button', {name:/Loadout/}).click();
   await page.getByRole('button', {name:'Knife skins'}).click();
   await expect(page.locator('.flux-swatch')).toHaveCount(7);
+  for (const id of ['shard','forklight','crescent']) {
+    await page.locator('[data-id=blade-' + id + ']').click();
+    await page.waitForFunction(shape => (window as any).__vr.preview?.model?.getObjectByName('blade')?.userData.shape === shape, id);
+  }
   await page.locator('[data-id=nebula]').click();
   await page.waitForFunction(() => (window as any).__vr.preview?.model?.getObjectByProperty('isMesh', true)?.material.map?.isTexture);
   await page.getByRole('button', {name:/Buy · 700 CR/}).click();
@@ -402,9 +411,9 @@ test('Flux skins preview, persist and recolor an already loaded knife', async ({
   const restored = await page.evaluate(() => {
     const shop = (window as any).__vrShop;
     shop.equipFinish('knife','prism'); // still locked
-    return [shop.equippedFinish('knife'), shop.wallet.credits];
+    return [shop.equippedFinish('knife'), shop.wallet.credits, shop.wallet.blade];
   });
-  expect(restored).toEqual(['nebula', 800]);
+  expect(restored).toEqual(['nebula', 800, 'crescent']);
   await page.evaluate(() => {
     const app = (window as any).__vr;
     app.startLocal({mode:'ffa', mapId:'afterglow', bots:0, botSkill:0, scoreLimit:20, timeLimit:300});
@@ -417,5 +426,33 @@ test('Flux skins preview, persist and recolor an already loaded knife', async ({
     const vm = (window as any).__vr.session.vm;
     return vm.knifeSkin === 'glacier' && vm.trail.color.b > vm.trail.color.g && vm.trail.color.g > vm.trail.color.r;
   }, null, {timeout: 10000});
+  expect(errors).toEqual([]);
+});
+
+test('energy loadout supports inspection and switching on Event Horizon', async ({page}, info) => {
+  const errors = await boot(page);
+  await page.getByRole('button', {name:/Loadout/}).click();
+  await page.locator('[data-id=helix]').click();
+  await page.getByRole('button', {name:'Sidearm', exact:true}).click();
+  await page.locator('[data-id=quasar]').click();
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => {
+    const app = (window as any).__vr;
+    app.startLocal({mode:'ffa', mapId:'orbit', bots:0, botSkill:0, scoreLimit:20, timeLimit:300});
+    app.resumeNow();
+  });
+  for (const id of ['helix', 'quasar']) {
+    await page.waitForFunction(id => {
+      const {vm,ws} = (window as any).__vr.session;
+      return !ws.switchT && vm.current === id && !!vm.rigs.get(id)?.parts.reactor;
+    }, id);
+    if (info.project.name === 'mobile') await page.getByRole('button', {name:'Inspect', exact:true}).click();
+    else await page.keyboard.press('KeyT');
+    await page.waitForFunction(() => (window as any).__vr.session.vm.inspectT > .55, null, {timeout: 10000});
+    if (id === 'helix') {
+      await page.evaluate(() => (window as any).__vr.session.selectSlot(1));
+      await page.waitForFunction(() => !(window as any).__vr.session.vm.inspecting);
+    }
+  }
   expect(errors).toEqual([]);
 });

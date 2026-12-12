@@ -58,6 +58,7 @@ export interface MapDef {
   trial?: TrialDef;
   targets?: TargetDef[];
   killY: number;
+  gravityScale?: number;
   /** Modes this map supports. */
   modes: ('ffa' | 'tdm' | 'duel' | 'trial' | 'range')[];
   /** Camera path for benchmarks and map previews: [x,y,z, lookX,lookY,lookZ]. */
