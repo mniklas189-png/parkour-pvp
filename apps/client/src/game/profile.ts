@@ -13,6 +13,9 @@ function load(): Profile {
   return base;
 }
 export const profile: Profile = load();
+if (typeof window !== 'undefined') window.addEventListener('storage', e => {
+  if (e.key === KEY) Object.assign(profile, load());
+});
 export function saveProfile() { try { localStorage.setItem(KEY, JSON.stringify(profile)); } catch { /* */ } }
 
 export function recordMatch(r: { won: boolean; kills: number; deaths: number; headshots: number; mode: string }, shots: number, hits: number) {

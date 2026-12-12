@@ -86,14 +86,14 @@ describe('server', () => {
     await c.until(() => c.json.some((m) => m.t === 'error'));
   });
 
-  it('quick 1v1 pairs two players in a two-slot room, replacing the sparring bot, and relays skins', async () => {
+  it('quick 1v1 pairs two players in a two-slot room, without bots, and relays skins', async () => {
     const a = new TestClient(), b = new TestClient();
     await a.open(); await b.open();
     a.send({ t: 'hello', name: 'Duelist A', version: PROTOCOL_VERSION });
     a.send({ t: 'quick', mode: 'duel', loadout: ['vandal', 'hornet'], cos: { skin: 'regent', fin: { vandal: 'gold' } } });
     await a.until(() => a.code !== '');
-    // alone: a bot spars until a challenger arrives
-    await a.until(() => a.snaps.some((s) => s.players.length === 2));
+    await a.until(() => a.snaps.length >= 3);
+    expect(a.snaps.every(s => s.players.length === 1 && s.phase === 'warmup' && s.roundT === 0)).toBe(true);
     b.send({ t: 'hello', name: 'Duelist B', version: PROTOCOL_VERSION });
     b.send({ t: 'quick', mode: 'duel', loadout: ['talon', 'p9'], cos: { skin: 'nightfall', fin: {} } });
     await b.until(() => b.code !== '');
@@ -108,6 +108,18 @@ describe('server', () => {
     await a.until(() => a.snaps.at(-1)!.phase === 'live', 6000);
     const rooms = (await (await fetch(`http://localhost:${PORT}/rooms`)).json()).rooms;
     expect(rooms.find((r: any) => r.code === a.code).max).toBe(2);
+    b.ws.close();
+    await a.until(() => a.snaps.at(-1)?.players.length === 1);
+    expect(a.snaps.at(-1)).toMatchObject({ phase: 'warmup', roundT: 0, teamScores: [0, 0] });
+    const next = new TestClient();
+    await next.open();
+    next.send({ t: 'hello', name: 'Challenger', version: PROTOCOL_VERSION });
+    next.send({ t: 'quick', mode: 'duel', loadout: ['talon', 'p9'] });
+    await next.until(() => next.snaps.length > 0);
+    expect(next.code).toBe(a.code);
+    expect(next.snaps[0].roundT).toBeGreaterThan(0);
+    next.ws.close();
+    a.ws.close();
   }, 20000);
 
   it('relays filtered chat to the room, rate-limits spam, and broadcasts emotes', async () => {

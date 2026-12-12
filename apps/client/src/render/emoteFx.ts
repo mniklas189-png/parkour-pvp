@@ -22,6 +22,12 @@ function canvasTex(size: number, draw: (x: CanvasRenderingContext2D, s: number) 
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+const signTex = canvasTex(128, x => {
+  x.shadowColor = '#ff2387'; x.shadowBlur = 12;
+  x.strokeStyle = '#ff3286'; x.lineWidth = 28;
+  x.beginPath(); x.moveTo(46, 19); x.lineTo(46, 94); x.lineTo(101, 94); x.stroke();
+  x.strokeStyle = '#fff5a8'; x.lineWidth = 14; x.stroke();
+});
 const glowTex = canvasTex(64, (x, s) => {
   const g = x.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
   g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(0.25, 'rgba(255,255,255,0.75)'); g.addColorStop(1, 'rgba(255,255,255,0)');
@@ -158,6 +164,7 @@ export interface EmoteRun {
   aura?: THREE.Mesh;
   orbs?: THREE.Sprite[];
   throne?: THREE.Group;
+  sign?: THREE.Sprite;
   /** Visor flash (robot beats). */
   flash: number;
 }
@@ -187,6 +194,7 @@ export class EmoteFx {
   private pillarIdx = 0;
   private trails = new Set<Trail>();
 
+  muted = false;
   constructor() {
     this.group.name = 'emote-fx';
     this.group.add(this.sparks.mesh, this.bits.mesh);
@@ -311,8 +319,32 @@ export class EmoteFx {
     const at = (k: number) => prev < k && t >= k;
     const col = c.color, f = c.feet;
     run.flash = Math.max(0, run.flash - c.dt);
-    const say = (id: string, vol = 0.8, rate = 1, p = f) => audio.play3d(id, p.x, p.y + 1, p.z, vol, rate, 5);
+    const say = (id: string, vol = 0.8, rate = 1, p = f) => !this.muted && audio.play3d(id, p.x, p.y + 1, p.z, vol, rate, 5);
     switch (run.id) {
+      case 'loser':
+      case 'shuffle':
+      case 'disco':
+      case 'dab': {
+        if (run.id === 'loser') {
+          if (!run.sign) {
+            const mat = new THREE.SpriteMaterial({ map: signTex, toneMapped: false, transparent: true, depthWrite: false });
+            run.sign = new THREE.Sprite(mat);
+            c.spine.add(run.sign); run.props.push(run.sign); run.disposables.push(mat);
+          }
+          run.sign.position.copy(c.pose.hR).add(sv.set(.05, .2, -.09));
+          run.sign.scale.setScalar(c.w * (.52 + .04 * Math.sin(4 * Math.PI * t)));
+        }
+        const beat = Math.floor(t * 2);
+        if (at(beat * .5 + .18)) {
+          const tint = CONFETTI[beat % CONFETTI.length];
+          say('emote_beat', .45, beat % 2 ? 1.33 : .9);
+          this.ring(f, tint, .12, 1.15, .46, .74);
+          const origin = run.id === 'shuffle' ? f : run.id === 'dab' && beat % 2 ? c.handL : c.handR;
+          this.burst(origin, 14, tint, 2.6, .48, .24, .08);
+          if (run.id === 'disco' && beat % 2 === 0) this.confetti(c.handR, dirV.set(0, 1, 0), 28, 4, .9);
+        }
+        break;
+      }
       case 'backflip': {
         if (!run.trails.length) run.trails.push(this.trail(0.32, col, 48));
         if (at(0.4)) { say('emote_whoosh', 0.8, 0.9); this.ring(f, DUST, 0.2, 1.3, 0.45, 0.7); }

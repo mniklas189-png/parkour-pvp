@@ -3,8 +3,8 @@
  */
 import { BTN } from './movement/types';
 
-export interface EmoteDef { id: string; name: string; /** seconds */ dur: number }
-/** Full-body emotes. Index order is the wheel order (clockwise from the top) and the wire id. */
+export interface EmoteDef { id: string; name: string; /** seconds */ dur: number; price?: number; blurb?: string }
+/** Full-body emotes. Append only. Index is the wire id, independent of custom wheel order. */
 export const EMOTES: EmoteDef[] = [
   { id: 'backflip', name: 'Backflip', dur: 1.9 },
   { id: 'powerup', name: 'Power Up', dur: 3.0 },
@@ -14,6 +14,10 @@ export const EMOTES: EmoteDef[] = [
   { id: 'spin', name: 'Cyclone', dur: 2.7 },
   { id: 'hype', name: 'Hype', dur: 2.8 },
   { id: 'throne', name: 'Throne', dur: 5.5 },
+  { id: 'loser', name: 'Loser Dance', dur: 4.5, price: 450, blurb: 'Flash a neon L and kick to the beat. Save it for the rematch.' },
+  { id: 'shuffle', name: 'Jet Shuffle', dur: 4.5, price: 350, blurb: 'Slide through a running man, then switch feet in midair.' },
+  { id: 'disco', name: 'Disco Nova', dur: 5, price: 500, blurb: 'Point to the sky and spin through a shower of stardust.' },
+  { id: 'dab', name: 'Double Dab', dur: 3.5, price: 250, blurb: 'Hit a pose, bounce back and snap to the other side.' },
 ];
 export const EMOTE_COOLDOWN = 1.2;
 /** Any of these buttons (or moving) ends an emote, on the client and on the server alike. */

@@ -136,7 +136,16 @@ if ((settings.version ?? 1) < 2) {
   settings.version = 2;
   try { localStorage.setItem('vr.settings.v1', JSON.stringify(settings)); } catch { /* ignore */ }
 }
-if (!settings.playerName) settings.playerName = 'Runner' + Math.floor(100 + Math.random() * 900);
+if (!settings.playerName) {
+  settings.playerName = 'Runner' + Math.floor(100 + Math.random() * 900);
+  saveSettings();
+}
+
+if (typeof window !== 'undefined') window.addEventListener('storage', e => {
+  if (e.key !== KEY || !e.newValue) return;
+  Object.assign(settings, load());
+  listeners.forEach(l => l(settings));
+});
 
 export function saveSettings() {
   try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* ignore */ }

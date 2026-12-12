@@ -193,7 +193,10 @@ export class GameSim {
     this.bots.delete(id);
     this.events.push({ t: EvType.Leave, id, name: p.name });
     // duel opponent left: back to waiting
-    if (this.isDuel && this.phase !== 'ended') { this.phase = 'warmup'; this.roundT = 0; this.roundSpawnPending = false; this.teamScores = [0, 0]; }
+    if (this.isDuel && this.phase !== 'ended') {
+      this.roundSpawnPending = false;
+      this.restart();
+    }
   }
 
   /**
@@ -490,7 +493,12 @@ export class GameSim {
         const [a, b] = this.duelists();
         a.team = 0; b.team = 1;
         this.startRoundCountdown();
-      } else { this.phase = 'warmup'; this.roundT = 0; for (const p of this.duelists()) this.spawn(p); }
+      } else {
+        this.phase = 'warmup';
+        this.roundT = 0;
+        for (const p of this.duelists()) this.spawn(p);
+        this.events.push({ t: EvType.Phase, phase: 'warmup', winner: -1, winnerTeam: -1 });
+      }
       return;
     }
     this.events.push({ t: EvType.Phase, phase: 'live', winner: -1, winnerTeam: -1 });

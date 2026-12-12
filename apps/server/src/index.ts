@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { WebSocketServer, WebSocket, RawData } from 'ws';
 import {
-  Reader, decodeInputs, MSG_INPUT, ClientMsg, PROTOCOL_VERSION, sanitizeChat, makeRoomCode, sanitizeName, WEAPONS, WeaponId, DEFAULT_MATCH, TICK_RATE,
+  DUEL_MAPS, Reader, decodeInputs, MSG_INPUT, ClientMsg, PROTOCOL_VERSION, sanitizeChat, makeRoomCode, sanitizeName, WEAPONS, WeaponId, DEFAULT_MATCH, TICK_RATE,
 } from '@vr/shared';
 import { Room, Client, sanitizeCfg, MAX_PLAYERS } from './room';
 
@@ -16,6 +16,7 @@ const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 40;
 const MAX_CLIENTS = Number(process.env.MAX_CLIENTS) || 300;
 const rooms = new Map<string, Room>();
 let clientCount = 0;
+let nextDuel = 0;
 
 function validLoadout(l: unknown): [WeaponId, WeaponId] {
   if (Array.isArray(l) && WEAPONS[l[0] as WeaponId]?.slot === 'primary' && WEAPONS[l[1] as WeaponId]?.slot === 'secondary') return [l[0], l[1]] as [WeaponId, WeaponId];
@@ -94,9 +95,13 @@ wss.on('connection', (ws: WebSocket) => {
         case 'quick': {
           if (!helloed || c.room) return;
           if (m.mode === 'duel') {
-            // pair with someone already waiting in a public 1v1, otherwise open a new one (with a bot until a challenger arrives)
-            let room = [...rooms.values()].find((r) => r.isPublic && r.cfg.mode === 'duel' && r.humanCount === 1);
-            if (!room) room = createRoom(sanitizeCfg({ mode: 'duel', mapId: 'crucible' }), true) ?? undefined;
+            // A solo player can explore during warmup. Only a second human starts the match.
+            let room = [...rooms.values()].find(r => r.isPublic && r.cfg.mode === 'duel' && !r.cfg.bots && r.humanCount === 1 && r.sim.phase !== 'ended');
+            if (!room) {
+              const pool = DUEL_MAPS();
+              const mapId = pool[nextDuel++ % pool.length].id;
+              room = createRoom({ ...sanitizeCfg({ mode: 'duel', mapId }), bots: 0 }, true) ?? undefined;
+            }
             if (!room || !room.join(c, validLoadout(m.loadout), m.cos)) send({ t: 'error', msg: 'No 1v1 room available.' });
             break;
           }
@@ -170,7 +175,8 @@ function loop() {
   if (wall - lastHousekeeping > 5000) {
     lastHousekeeping = wall;
     for (const [code, r] of rooms) {
-      if (r.clients.size === 0 && wall - r.emptySince > 60_000 && wall - r.createdAt > 60_000 && !(r.isPublic && [...rooms.values()].filter((x) => x.isPublic && x.cfg.mode === r.cfg.mode).length <= 1)) rooms.delete(code);
+      if (!r.clients.size && r.cfg.mode === 'duel' && !r.cfg.bots) rooms.delete(code);
+      else if (r.clients.size === 0 && wall - r.emptySince > 60_000 && wall - r.createdAt > 60_000 && !(r.isPublic && [...rooms.values()].filter((x) => x.isPublic && x.cfg.mode === r.cfg.mode).length <= 1)) rooms.delete(code);
     }
   }
   setTimeout(loop, Math.max(0, next - performance.now() - 1));

@@ -1,3 +1,4 @@
+import { soundtrack } from './music';
 import { WeaponId } from '@vr/shared';
 import { settings, onSettings } from '../engine/settings';
 
@@ -50,6 +51,13 @@ export class AudioEngine {
   private master!: GainNode;
   private sfx!: GainNode;
   private ui!: GainNode;
+  private music!: GainNode;
+  private playing = false;
+
+  inMatch(playing: boolean) {
+    this.playing = playing;
+    this.applyVolumes();
+  }
   private bufs = new Map<SfxId, AudioBuffer>();
   private loops = new Map<string, { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode }>();
   private voices = 0;
@@ -68,10 +76,16 @@ export class AudioEngine {
     this.ui = this.ctx.createGain();
     this.sfx.connect(this.master); this.ui.connect(this.master);
     this.master.connect(comp); comp.connect(this.ctx.destination);
+    this.music = this.ctx.createGain();
+    this.music.gain.value = 0;
+    this.music.connect(this.master);
+    document.addEventListener('visibilitychange', () => this.applyVolumes());
     this.applyVolumes();
     onSettings(() => this.applyVolumes());
     this.build();
     this.ready = true;
+    const context = this.ctx;
+    setTimeout(() => soundtrack(context, this.music), 0);
   }
 
   private applyVolumes() {
@@ -79,6 +93,8 @@ export class AudioEngine {
     this.master.gain.value = settings.masterVolume;
     this.sfx.gain.value = settings.sfxVolume;
     this.ui.gain.value = settings.hitSoundVolume;
+    const mix = document.hidden ? 0 : this.playing ? .18 : .68;
+    this.music.gain.setTargetAtTime(settings.musicVolume * mix, this.ctx.currentTime, .12);
   }
 
   private build() {

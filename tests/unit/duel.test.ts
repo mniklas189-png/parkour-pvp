@@ -117,7 +117,8 @@ describe('emotes & chat', () => {
     expect(seen().emote).toBe(0);
     idle(1, 1);
     expect(seen().emote).toBe(-1);
-    expect(EMOTES.length).toBe(8);
+    expect(EMOTES.filter(e => !e.price)).toHaveLength(8);
+    expect(EMOTES.filter(e => e.price)).toHaveLength(4);
   });
   it('chat is cleaned and filtered', () => {
     expect(sanitizeChat('  hello\\n\u0000 world  ')).toBe('hello\\n world');

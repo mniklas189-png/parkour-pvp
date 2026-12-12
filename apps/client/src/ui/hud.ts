@@ -173,14 +173,15 @@ export class Hud {
   private wheelPick?: (i: number) => void;
   onSlot?: (i: number) => void;
 
-  showWheel(pick: (i: number) => void, device: string) {
+  showWheel(slots: number[], pick: (i: number) => void, device: string) {
     const w = this.els.wheel;
     this.wheelPick = pick;
-    if (!this.wheelItems.length) {
-      this.wheelItems = EMOTES.map((em, i) => {
-        const name = em.name;
+    if (!this.wheelItems.length || slots.some((id, i) => this.wheelItems[i]?.ariaLabel !== EMOTES[id].name)) {
+      w.replaceChildren();
+      this.wheelItems = slots.map((id, i) => {
+        const em = EMOTES[id], name = em.name;
         const el = h('button', { class: 'ew-item', role: 'menuitem', 'aria-label': name,
-          style: '--angle:' + (i * 360) / EMOTES.length + 'deg', onclick: () => this.wheelPick?.(i) },
+          style: '--angle:' + (i * 360) / slots.length + 'deg', onclick: () => this.wheelPick?.(i) },
           h('span', { class: 'ew-content' },
             h('i', { innerHTML: emoteIcon(em.id) }),
             h('span', { class: 'ew-label' }, h('kbd', null, String(i + 1)), name)));
@@ -192,16 +193,16 @@ export class Hud {
       w.append(h('div', { class: 'ew-ring' }, ...this.wheelItems,
         h('button', { class: 'ew-center', 'aria-label': 'Cancel emote', onclick: () => this.wheelPick?.(-1) },
           this.els.wheelTitle, this.els.wheelHint)));
-      w.addEventListener('click', e => { if (e.target === w) this.wheelPick?.(-1); });
+      w.onclick = e => { if (e.target === w) this.wheelPick?.(-1); };
     }
-    this.els.wheelHint.textContent = device === 'touch' ? 'Tap to pick' : device === 'pad' ? 'Right stick' : `Mouse or 1–${EMOTES.length}`;
+    this.els.wheelHint.textContent = device === 'touch' ? 'Tap to pick' : device === 'pad' ? 'Right stick' : `Mouse or 1–${slots.length}`;
     this.highlightEmote(-1);
     w.classList.remove('hidden');
   }
 
   highlightEmote(sel: number) {
     this.wheelItems.forEach((el, i) => el.classList.toggle('on', sel === i));
-    this.els.wheelTitle.textContent = EMOTES[sel]?.name ?? 'Emotes';
+    this.els.wheelTitle.textContent = this.wheelItems[sel]?.ariaLabel ?? 'Emotes';
   }
 
   hideWheel() { this.wheelPick = undefined; this.els.wheel.classList.add('hidden'); }

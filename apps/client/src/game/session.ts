@@ -21,7 +21,7 @@ import { audio } from '../audio/audio';
 import { Transport } from '../net/transport';
 import type { Hud } from '../ui/hud';
 import { profile, recordMatch, recordTrial, trialPR, saveGhost, loadGhost } from './profile';
-import { award, matchReward } from './shop';
+import { award, matchReward, equippedEmotes, owns, WHEEL_SIZE } from './shop';
 import { QUALITY_PRESETS } from '../engine/settings';
 
 const DT = 1 / MOVE.tickRate;
@@ -306,6 +306,7 @@ export class GameSession {
   // ---------------------------------------------------------------- emotes
   wheelOpen = false;
   private wheelSel = -1;
+  private slots: number[] = [];
   private wheelVec = { x: 0, y: 0 };
   /** Our own emote, predicted (the server's copy reaches everyone else through the snapshots). */
   private localEmote: { e: number; t: number; key: number } | null = null;
@@ -321,7 +322,7 @@ export class GameSession {
     if (this.wheelOpen) {
       this.wheelVec.x = this.wheelVec.y = 0;
       const start = this.wheelSel < 0 ? (step > 0 ? -1 : 0) : this.wheelSel;
-      this.highlight((start + step + EMOTES.length) % EMOTES.length);
+      this.highlight((start + step + WHEEL_SIZE) % WHEEL_SIZE);
     } else {
       const current = this.pendingSlot < 0 ? this.ws.active : this.pendingSlot;
       this.selectSlot((current + step + this.ws.slots.length) % this.ws.slots.length);
@@ -333,7 +334,8 @@ export class GameSession {
     this.input.resetToggles();
     this.input.consumeLook();
     this.wheelOpen = true; this.wheelSel = -1; this.wheelVec.x = this.wheelVec.y = 0;
-    this.hud.showWheel(i => i < 0 ? this.closeWheel(false) : this.wheelKey(i), this.input.device);
+    this.slots = equippedEmotes();
+    this.hud.showWheel(this.slots, i => i < 0 ? this.closeWheel(false) : this.wheelKey(i), this.input.device);
   }
   private highlight(i: number) {
     if (this.wheelSel === i) return;
@@ -347,7 +349,7 @@ export class GameSession {
     const m = Math.hypot(v.x, v.y);
     if (m > 74) { v.x *= 74 / m; v.y *= 74 / m; }
     if (m < 10) return;
-    const n = EMOTES.length;
+    const n = WHEEL_SIZE;
     this.highlight((Math.round(Math.atan2(v.x, -v.y) * n / (2 * Math.PI)) + n) % n);
   }
   releaseWheel() {
@@ -359,12 +361,12 @@ export class GameSession {
     this.wheelOpen = false;
     this.hud.hideWheel();
     this.input.consumeLook();
-    if (play && this.wheelSel >= 0) this.emote(this.wheelSel);
+    if (play && this.wheelSel >= 0) this.emote(this.slots[this.wheelSel]);
   }
-  /** Key 1..6 while the wheel is open. */
-  wheelKey(i: number) { if (this.wheelOpen && i >= 0 && i < EMOTES.length) { this.wheelSel = i; this.closeWheel(true); } }
+  /** Key 1..8 while the wheel is open. */
+  wheelKey(i: number) { if (this.wheelOpen && i >= 0 && i < WHEEL_SIZE) { this.wheelSel = i; this.closeWheel(true); } }
   emote(e: number) {
-    if (!this.alive || this.paused || this.ended || !EMOTES[e]) return;
+    if (!this.alive || this.paused || this.ended || !EMOTES[e] || !owns('emote', EMOTES[e].id)) return;
     if (this.time < this.emoteReady) { this.hud.notice('Emote ready in ' + (this.emoteReady - this.time).toFixed(1) + 's'); return; }
     if (this.mv.state !== MoveState.Ground || this.input.move().some(v => v !== 0)) { this.hud.notice('Stand still on the ground to emote'); return; }
     this.emoteReady = this.time + EMOTE_COOLDOWN;
@@ -417,12 +419,13 @@ export class GameSession {
     const round = s.teamScores[0] + s.teamScores[1] + 1;
     if (s.phase === 'warmup' && s.roundT > 0 && s.roundT <= 3) {
       const n = Math.ceil(s.roundT);
+      this.waitT = 0;
       if (n !== this.duelCount) { this.duelCount = n; this.hud.banner(`ROUND ${round}  ·  ${n}`, 950); audio.play('ui_click', 1, 1.2, 'ui'); }
     } else if (s.phase === 'live' && this.duelCount > 0) {
       this.duelCount = 0; this.hud.banner('FIGHT', 900); audio.play('ui_click', 1, 1.6, 'ui');
     } else if (s.phase === 'warmup' && s.roundT === 0) {
       this.waitT -= dt;
-      if (this.waitT <= 0) { this.waitT = 6; this.hud.banner('WAITING FOR AN OPPONENT', 3000); }
+      if (this.waitT <= 0) { this.duelCount = 0; this.waitT = 5; this.hud.banner('SEARCHING FOR A PLAYER…', 5100); }
     }
   }
 

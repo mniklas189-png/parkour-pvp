@@ -1,3 +1,5 @@
+import { AFTERGLOW } from './afterglow';
+import { SUNFALL } from './sunfall';
 import { MapDef } from './types';
 import { RANGE } from './range';
 import { URBAN } from './urban';
@@ -11,6 +13,8 @@ export const MAPS: Record<string, MapDef> = {
   industrial: INDUSTRIAL,
   arena: ARENA,
   crucible: CRUCIBLE,
+  afterglow: AFTERGLOW,
+  sunfall: SUNFALL,
   range: RANGE,
 };
 export const COMBAT_MAPS = (): MapDef[] => Object.values(MAPS).filter((m) => m.modes.includes('ffa'));

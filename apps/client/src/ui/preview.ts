@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { WeaponId } from '@vr/shared';
+import { EMOTES, MoveState, NetPlayer, WeaponId } from '@vr/shared';
 import { loadWeapon, loadRunner } from '../render/models';
 import { applyWeaponFinish, applyCharacterSkin } from '../render/finish';
 import { settings } from '../engine/settings';
-import { equippedFinish } from '../game/shop';
+import { PlayerViews } from '../render/players';
+import { equippedFinish, wallet } from '../game/shop';
 
 /**
  * Live turntable of the actual weapon model for the loadout screen (drag to rotate).
@@ -17,6 +18,7 @@ export class WeaponPreview {
   private cam = new THREE.PerspectiveCamera(26, 1, 0.01, 20);
   private holder = new THREE.Group();
   private model: THREE.Object3D | null = null;
+  private dance?: { views: PlayerViews; start: number; index: number; runner: NetPlayer };
   private yaw = -0.55;
   private vel = 0;
   private dragging = false;
@@ -56,8 +58,14 @@ export class WeaponPreview {
       this.raf = requestAnimationFrame(loop);
       const frames = Math.min(4, (now - last) * .06);
       last = now;
-      if (!this.dragging && !settings.reduceMotion) { this.yaw += frames * (.003 + this.vel); this.vel *= .94 ** frames; }
-      this.holder.rotation.y = this.yaw;
+      if (!this.dragging && !settings.reduceMotion) { this.yaw += frames * ((this.dance ? 0 : .003) + this.vel); this.vel *= .94 ** frames; }
+      if (this.dance) {
+        const { views, start, index, runner } = this.dance;
+        const t = (now - start) / 1000, duration = EMOTES[index].dur;
+        runner.yaw = Math.PI + this.yaw;
+        const emote = { e: index, t: t % duration, key: Math.floor(t / duration) };
+        views.sync([{ p: runner, name: '', friendly: false, isLocal: false, skin: wallet.skin, emote }], frames / 60, this.cam);
+      } else this.holder.rotation.y = this.yaw;
       this.r.render(this.scene, this.cam);
     };
     loop(last);
@@ -71,11 +79,41 @@ export class WeaponPreview {
     this.cam.updateProjectionMatrix();
   }
 
+  private clearDance() {
+    if (!this.dance) return;
+    this.dance.views.clear();
+    this.dance.views.group.removeFromParent();
+    this.dance = undefined;
+    this.cam.position.set(0, .08, 1.6);
+    this.cam.lookAt(0, 0, 0);
+  }
+
+  async showEmote(id: string) {
+    const token = ++this.showToken;
+    await loadRunner();
+    if (!this.alive || token !== this.showToken) return;
+    this.model?.removeFromParent();
+    this.model = null;
+    const views = this.dance?.views ?? new PlayerViews();
+    views.fx.muted = true;
+    views.clear();
+    this.scene.add(views.group);
+    const index = EMOTES.findIndex(e => e.id === id);
+    this.yaw = this.vel = 0;
+    this.cam.position.set(0, 1.38, ['backflip', 'zen', 'powerup'].includes(id) ? 7.6 : 5.85);
+    this.cam.lookAt(0, 1.09, 0);
+    this.dance = { views, index, start: performance.now(), runner: {
+      id: 1, flags: 1, hp: 100, team: 0, weapon: 0, ads: 0, state: MoveState.Ground,
+      x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, yaw: Math.PI, pitch: 0, emote: index, emoteStart: 0,
+    } };
+  }
+
   /** Character skin preview (the runner model, standing with arms slightly out). */
   async showCharacter(skin: string) {
     const token = ++this.showToken;
     const src = await loadRunner();
     if (!this.alive || token !== this.showToken) return;
+    this.clearDance();
     if (this.model) this.holder.remove(this.model);
     const m = src.clone(true);
     applyCharacterSkin(m, skin);
@@ -103,6 +141,7 @@ export class WeaponPreview {
     const token = ++this.showToken;
     const src = await loadWeapon(id);
     if (!this.alive || token !== this.showToken) return;
+    this.clearDance();
     if (this.model) this.holder.remove(this.model);
     const m = src.clone(true);
     applyWeaponFinish(m, id, finish ?? equippedFinish(id));
@@ -123,6 +162,7 @@ export class WeaponPreview {
 
   dispose() {
     this.alive = false;
+    this.clearDance();
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.glow.dispose();

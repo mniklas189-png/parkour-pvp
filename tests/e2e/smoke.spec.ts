@@ -1,6 +1,6 @@
 import { test, expect, Page } from '@playwright/test';
 
-async function boot(page: Page) {
+async function boot(page: Page, url = '/') {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e) + ' ' + (e.stack ?? '').split('\n').slice(0, 3).join(' | ')));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
@@ -8,7 +8,7 @@ async function boot(page: Page) {
   // Smoke tests check logic, not visuals: use the Low preset so software-rendered CI stays fast.
   // Synthetic (CDP) mouse moves carry no raw sensor counts, so raw pointer lock would see zero movement.
   await page.addInitScript(() => { if (!localStorage.getItem('vr.settings.v1')) localStorage.setItem('vr.settings.v1', JSON.stringify({ quality: 'low', shadows: false, renderScale: 0.6, version: 2, rawInput: false })); });
-  await page.goto('/');
+  await page.goto(url);
   await page.waitForFunction(() => !!(window as any).__vr, null, { timeout: 30_000 });
   await expect(page.getByRole('button', { name: /Play/ })).toBeVisible();
   return errors;
@@ -229,7 +229,7 @@ test('chat and emotes in an offline match', async ({ page }, info) => {
   await page.keyboard.press('Enter');
   await expect(page.locator('.chat-line.me')).toContainText('gg everyone');
   await expect(page.locator('.chat-line').filter({ hasNotText: 'everyone' }).first()).toBeVisible({ timeout: 15_000 });
-  // emote wheel: hold B, press 3 -> cheer; third-person camera, viewmodel hidden
+  // emote wheel: hold B, press 3 -> robot; third-person camera, viewmodel hidden
   await page.keyboard.down('KeyB');
   await expect(page.locator('.emote-wheel .ew-item').first()).toBeVisible();
   await page.keyboard.press('Digit3');
@@ -292,7 +292,7 @@ test('hotbar and emote wheel keep their controls separate', async ({ page }, inf
   });
   if (mobile) {
     await page.getByRole('button', { name: 'Emotes' }).tap();
-    await page.getByRole('menuitem', { name: 'Dance' }).tap();
+    await page.getByRole('menuitem', { name: 'Levitate' }).tap();
   } else {
     await page.mouse.wheel(0, 100);
     await expect(active).toHaveText(/KESTREL/);
@@ -300,16 +300,16 @@ test('hotbar and emote wheel keep their controls separate', async ({ page }, inf
     await expect(active).toHaveText(/FLUX KNIFE/);
     await page.keyboard.press('KeyB');
     await page.mouse.wheel(0, 100);
-    await expect(page.locator('.ew-item.on')).toHaveAttribute('aria-label', 'Wave');
+    await expect(page.locator('.ew-item.on')).toHaveAttribute('aria-label', 'Backflip');
     // Simulate a downward raw mouse delta under pointer lock, then click to confirm.
     await page.evaluate(() => document.dispatchEvent(new MouseEvent('mousemove', { movementY: 62 })));
-    await expect(page.locator('.ew-item.on')).toHaveAttribute('aria-label', 'Dance');
+    await expect(page.locator('.ew-item.on')).toHaveAttribute('aria-label', 'Levitate');
     await page.mouse.down();
     await page.mouse.up();
   }
   await page.waitForFunction(() => {
     const s = (window as any).__vr.session;
-    return s.localEmote?.e === 3 && s.players.isEmoting(s.t.localId);
+    return s.localEmote?.e === 4 && s.players.avatars.get(s.t.localId)?.emote?.e === 4;
   });
   await expect(page.locator('.emote-wheel')).toBeHidden();
   expect(await page.evaluate(() => {
@@ -317,4 +317,62 @@ test('hotbar and emote wheel keep their controls separate', async ({ page }, inf
     return [s.ws.active, s.ws.shotCounter];
   })).toEqual([2, 0]);
   expect(errors).toEqual([]);
+});
+
+test('credit guide, music setting and purchased wheel slots survive a reload', async ({page}) => {
+  const errors = await boot(page);
+  await page.locator('.balance').click();
+  await expect(page.locator('.earn-grid')).toContainText('Personal best bonus');
+  await page.getByRole('button', {name:'Open shop'}).click();
+  await page.getByRole('button', {name:'Emotes', exact:true}).click();
+  await page.waitForFunction(() => (window as any).__vr.preview?.dance?.views.avatars.get(1)?.emote?.e === 8);
+  await page.getByRole('button', {name:/Buy · 450 CR/}).click();
+  await page.getByRole('button', {name:/Confirm · 450 CR/}).click();
+  await expect(page.locator('.wheel-slots .chosen')).toHaveText('1');
+  await page.getByRole('button', {name:/Slot 5/}).click();
+  await page.locator('.back-btn').click();
+  await page.getByRole('button', {name:/Settings/}).first().click();
+  await page.getByRole('button', {name:'Audio', exact:true}).click();
+  await page.locator('.field').filter({ hasText:'Music' }).locator('input').fill('0.23');
+  const name = await page.evaluate(() => JSON.parse(localStorage.getItem('vr.settings.v1')!).playerName);
+  await page.reload();
+  await page.waitForFunction(() => !!(window as any).__vrShop);
+  const saved = await page.evaluate(() => {
+    const shop = (window as any).__vrShop;
+    return [shop.wallet.credits, shop.owns('emote','loser'), shop.equippedEmotes()[4], shop.equippedEmotes()[0],
+      JSON.parse(localStorage.getItem('vr.settings.v1')!).musicVolume, JSON.parse(localStorage.getItem('vr.settings.v1')!).playerName];
+  });
+  expect(saved).toEqual([1050, true, 8, 4, .23, name]);
+  expect(errors).toEqual([]);
+});
+
+test('Quick 1v1 matches two people and renders a purchased dance on the opponent', async ({page, browser}, info) => {
+  test.skip(info.project.name !== 'desktop', 'two simultaneous game clients');
+  const url = new URL('/?server=http://127.0.0.1:18787', info.project.use.baseURL).href;
+  const errors = await boot(page, url);
+  const opponent = await browser.newPage({ viewport: { width: 900, height: 520 } });
+  try {
+    const otherErrors = await boot(opponent, url);
+    await page.evaluate(() => (window as any).__vrShop.buy('emote','loser'));
+    for (const player of [page, opponent]) {
+      await player.getByRole('button', {name:/Play/}).first().click();
+      await player.getByRole('button', {name:/Quick 1v1/}).click();
+      await player.waitForFunction(() => !!(window as any).__vr.session?.latest);
+      await player.evaluate(() => (window as any).__vr.resumeNow());
+    }
+    await page.waitForFunction(() => (window as any).__vr.session.latest.phase === 'live');
+    const id = await page.evaluate(() => {
+      const session = (window as any).__vr.session;
+      session.openWheel();
+      session.wheelKey(0);
+      return session.t.localId;
+    });
+    await opponent.waitForFunction(id => {
+      const s = (window as any).__vr.session;
+      const avatar = s.players.avatars.get(id);
+      return s.t.localId !== id && avatar?.modeled && avatar.root.visible && avatar.emote?.e === 8 &&
+        avatar.run?.sign?.visible && avatar.emote.t > .2 && !(window as any).__vrShop.owns('emote','loser');
+    }, id, { timeout: 10000 });
+    expect([...errors, ...otherErrors]).toEqual([]);
+  } finally { await opponent.close(); }
 });

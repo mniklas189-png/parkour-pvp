@@ -695,3 +695,31 @@ input[type=text]:focus { border-color: var(--blue); }
   .hot-slot { height:42px; }
   .hot-slot span { display:none; }
 }
+
+/* Wallet and wheel editor */
+.shop .slot-tabs { flex-wrap: wrap; gap: 5px; }
+.shop .slot-tabs .btn { padding-inline: 12px; }
+.shop .shop-cr { cursor:pointer; padding: 5px 9px; }
+.shop-cr:hover, .cr-link:hover { border-color: var(--signal); }
+.cr-link { color:#ffad75; font: 12px var(--mono); background: transparent; padding:8px; border: 1px solid var(--line2); cursor:pointer; }
+.wdetail .cr-link { margin-top:14px; }
+.shop-gesture { text-align:center; background:radial-gradient(ellipse at bottom, #53367077, transparent); color: #eee8ff; }
+.shop-gesture svg { height:100%; }
+.shop-gesture .gesture, .wheel-slots .gesture { stroke: #ffa068; }
+.wheel-slots { width:min(440px,100%); font-size:11px; letter-spacing:.12em; }
+.wheel-slots > div { display:grid; grid-template-columns: repeat(8,1fr); gap:4px; margin-top:8px; }
+.wheel-slots button { display:grid; justify-items:center; gap:4px; padding:6px 0; border:1px solid var(--line2); background:#111827; cursor:pointer; color:#b8c2db; font:12px var(--mono); }
+.wheel-slots button:hover, .wheel-slots .chosen { background:#472835; color:white; border-color:#ffa068; }
+.wheel-slots i { display:flex; height:36px; }
+.credit-guide { max-width:1050px; }
+.credit-total { font-size: clamp(36px,6vw,72px); font-weight:800; color:#ff955d; display:flex; align-items:center; gap:.3em; }
+.credit-total i { display:flex; }
+.credit-total svg { width:.86em; height:.86em; }
+.credit-guide p { color:#c6ccdd; line-height:1.55; max-width:72ch; margin:14px 0 24px; }
+.earn-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr)); gap:14px; }
+.earn-grid section { background:#12192cdd; padding:18px 22px; border:1px solid var(--line2); border-top:3px solid #ff8248; }
+.earn-grid section:nth-child(2) { border-top-color:#b08cff; }
+.earn-grid section:nth-child(3) { border-top-color:#69dacf; }
+.earn-grid h3 { font-size:22px; margin:0 0 12px; }
+.earn-grid section div { display:flex; justify-content:space-between; border-top:1px solid var(--line); padding:10px 0; gap:8px; }
+.earn-grid b { font: bold 14px var(--mono); color:#ffb174; }

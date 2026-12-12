@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, MapDef, BotSkill,
-  FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS,
+  FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS, EMOTES,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
@@ -21,7 +21,8 @@ import { ICONS } from './icons';
 import { profile, level, trialPR } from '../game/profile';
 import { FrameProfiler } from '../engine/bench';
 import { preloadWeapons } from '../render/models';
-import { wallet, owns, buy, price, equipFinish, equipSkin, equippedFinish, weaponUnlocked, ItemKind } from '../game/shop';
+import { emoteIcon } from './emoteIcons';
+import { wallet, equipEmote, onWallet, owns, buy, price, equipFinish, equipSkin, equippedFinish, weaponUnlocked, ItemKind } from '../game/shop';
 import { finishSwatch } from '../render/finish';
 
 const VERSION = '2.0.0';
@@ -36,7 +37,7 @@ const MODE_INFO: Record<string, { name: string; desc: string; icon: string }> = 
   range: { name: 'Practice Range', desc: 'Targets at marked distances and a full movement course.', icon: ICONS.gun },
 };
 
-const MAP_KIND: Record<string, string> = { urban: 'URBAN DISTRICT', industrial: 'INDUSTRIAL COMPLEX', arena: 'FUTURISTIC ARENA', range: 'TRAINING', crucible: 'DUEL ARENA' };
+const MAP_KIND: Record<string, string> = { urban: 'URBAN DISTRICT', industrial: 'INDUSTRIAL COMPLEX', arena: 'FUTURISTIC ARENA', range: 'TRAINING', crucible: 'DUEL ARENA', afterglow: 'SKY STATION', sunfall: 'HILLTOP GARDENS' };
 const RARITY_COLOR: Record<string, string> = { common: '#9aa0a8', rare: '#7a9cc0', epic: '#b48ad6', legendary: '#e0a84a' };
 function keyLabel(code: string) { return code.replace(/^Key|^Digit/, '').replace('ControlLeft', 'L-CTRL').replace('ControlRight', 'R-CTRL').replace('ShiftLeft', 'L-SHIFT').replace('ShiftRight', 'R-SHIFT').replace('AltLeft', 'L-ALT').replace('Space', 'SPACE').toUpperCase(); }
 
@@ -50,9 +51,8 @@ export class App {
   private stack: Screen[] = [];
   private last = performance.now();
   private lastFrame = 0;
-  private duelMapPicked = false;
   private pendingOffline: MatchConfig = { mode: 'ffa', mapId: 'urban', scoreLimit: 25, timeLimit: 480, bots: 5, botSkill: 1 };
-  private onlineCfg: { mode: ModeId; mapId: string; bots: number; public: boolean; botSkill: BotSkill } = { mode: 'ffa', mapId: 'urban', bots: 4, public: false, botSkill: 1 };
+  private onlineCfg = this.savedSetup('room', { mode: 'ffa' as ModeId, mapId: 'urban', bots: 4, public: false, botSkill: 1 as BotSkill });
   private lastResult: MatchResult | null = null;
   private nav: MenuNavigator;
   private profiler: FrameProfiler | null = null;
@@ -101,6 +101,14 @@ export class App {
     this.hud = new Hud(document.body);
     this.touch = new TouchControls(this.input, document.body);
     this.ui = uiRoot;
+    onWallet(() => {
+      const current = this.stack.at(-1);
+      if (current === this.mainMenu || current === this.creditMenu) this.render();
+      else this.ui.querySelectorAll('.chip .cr, .shop-cr b').forEach(el => { el.textContent = wallet.credits.toLocaleString(); });
+    });
+    window.addEventListener('storage', e => {
+      if (e.key === 'vr.shop.v1' && this.stack.at(-1) === this.shopMenu) { this.shopConfirm = null; this.render(); }
+    });
     this.nav = new MenuNavigator(uiRoot);
     this.applyUiScale();
     this.nav.onBack = () => {
@@ -172,6 +180,8 @@ export class App {
     // deep link: ?room=CODE joins a private match
     const room = new URLSearchParams(location.search).get('room');
     this.go(this.mainMenu);
+    try { localStorage.setItem('vr.check', '1'); localStorage.removeItem('vr.check'); }
+    catch { this.toast('Browser storage unavailable. Changes will only last for this session.', 8000); }
     if (room) this.startOnline({ kind: 'join', code: room.toUpperCase() });
     requestAnimationFrame((t) => this.loop(t));
     setTimeout(preloadWeapons, 800);
@@ -248,7 +258,7 @@ export class App {
         h('button', { class: 'back-btn', onclick: () => this.back(), 'aria-label': 'Back', innerHTML: `${ICONS.back}<span>Back</span><kbd>ESC</kbd>` }),
         h('div', null, h('div', { class: 'crumbs' }, crumbs), h('div', { class: 'title' }, title)),
         h('div', { class: 'spacer' }),
-        h('div', { class: 'chip' }, h('span', null, 'RUNNER'), h('b', null, settings.playerName.toUpperCase()), h('span', null, 'LV'), h('b', null, String(lv.level)), h('span', null, 'CR'), h('b', { class: 'cr' }, wallet.credits.toLocaleString()))),
+        h('div', { class: 'chip' }, h('span', null, 'RUNNER'), h('b', null, settings.playerName.toUpperCase()), h('span', null, 'LV'), h('b', null, String(lv.level)), h('button', { class: 'cr-link', title: 'How to earn credits', onclick: () => this.openCredits() }, 'CR ', h('b', { class: 'cr' }, wallet.credits.toLocaleString()), ' ?'))),
       h('div', { class: 'body' }, ...content.filter(Boolean) as Node[]),
     );
   }
@@ -285,7 +295,7 @@ export class App {
           navBtn(ICONS.user, 'Profile', this.profileMenu),
           navBtn(ICONS.sliders, 'Settings', this.settingsMenu))),
       h('div', { class: 'account' },
-        h('button', { class: 'balance', title: 'Credits', onclick: () => this.go(this.shopMenu) },
+        h('button', { class: 'balance', title: 'How to earn credits', onclick: () => this.openCredits() },
           icon(ICONS.credit), wallet.credits.toLocaleString(), h('small', null, 'CR')),
         h('button', { class: 'identity', onclick: () => this.go(this.profileMenu) },
           h('span', { class: 'portrait' }),
@@ -305,16 +315,16 @@ export class App {
     return this.sub('Play', 'Main / Play',
       h('div', { class: 'h2' }, 'Offline'),
       h('div', { class: 'tiles modes' },
-        tile('01', 'Free for All', 'Offline match against adaptive bots.', ICONS.bot, 'VS BOTS', () => { this.pendingOffline.mode = 'ffa'; this.go(this.offlineSetup); }),
-        tile('02', 'Team Deathmatch', 'Lead a bot squad against another.', ICONS.user, 'VS BOTS', () => { this.pendingOffline.mode = 'tdm'; this.go(this.offlineSetup); }),
-        tile('03', '1v1 Duel', 'Round-based duel against one bot.', ICONS.duel, 'VS BOT', () => { this.pendingOffline.mode = 'duel'; this.go(this.offlineSetup); }),
+        tile('01', 'Free for All', 'Offline match against adaptive bots.', ICONS.bot, 'VS BOTS', () => this.selectMode('ffa')),
+        tile('02', 'Team Deathmatch', 'Lead a bot squad against another.', ICONS.user, 'VS BOTS', () => this.selectMode('tdm')),
+        tile('03', '1v1 Duel', 'Round-based duel against one bot.', ICONS.duel, 'VS BOT', () => this.selectMode('duel')),
         tile('04', 'Time Trials', 'Race checkpoint routes. Beat your ghost.', ICONS.timer, 'PERSONAL RECORDS', () => this.go(this.trialMenu)),
         tile('05', 'Practice Range', 'Zero your aim and drill every move.', ICONS.gun, 'TRAINING', () => this.startLocal({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true })),
       ),
       h('div', { class: 'h2' }, 'Online'),
       h('div', { class: 'tiles modes' },
         tile('06', 'Quick Match', 'Jump into the busiest public lobby.', ICONS.play, 'PUBLIC', () => this.startOnline({ kind: 'quick' })),
-        tile('07', 'Quick 1v1', 'Get paired with another player. A bot spars with you while you wait.', ICONS.duel, 'UNRANKED', () => this.startOnline({ kind: 'quick', mode: 'duel' })),
+        tile('07', 'Quick 1v1', 'Find a real opponent. Explore the arena while you wait. First to five rounds wins.', ICONS.duel, 'UNRANKED', () => this.startOnline({ kind: 'quick', mode: 'duel' })),
         tile('08', 'Server Browser', 'Pick a public room by mode and map.', ICONS.globe, 'BROWSE', () => this.go(this.browserMenu)),
         tile('09', 'Private Match', 'Create a room and share the code with friends.', ICONS.copy, 'ROOM CODES', () => this.go(this.privateMenu)),
       ),
@@ -338,15 +348,37 @@ export class App {
     return el;
   }
 
+  private savedSetup<T extends { mode: ModeId; mapId: string }>(key: string, defaults: T): T {
+    try {
+      const saved = JSON.parse(localStorage.getItem('vr.setup.' + key) ?? 'null');
+      if (saved && ['ffa', 'tdm', 'duel'].includes(saved.mode) && MAPS[saved.mapId]?.modes.includes(saved.mode)) {
+        for (const k of Object.keys(defaults) as (keyof T)[]) {
+          if (typeof saved[k] === typeof defaults[k]) defaults[k] = saved[k];
+        }
+      }
+    } catch { /* use defaults */ }
+    return defaults;
+  }
+
+  private saveSetup(key: string, setup: object) {
+    try { localStorage.setItem('vr.setup.' + key, JSON.stringify(setup)); } catch { /* storage disabled */ }
+  }
+
+  private selectMode(mode: 'ffa' | 'tdm' | 'duel') {
+    this.pendingOffline = this.savedSetup(mode, { ...this.pendingOffline, mode, mapId: mode === 'duel' ? 'crucible' : 'urban' });
+    this.go(this.offlineSetup);
+  }
+
   private offlineSetup(): HTMLElement {
     const c = this.pendingOffline;
     if (!getMap(c.mapId).modes.includes(c.mode)) c.mapId = Object.values(MAPS).find((m) => m.modes.includes(c.mode))!.id;
     const duel = c.mode === 'duel';
-    if (duel) { c.bots = 1; if (c.scoreLimit > 9) c.scoreLimit = 5; if (!this.duelMapPicked) { c.mapId = 'crucible'; this.duelMapPicked = true; } }
-    else { this.duelMapPicked = false; if (c.bots < 3) c.bots = 5; }
+    if (duel) { c.bots = 1; if (c.scoreLimit > 9) c.scoreLimit = 5; }
+    else { if (c.bots < 3) c.bots = 5; }
     if (c.mode === 'tdm' && c.bots % 2 === 0) c.bots += 1;
     if (c.mode === 'tdm' && c.scoreLimit < 30) c.scoreLimit = 50;
     if (c.mode === 'ffa' && (c.scoreLimit > 40 || c.scoreLimit < 15)) c.scoreLimit = 25;
+    this.saveSetup(c.mode, c);
     return this.sub(MODE_INFO[c.mode].name, duel ? 'Play / 1v1' : 'Play / Versus bots',
       h('div', { class: 'h2' }, 'Map'),
       this.mapTiles(c.mode, c.mapId, (id) => { c.mapId = id; this.render(); }),
@@ -399,6 +431,7 @@ export class App {
   private privateMenu(): HTMLElement {
     const o = this.onlineCfg;
     if (!getMap(o.mapId).modes.includes(o.mode)) o.mapId = Object.values(MAPS).find((m) => m.modes.includes(o.mode))!.id;
+    this.saveSetup('room', o);
     const code = h('input', { type: 'text', placeholder: 'ROOM CODE', maxLength: 5, style: 'width:170px;text-transform:uppercase' }) as HTMLInputElement;
     code.addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
     const join = () => { if (code.value.trim().length >= 4) this.startOnline({ kind: 'join', code: code.value.trim().toUpperCase() }); };
@@ -519,7 +552,27 @@ export class App {
       h('button', { class: 'fin-more', onclick: () => { this.shopTab = 'finish'; this.shopSel = null; this.shopWeapon = id; this.go(this.shopMenu); } }, '+ SHOP')));
   }
 
-  // ---- shop: credits earned by playing buy weapons, finishes and character skins
+  private openCredits() {
+    this.shopConfirm = null;
+    if (this.stack.at(-1) !== this.creditMenu) this.go(this.creditMenu);
+  }
+
+  private creditMenu(): HTMLElement {
+    const card = (name: string, lines: [string, number][]) => h('section', null,
+      h('h3', null, name), ...lines.map(([label, amount]) => h('div', null, label, h('b', null, '+' + amount + ' CR'))));
+    return this.sub('Earn credits', 'Wallet',
+      h('div', { class: 'credit-guide' },
+        h('div', { class: 'credit-total' }, h('i', { innerHTML: ICONS.credit }), wallet.credits.toLocaleString() + ' CR'),
+        h('p', null, 'Play online or against bots. Stay until the results screen to collect your match rewards. Bonuses add up.'),
+        h('div', { class: 'earn-grid' },
+          card('Free for All & Team DM', [['Finish match', 40], ['Each kill', 12], ['Headshot bonus', 4], ['Win bonus', 120]]),
+          card('1v1 Duel', [['Finish match', 40], ['Each kill', 5], ['Each round won', 25], ['Win bonus', 150]]),
+          card('Time Trials', [['Finish a run', 30], ['Personal best bonus', 60]])),
+        h('p', null, 'Your first run sets a personal best. Credits, unlocks and settings stay in this browser on this device. Clearing site data removes them.'),
+        h('button', { class: 'btn primary', onclick: () => this.stack.at(-2) === this.shopMenu ? this.back() : this.replace(this.shopMenu) }, 'Open shop')));
+  }
+
+  // ---- shop
   private shopTab: ItemKind = 'weapon';
   private shopSel: string | null = null;
   private shopWeapon: WeaponId = 'kestrel';
@@ -537,18 +590,20 @@ export class App {
       const key = `${tab}|${id}|${tab === 'finish' ? this.shopWeapon : ''}`;
       if (!this.preview || key === shown) return;
       shown = key;
-      if (tab === 'skin') this.preview.showCharacter(id);
+      if (tab === 'emote') this.preview.showEmote(id);
+      else if (tab === 'skin') this.preview.showCharacter(id);
       else if (tab === 'finish') this.preview.show(this.shopWeapon, id);
       else this.preview.show(id as WeaponId);
-    };
-    const syncCredits = () => {
-      const txt = wallet.credits.toLocaleString();
-      this.ui.querySelectorAll('.chip .cr, .shop-cr b').forEach((e) => { e.textContent = txt; });
     };
     const itemsFor = (tab: ItemKind): Item[] => tab === 'weapon'
       ? (Object.keys(WEAPON_PRICES) as WeaponId[]).map((id) => ({ id, name: WEAPONS[id].name, sub: `${WEAPONS[id].cls} · ${WEAPONS[id].slot === 'primary' ? 'PRIMARY' : 'SIDEARM'}`, rarity: 'epic', blurb: WEAPONS[id].blurb, thumb: `${import.meta.env.BASE_URL}models/thumbs/${id}.webp` }))
       : tab === 'finish'
         ? FINISHES.filter((f) => f.id !== 'factory').map((f) => ({ id: f.id, name: f.name, sub: f.full ? 'FULL FINISH' : 'WEAPON FINISH', rarity: f.rarity, blurb: f.full ? 'Covers the whole weapon, metal parts included. Buy once, apply to any weapon.' : 'Paints the furniture and receiver. Buy once, apply to any weapon.', swatch: finishSwatch(f) }))
+        : tab === 'emote'
+          ? [...EMOTES.filter(e => e.price), ...EMOTES.filter(e => !e.price)].map(e => ({
+              id: e.id, name: e.name, sub: e.price ? 'DANCE' : 'EMOTE', rarity: e.price ? 'epic' : 'common',
+              blurb: e.blurb ?? 'Included with your runner. Pick a slot to place it on your wheel.',
+            }))
         : SKINS.map((s) => ({ id: s.id, name: s.name, sub: 'CHARACTER', rarity: s.rarity, blurb: s.blurb, swatch: s.pattern ? finishSwatch({ pattern: s.pattern, colors: s.patternColors ?? [s.armor] }) : `linear-gradient(135deg, ${s.armor} 0 55%, ${s.armorDark} 55% 78%, ${s.suit} 78%)` }));
     const update = (resetScroll = false) => {
       const tab = this.shopTab;
@@ -559,6 +614,7 @@ export class App {
       const st = resetScroll ? 0 : listEl.scrollTop, stx = resetScroll ? 0 : listEl.scrollLeft;
       const focusId = (document.activeElement as HTMLElement | null)?.dataset?.id;
       const state = (it: Item) => {
+        if (tab === 'emote' && wallet.wheel.includes(it.id)) return 'SLOT ' + (wallet.wheel.indexOf(it.id) + 1);
         if (tab === 'skin' && wallet.skin === it.id) return 'EQUIPPED';
         if (tab === 'finish' && equippedFinish(this.shopWeapon) === it.id) return `ON ${WEAPONS[this.shopWeapon].name}`;
         if (tab === 'weapon' && owns(tab, it.id) && settings.loadout.includes(it.id)) return 'EQUIPPED';
@@ -567,13 +623,13 @@ export class App {
       // tabs + credits
       clear(tabsEl);
       tabsEl.append(
-        ...([['weapon', 'Weapons'], ['finish', 'Finishes'], ['skin', 'Characters']] as [ItemKind, string][]).map(([k, label]) => h('button', { class: `btn small${tab === k ? ' primary' : ''}`, onclick: () => { if (this.shopTab === k) return; this.shopTab = k; this.shopSel = null; this.shopConfirm = null; update(true); } }, label)),
+        ...([['weapon', 'Weapons'], ['finish', 'Finishes'], ['skin', 'Characters'], ['emote', 'Emotes']] as [ItemKind, string][]).map(([k, label]) => h('button', { class: `btn small${tab === k ? ' primary' : ''}`, onclick: () => { if (this.shopTab === k) return; this.shopTab = k; this.shopSel = null; this.shopConfirm = null; update(true); } }, label)),
         h('div', { class: 'spacer' }),
-        h('div', { class: 'shop-cr', 'aria-label': 'Credits' }, h('span', null, 'CREDITS'), h('b', { class: 'mono' }, wallet.credits.toLocaleString())));
+        h('button', { class: 'shop-cr', 'aria-label': 'How to earn credits', onclick: () => this.openCredits() }, h('span', null, 'CREDITS'), h('b', { class: 'mono' }, wallet.credits.toLocaleString())));
       // list
       clear(listEl);
       for (const it of items) listEl.appendChild(h('button', { class: `wcard shop-card${it.id === sel.id ? ' sel' : ''}${owns(tab, it.id) ? ' owned' : ''}`, 'data-id': it.id, style: `--rar:${RARITY_COLOR[it.rarity]}`, onclick: () => { if (this.shopSel === it.id) return; this.shopSel = it.id; this.shopConfirm = null; audio.play('ui_click', 1, 1, 'ui'); update(); } },
-        it.thumb ? h('img', { src: it.thumb, alt: it.name, draggable: false }) : h('i', { class: 'shop-sw', style: `background:${it.swatch}` }),
+        tab === 'emote' ? h('i', { class: 'shop-sw shop-gesture', innerHTML: emoteIcon(it.id) }) : it.thumb ? h('img', { src: it.thumb, alt: it.name, draggable: false }) : h('i', { class: 'shop-sw', style: `background:${it.swatch}` }),
         h('div', null, h('div', { class: 'wc-cls', style: 'color:var(--rar)' }, `${it.rarity.toUpperCase()} · ${it.sub}`), h('div', { class: 'wc-name' }, it.name), h('div', { class: `wc-eq${owns(tab, it.id) ? '' : ' price'}` }, state(it)))));
       listEl.scrollTop = st; listEl.scrollLeft = stx;
       // actions
@@ -590,10 +646,19 @@ export class App {
             this.toast(`${sel.name} unlocked`);
             if (tab === 'skin') equipSkin(sel.id);
             if (tab === 'finish') equipFinish(this.shopWeapon, sel.id);
-            equipLoadout();
+            if (tab !== 'emote') equipLoadout();
           }
-          this.shopConfirm = null; update(); syncCredits();
+          this.shopConfirm = null; update();
         }, innerHTML: `${ICONS.cart}<span>${can ? (confirming ? `Confirm · ${p.toLocaleString()} CR` : `Buy · ${p.toLocaleString()} CR`) : `Need ${(p - wallet.credits).toLocaleString()} more CR`}</span>` }));
+      } else if (tab === 'emote') {
+        actions.push(h('div', { class: 'wheel-slots' }, h('span', { class: 'mono' }, 'CHOOSE WHEEL SLOT'),
+          h('div', null, ...wallet.wheel.map((id, i) => {
+            const name = EMOTES.find(e => e.id === id)!.name;
+            return h('button', { class: id === sel.id ? 'chosen' : '', title: name, 'aria-label': 'Slot ' + (i + 1) + ' · ' + name,
+              'data-id': 'slot-' + i, 'aria-pressed': String(id === sel.id),
+              onclick: () => { equipEmote(sel.id, i); update(); } },
+              h('i', { innerHTML: emoteIcon(id) }), String(i + 1));
+          }))));
       } else if (tab === 'skin') {
         actions.push(wallet.skin === sel.id ? h('span', { class: 'mono dim' }, 'EQUIPPED') : h('button', { class: 'btn primary', 'data-id': 'equip', onclick: () => { equipSkin(sel.id); equipLoadout(); update(); } }, 'Equip'));
       } else if (tab === 'finish') {
@@ -611,7 +676,7 @@ export class App {
         h('div', { class: 'wd-blurb' }, sel.blurb),
         ...(weaponRow ? [weaponRow] : []),
         h('div', { class: 'row', style: 'margin-top:14px' }, ...actions),
-        h('div', { class: 'dim', style: 'font-size:13px;margin-top:12px' }, 'Earn credits by playing: kills, wins, 1v1 rounds and time-trial runs. Purchases are saved on this device.'));
+        h('button', { class: 'cr-link', onclick: () => this.openCredits() }, 'How do I earn CR?'));
       this.uiSounds(tabsEl); this.uiSounds(listEl); this.uiSounds(detailEl);
       this.refocus(listEl, focusId) ; this.refocus(detailEl, focusId);
       showPreview();
@@ -741,7 +806,7 @@ export class App {
         );
         break;
       case 'audio':
-        body.append(slider('Master', 'masterVolume', 0, 1, 0.01, (v) => `${Math.round(v * 100)}`), slider('Effects', 'sfxVolume', 0, 1, 0.01, (v) => `${Math.round(v * 100)}`), slider('Hit & kill sounds', 'hitSoundVolume', 0, 1, 0.01, (v) => `${Math.round(v * 100)}`));
+        body.append(slider('Master', 'masterVolume', 0, 1, 0.01, (v) => `${Math.round(v * 100)}`), slider('Music', 'musicVolume', 0, 1, 0.01, (v) => String(Math.round(v * 100))), slider('Effects', 'sfxVolume', 0, 1, 0.01, (v) => `${Math.round(v * 100)}`), slider('Hit & kill sounds', 'hitSoundVolume', 0, 1, 0.01, (v) => `${Math.round(v * 100)}`));
         break;
       case 'crosshair': {
         const C = settings.crosshair as any;
@@ -884,6 +949,7 @@ export class App {
     this.hideUi();
     const s = new GameSession(this.renderer, this.input, this.hud, t);
     this.session = s;
+    audio.inMatch(true);
     s.onEnd = (r) => {
       this.awaitingLock = false;
       this.showClickPrompt(false);
@@ -914,6 +980,7 @@ export class App {
     if (!this.session) return;
     this.session.dispose();
     this.session = null;
+    audio.inMatch(false);
     this.hud.show(false);
     this.hud.showBoard(false);
     this.touch.show(false);

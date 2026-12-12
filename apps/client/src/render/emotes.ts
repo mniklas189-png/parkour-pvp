@@ -57,6 +57,49 @@ export function emotePose(id: string, t: number, o: EmotePose): EmotePose {
   o.hR.set(0.27, 0.02, 0.02); o.hL.set(-0.27, 0.02, 0.02); poles(o, 0.5, 0.3, 0.6);
   o.lift = o.flip = o.turn = 0; o.knife = null; o.knifeSpin = 0;
   switch (id) {
+    case 'loser': {
+      const sway = Math.sin(t * Math.PI * 2), kick = sway ** 2;
+      o.hipsY -= .08 * (1 - kick); o.lift = .09 * kick;
+      o.hipsZ = -.16 * sway; o.spineZ = .32 * sway; o.neckY = .28 * sway;
+      legs(o, .32 * (1 - kick), -.72 * (1 - kick));
+      const l = Math.max(0, -sway), r = Math.max(0, sway);
+      o.thighL += l; o.thighR += r; o.splayL += .58 * l; o.splayR += .58 * r;
+      o.hR.set(.09, .89, -.26); o.pR.set(.88, .58, -.16);
+      o.hL.set(-.26, .16 + .14 * kick, -.14); o.pL.set(-.9, .34, .18);
+      break;
+    }
+    case 'shuffle': {
+      const a = t * Math.PI * 3, step = Math.sin(a), hop = Math.cos(a) ** 2;
+      o.spineX = -.25; o.hipsYaw = .45 * step; o.spineY = -.67 * step;
+      o.lift = .12 * hop; o.hipsY -= .08 * (1 - hop);
+      o.thighL = .44 + .8 * step; o.thighR = .44 - .8 * step;
+      o.kneeL = -.32 - .94 * Math.max(0, Math.sin(a + .7));
+      o.kneeR = -.32 - .94 * Math.max(0, -Math.sin(a + .7));
+      o.hR.set(.26, .38 + .29 * step, -.22 - .28 * step);
+      o.hL.set(-.26, .38 - .29 * step, -.22 + .28 * step);
+      break;
+    }
+    case 'disco': {
+      const wave = Math.sin(t * Math.PI * 2);
+      o.turn = 2 * Math.PI * ss(t, 2, 2.85);
+      o.hipsZ = .19 * wave; o.spineZ = -.36 * wave; o.spineY = -.45 * wave;
+      o.neckX = .2 * wave; o.neckY = -.4 * wave;
+      o.splayL = o.splayR = .28;
+      legs(o, .23, -.46); o.hipsY -= .06;
+      o.hR.set(.21 + .45 * wave, .56 + .5 * wave, -.29);
+      o.hL.set(-.21, .17, -.11); poles(o, .9, .26, .15);
+      break;
+    }
+    case 'dab': {
+      const side = Math.sin(t * Math.PI), snap = Math.tanh(4 * side);
+      const dip = snap ** 2;
+      o.hipsY -= .12 * dip; o.spineZ = .46 * snap; o.neckX = -.6 * dip; o.neckY = .58 * snap;
+      legs(o, .46 * dip, -.96 * dip); o.splayL = o.splayR = .29;
+      o.hR.set(.33 + .42 * snap, .34 + .35 * dip, -.29);
+      o.hL.set(-.33 + .42 * snap, .34 + .35 * dip, -.29);
+      poles(o, .95, .63, -.32);
+      break;
+    }
     case 'backflip': {
       // crouch, swing the arms and launch; tuck through a full back rotation; stick the landing
       const crouch = ss(t, 0, 0.32) * (1 - ss(t, 0.34, 0.46));
