@@ -1,3 +1,4 @@
+import { caches } from './basins';
 import { BF } from '../physics/brush';
 import { ROYALE_MAP } from '../game/royale';
 import { B, box, clip, container, crate, pad, ramp, strip, tower, wall } from './kit';
@@ -82,6 +83,7 @@ for (const s of [-1,1]) for (const t of [-1,1]) {
 export const CALDERA: MapDef = {
   id: ROYALE_MAP, name:'Caldera', tagline:'A frozen valley. Four districts. One survivor.',
   spawns, brushes:b, modes:['royale'], killY:-20,
+  royale:{chests:caches(spawns, [[-53,0,-54],[-34,0,-34],[-50,0,-26],[25,0,-50],[60,0,-42],[51,0,-51],[-39,4.25,44],[-52,4.25,69],[-65,10.35,57],[55,0,55],[69,5,47],[41,5,72],[-30,0,-9],[30,0,9],[0,0,0],[0,6,13],[15,0,-34],[51,0,27],[-24,0,24],[-14,0,69],[44,0,-11],[-61,0,13],[5,0,-77],[-77,0,-12]]),landmarks:[["LODGE",-52,-53],["YARD",53,-53],["DOME",-54,56],["ICE",53,56]]},
   theme:{
     skyTop:'#2557aa',skyHorizon:'#ffdfbc',skyBottom:'#c0d3e2',fog:'#c0d4f4',fogNear:58,fogFar:315,
     sun:'#ffddb2',sunIntensity:2.55,sunDir:[.52,.68,-.46],hemiSky:'#c9deff',hemiGround:'#b2c7ee',hemiIntensity:1.2,

@@ -48,6 +48,8 @@ export interface PlayerEntity {
   loadout: [WeaponId, WeaponId];
   hp: number;
   alive: boolean;
+  kits: number;
+  healReady: number;
   placement?: number;
   respawnT: number;
   lastHurtT: number;
@@ -125,9 +127,10 @@ export interface Snapshot {
   roundT: number;
   teamScores: [number, number];
   players: NetPlayer[];
+  loot?: { opened: number[]; kits: number; cooldown: number };
   /** Full private state for the receiving player (prediction & reconciliation). */
   you?: { id: number; ack: number; mv: PlayerMove; ws: WeaponState; hp: number; alive: boolean; respawnT: number };
   events: SimEvent[];
 }
 
-export interface RosterEntry { id: number; name: string; team: number; kills: number; deaths: number; score: number; ping: number; bot: boolean; placement?: number; skin: string; blade?: string; fin: Partial<Record<WeaponId, string>> }
+export interface RosterEntry { id: number; name: string; team: number; kills: number; deaths: number; score: number; ping: number; bot: boolean; ready?: boolean; placement?: number; skin: string; blade?: string; fin: Partial<Record<WeaponId, string>> }

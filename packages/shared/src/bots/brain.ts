@@ -6,6 +6,7 @@ import { WEAPONS } from '../weapons/defs';
 import type { GameSim } from '../game/sim';
 import type { InputCmd, PlayerEntity, BotSkill } from '../game/types';
 import { nearestNode, findPath, linkKind, Link } from './nav';
+import { nearbyChest } from '../game/loot';
 import { stormAt } from '../game/royale';
 import { EMOTES } from '../social';
 
@@ -118,7 +119,23 @@ export class BotBrain {
     let engaged = !!tgt && sim.time - this.seenT < 0.5;
 
     const escape = sim.cfg.mode === 'royale' && Math.hypot(mv.pos.x, mv.pos.z) > Math.max(2, stormAt(sim.timeLeft).radius - 14);
-    if (escape) { engaged = false; this.tauntBy = this.tauntUntil = 0; }
+    let lootGoal = -1;
+    if (sim.map.royale && sim.cfg.mode === 'royale') {
+      if (p.hp <= 90 && p.kits && p.healReady <= sim.time) cmd.buttons |= BTN.HEAL;
+      if (p.ws.slots[0] === 'knife' && p.ws.slots[1] === 'knife') {
+        const {chests} = sim.map.royale;
+        const near = nearbyChest(sim.world, mv.pos, chests, sim.opened);
+        if (near >= 0) cmd.buttons |= BTN.USE;
+        else if (!escape) {
+          let best = Infinity;
+          for (let i=0;i<chests.length;i++) if (!sim.opened[i]) {
+            const c=chests[i], d=Math.hypot(c.x-mv.pos.x, c.z-mv.pos.z, 2*(c.y-mv.pos.y));
+            if (d < best) { best=d; lootGoal=i; }
+          }
+        }
+      }
+    }
+    if (escape || lootGoal >= 0) { engaged = false; this.tauntBy = this.tauntUntil = 0; }
     // ---- victory emote: stand still for it; any enemy in sight ends it (moving cancels the emote)
     if (engaged) this.tauntBy = this.tauntUntil = 0;
     else if (this.tauntUntil > sim.time) return cmd;
@@ -136,6 +153,7 @@ export class BotBrain {
       const from = nearestNode(nav, mv.pos);
       let goal = -1;
       if (escape) goal = nearestNode(nav, v3(0,0,0));
+      else if (lootGoal >= 0) goal = nearestNode(nav, sim.map.royale!.chests[lootGoal]);
       else if (this.target >= 0 && !engaged) goal = nearestNode(nav, this.lastSeenPos);
       if (goal < 0) {
         // hunt the nearest enemy loosely, or roam

@@ -17,6 +17,7 @@ export const MOVE = {
   // Ground
   walkSpeed: 5.4,
   sprintSpeed: 7.8,
+  knifeSpeed: 1.17,
   crouchSpeed: 2.9,
   backpedalMul: 0.85,
   groundAccel: 11,
@@ -30,8 +31,8 @@ export const MOVE = {
   doubleJumpSpeed: 6.4,
   /** Fraction of wish direction speed injected horizontally on double jump (lets you redirect mid-air). */
   doubleJumpRedirect: 0.55,
-  coyoteTime: 0.1,
-  jumpBuffer: 0.12,
+  coyoteTime: 0.13,
+  jumpBuffer: 0.15,
 
   // Air
   airAccel: 14,
@@ -47,7 +48,7 @@ export const MOVE = {
   slideBoostCooldown: 1.6,
   slideFriction: 0.35,
   slideDecel: 3.8,
-  slideSteer: 1.2,
+  slideSteer: 1.65,
   slideEndSpeed: 3.6,
   slideMaxSpeed: 22,
 
@@ -56,8 +57,8 @@ export const MOVE = {
   wallRunSpeed: 9.4,
   wallRunAccel: 9,
   wallRunMaxTime: 1.6,
-  wallRunGraceTime: 0.35,
-  wallRunProbe: 0.42,
+  wallRunGraceTime: 0.44,
+  wallRunProbe: 0.52,
   wallRunMinHeight: 0.7,
   wallJumpOut: 5.4,
   wallJumpUp: 6.4,
@@ -66,7 +67,7 @@ export const MOVE = {
   // Mantle / vault
   mantleMaxHeight: 1.45,
   mantleMinHeight: 0.3,
-  mantleReach: 0.6,
+  mantleReach: 0.74,
   mantleBaseTime: 0.14,
   mantleHeightTime: 0.13,
   vaultMaxHeight: 1.25,

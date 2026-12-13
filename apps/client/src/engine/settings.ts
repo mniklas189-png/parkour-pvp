@@ -7,7 +7,7 @@ export type CrosshairStyle = 'cross' | 'dot' | 'circle' | 'chevron';
 export interface Keybinds {
   forward: string; back: string; left: string; right: string;
   jump: string; crouch: string; sprint: string; reload: string; swap: string; slot1: string; slot2: string; slot3: string;
-  use: string; scoreboard: string; pause: string; inspect: string; emote: string; chat: string;
+  use: string; heal: string; scoreboard: string; pause: string; inspect: string; emote: string; chat: string;
 }
 
 export interface TouchButtonLayout { x: number; y: number; size: number }
@@ -86,7 +86,7 @@ export interface Settings {
 export const DEFAULT_KEYS: Keybinds = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD',
   jump: 'Space', crouch: 'KeyC', sprint: 'ShiftLeft', reload: 'KeyR', swap: 'KeyQ', slot1: 'Digit1', slot2: 'Digit2', slot3: 'Digit3',
-  use: 'KeyF', scoreboard: 'Tab', pause: 'Escape', inspect: 'KeyT', emote: 'KeyB', chat: 'Enter',
+  use: 'KeyF', heal: 'KeyH', scoreboard: 'Tab', pause: 'Escape', inspect: 'KeyT', emote: 'KeyB', chat: 'Enter',
 };
 
 const isTouch = typeof window !== 'undefined' && (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && matchMedia('(pointer: coarse)').matches;

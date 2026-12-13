@@ -97,6 +97,14 @@ wss.on('connection', (ws: WebSocket) => {
         }
         case 'quick': {
           if (!helloed || c.room) return;
+          if (m.mode === 'royale') {
+            const cfg = sanitizeCfg({mode:'royale', mapId:m.mapId, bots:12});
+            const waiting = [...rooms.values()].filter(r => r.isPublic && r.sim.royaleLobby &&
+              r.cfg.mapId === cfg.mapId && r.humanCount < r.max).sort((a,b)=>b.humanCount-a.humanCount);
+            const room = waiting[0] ?? createRoom(cfg, true);
+            if (!room || !room.join(c, validLoadout(m.loadout), m.cos)) send({ t:'error', msg:'No Battle Royale room available.' });
+            break;
+          }
           if (m.mode === 'duel') {
             // A solo player can explore during warmup. Only a second human starts the match.
             let room = [...rooms.values()].find(r => r.isPublic && r.cfg.mode === 'duel' && !r.cfg.bots && r.humanCount === 1 && r.sim.phase !== 'ended');
@@ -113,6 +121,7 @@ wss.on('connection', (ws: WebSocket) => {
           if (!best || !best.join(c, validLoadout(m.loadout), m.cos)) send({ t: 'error', msg: 'No room available.' });
           break;
         }
+        case 'ready': c.room?.setReady(c, m.value === true); break;
         case 'startRoyale': c.room?.startRoyale(c); break;
         case 'loadout': if (c.room) { c.room.sim.setLoadout(c.id, validLoadout(m.l)); if (m.cos) c.room.sim.setCosmetics(c.id, m.cos); c.room.broadcastRoster(); } break;
         case 'leave': c.room?.leave(c); break;

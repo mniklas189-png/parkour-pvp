@@ -18,6 +18,7 @@ const DEFAULT_LAYOUT: BtnDef[] = [
   { id: 'ads', label: 'AIM', btn: BTN.ADS, x: 0.75, y: 0.6, size: 58, hold: false, look: true },
   { id: 'reload', label: 'RLD', btn: BTN.RELOAD, x: 0.64, y: 0.5, size: 48 },
   { id: 'swap', label: 'SWAP', btn: BTN.SWAP, x: 0.68, y: 0.3, size: 48 },
+  { id: 'heal', label: 'HEAL', btn: BTN.HEAL, x:.57, y:.68, size:48 },
   { id: 'use', label: 'RESET', btn: BTN.USE, x: 0.67, y: 0.88, size: 48 },
 ];
 
@@ -87,7 +88,11 @@ export class TouchControls {
   }
 
   setModeButtons(mode: string) {
-    this.btnEls.get('use')!.style.display = mode === 'trial' ? '' : 'none';
+    const action = this.btnEls.get('use')!;
+    action.style.display = mode === 'trial' || mode === 'royale' ? '' : 'none';
+    action.textContent = mode === 'royale' ? 'OPEN' : 'RESET';
+    action.setAttribute('aria-label',action.textContent.toLowerCase());
+    this.btnEls.get('heal')!.style.display = mode === 'royale' ? '' : 'none';
   }
 
   private layout() {

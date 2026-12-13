@@ -459,6 +459,11 @@ export class Hud {
       this.lastState.slots = slotKey;
       clear(this.els.wslots);
       s.weaponSlots.forEach((id, i) => {
+        if (i !== 2 && id === 'knife') {
+          this.els.wslots.appendChild(h('button',{class:'hot-slot empty-slot',disabled:true},
+            h('kbd', null,keys[i].replace(/^(Digit|Key)/,'')),h('i',null,'+'),h('span',null,i ? 'SIDEARM' : 'PRIMARY')));
+          return;
+        }
         const label = id === 'knife' ? bladeModel(wallet.blade).name.toUpperCase() + ' KNIFE' : WEAPONS[id].name;
         const src = import.meta.env.BASE_URL + (id === 'knife' ? wallet.blade + '.svg' : 'models/thumbs/' + id + '.webp');
         this.els.wslots.appendChild(h('button', { class: 'hot-slot', 'aria-label': label,

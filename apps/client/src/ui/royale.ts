@@ -1,25 +1,34 @@
-import { BF, MapDef, stormAt } from '@vr/shared';
+import { settings } from '../engine/settings';
+import { BF, MapDef, Snapshot, Vec3, MAX_HEALTH, stormAt } from '@vr/shared';
 import { h } from './dom';
 
 export class RoyaleHud {
-  private map = h('canvas', { width: 400, height: 400, 'aria-label':'Caldera safe zone' });
+  private map = h('canvas', { width: 400, height: 400, 'aria-label':'Battle Royale safe zone' });
   private terrain = h('canvas', { width: 400, height: 400 });
   private counter = h('b');
   private clock = h('span');
   private danger = h('div', { class:'br-danger' });
+  private chests: Vec3[] = [];
+  private opened: number[] = [];
+  private action = h('div', { class: 'br-action mono' });
+  private kits = h('div', { class: 'br-kits mono' });
   private watch = h('div', { class:'br-watch' });
   readonly root = h('div', {class:'br-hud hidden'},
-    h('div',{class:'br-radar'},this.map), h('div',{class:'br-status mono'},this.counter,this.clock),this.danger,this.watch);
+    h('div',{class:'br-radar'},this.map), h('div',{class:'br-status mono'},this.counter,this.clock),this.danger,this.watch,this.action,this.kits);
 
   setMap(map: MapDef) {
     this.root.className = 'br-hud hidden';
-    if (map.id !== 'caldera') return;
+    if (!map.royale) return;
+    this.chests = map.royale.chests;
+    this.opened = [];
+    this.action.textContent = this.kits.textContent = '';
+    this.map.setAttribute('aria-label', map.name + ' safe zone');
     const c = this.terrain.getContext('2d')!;
     c.setTransform(2,0,0,2,200,200);
     c.fillStyle='#192e43';
     c.fillRect(-100,-100,200,200);
     c.fillStyle='#41596e';
-    c.fillRect(-4,-96,8,192); c.fillRect(-96,-4,192,8);
+    if (map.id === 'caldera') { c.fillRect(-4,-96,8,192); c.fillRect(-96,-4,192,8); }
     for (const b of map.brushes) {
       if (b.p[1]<0 || (b.flags ?? 0) & (BF.DECOR | BF.INVISIBLE)) continue;
       c.save();
@@ -29,10 +38,22 @@ export class RoyaleHud {
       c.restore();
     }
     c.font='bold 10px sans-serif'; c.textAlign='center'; c.lineWidth=2;
-    for (const [label,x,z] of [['LODGE',-52,-53],['YARD',53,-53],['DOME',-54,56],['ICE',53,56]] as const) {
+    for (const [label,x,z] of map.royale.landmarks) {
       c.strokeStyle='#0c243d'; c.fillStyle='#fff';
       c.strokeText(label,x,z); c.fillText(label,x,z);
     }
+  }
+
+  loot(state: NonNullable<Snapshot['loot']>, near: number, unarmed: boolean, enabled: boolean, device: string, hp: number) {
+    this.opened = state.opened;
+    const label = (key: 'heal'|'use') => device === 'pad' ? (key === 'use' ? 'R3' : 'D-PAD ↓') :
+      device === 'touch' ? 'TAP' : settings.keys[key].replace(/^(Digit|Key)/,'');
+    this.action.classList.toggle('near', near >= 0);
+    this.action.textContent = !enabled ? '' : near >= 0 ? label('use')+'  ·  OPEN CHEST' :
+      unarmed ? '◆  FIND A GOLD CHEST' : '';
+    this.kits.textContent = enabled ? '✚  '+state.kits+'  /  3   ·   '+ (state.cooldown > 0 ? Math.ceil(state.cooldown)+'s' :
+      device === 'touch' ? 'MEDKITS' : label('heal')+' HEAL') : '';
+    this.kits.classList.toggle('usable',hp<MAX_HEALTH && state.kits>0 && state.cooldown<=0);
   }
 
   update(zone: ReturnType<typeof stormAt>, alive: number, kills: number, x: number, z: number, yaw: number, watching: string) {
@@ -53,6 +74,12 @@ export class RoyaleHud {
     c.beginPath(); c.arc(0,0,zone.radius,0,Math.PI*2); c.stroke();
     c.strokeStyle='#fff'; c.lineWidth=1.5; c.setLineDash([4,3]);
     c.beginPath(); c.arc(0,0,zone.target,0,Math.PI*2); c.stroke(); c.setLineDash([]);
+    c.fillStyle='#ffcb4e'; c.strokeStyle='#251a14'; c.lineWidth=.9;
+    this.chests.forEach((p,i)=>{
+      if (this.opened[i]) return;
+      c.save(); c.translate(p.x,p.z); c.rotate(.7854);
+      c.fillRect(-2,-2,4,4); c.strokeRect(-2,-2,4,4); c.restore();
+    });
     c.translate(x,z); c.rotate(-yaw);
     c.beginPath(); c.moveTo(0,-10); c.lineTo(7,7); c.lineTo(0,4); c.lineTo(-7,7); c.closePath();
     c.strokeStyle='#181427'; c.lineWidth=3; c.stroke(); c.fillStyle='#ffbc42'; c.fill();

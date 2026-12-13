@@ -47,6 +47,15 @@ export function copyWeaponState(o: WeaponState, a: WeaponState): WeaponState {
   return o;
 }
 
+export function nextSlot(ws: WeaponState, start: number, step: number) {
+  let slot = start;
+  for (let i=0;i<3;i++) {
+    slot = (slot + step + 3) % 3;
+    if (slot === 2 || ws.slots[slot] !== 'knife') break;
+  }
+  return slot as WeaponState['active'];
+}
+
 export const activeDef = (ws: WeaponState): WeaponDef => WEAPONS[ws.slots[ws.active]];
 
 /** Current spread cone half-angle in degrees. */
@@ -85,11 +94,11 @@ export function tickWeapon(
   const pressed = buttons & ~prevButtons;
   // weapon switching
   let want: WeaponState['active'] | -1 = -1;
-  if (pressed & BTN.SWAP) want = ws.active === 0 ? 1 : ws.active === 1 ? 2 : 0;
+  if (pressed & BTN.SWAP) want = nextSlot(ws, ws.active, 1);
   if (pressed & BTN.SLOT1) want = 0;
   if (pressed & BTN.SLOT2) want = 1;
   if (pressed & BTN.MELEE) want = 2;
-  if (want !== -1 && want !== ws.active) {
+  if (want !== -1 && want !== ws.active && (want === 2 || ws.slots[want] !== 'knife')) {
     ws.active = want;
     ws.switchT = WEAPONS[ws.slots[want]].switchTime;
     ws.reload = 0; ws.burstLeft = 0; ws.ads = 0; ws.bloom = 0; ws.shotIndex = 0; ws.fireQueued = 0;

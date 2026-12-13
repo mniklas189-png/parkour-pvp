@@ -25,11 +25,11 @@ describe('protocol', () => {
 
   it('inputs round-trip', () => {
     const w = new Writer();
-    const cmds = [{ seq: 7, viewTick: 123.5, fwd: 1, right: -1, buttons: 0x1ff, yaw: 1.2345, pitch: -0.5 }];
+    const cmds = [{ seq: 7, viewTick: 123.5, fwd: 1, right: -1, buttons: 0xfff, yaw: 1.2345, pitch: -0.5 }];
     const r = new Reader(encodeInputs(w, cmds).slice());
     expect(r.u8()).toBe(MSG_INPUT);
     const d = decodeInputs(r);
-    expect(d[0].seq).toBe(7); expect(d[0].yaw).toBe(1.2345); expect(d[0].buttons).toBe(0x1ff); expect(d[0].fwd).toBe(1);
+    expect(d[0].seq).toBe(7); expect(d[0].yaw).toBe(1.2345); expect(d[0].buttons).toBe(0xfff); expect(d[0].fwd).toBe(1);
   });
 
   it('server rejects malformed input values', () => {
@@ -38,7 +38,7 @@ describe('protocol', () => {
     sim.pushInput(p.id, { seq: 1, viewTick: 0, fwd: NaN, right: 0, buttons: 0, yaw: 0, pitch: 0 });
     sim.pushInput(p.id, { seq: 2, viewTick: 0, fwd: 50, right: -50, buttons: 0xffff, yaw: 0, pitch: 9 });
     expect(p.queue.length).toBe(1);
-    expect(p.queue[0].fwd).toBe(1); expect(p.queue[0].right).toBe(-1); expect(p.queue[0].pitch).toBeLessThan(1.6); expect(p.queue[0].buttons).toBe(0x7ff);
+    expect(p.queue[0].fwd).toBe(1); expect(p.queue[0].right).toBe(-1); expect(p.queue[0].pitch).toBeLessThan(1.6); expect(p.queue[0].buttons).toBe(0xfff);
     // speed-hack: flooding commands can't simulate faster than real time (+3% drift tolerance + burst cap)
     const before = p.cmdsRun;
     for (let i = 3; i < 400; i++) sim.pushInput(p.id, { seq: i, viewTick: 0, fwd: 1, right: 0, buttons: 4, yaw: 0, pitch: 0 });

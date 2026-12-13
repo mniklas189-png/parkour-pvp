@@ -194,6 +194,7 @@ export class Input {
     if (b(2)) btn |= BTN.RELOAD;
     if (b(3)) btn |= BTN.SWAP;
     if (b(11)) btn |= BTN.USE;
+    if (b(13)) btn |= BTN.HEAL;
     // The pad only takes over after deliberate input: a button, or a stick pushed well past the deadzone.
     const deliberate = b(15) || b(12) || b(8) || b(9) || btn !== 0 || Math.hypot(mx, my) > 0.45 || Math.hypot(lx, ly) > 0.45;
     if (deliberate && !P.active) { P.active = true; this.padIndex = gp.index; }
@@ -266,6 +267,7 @@ export class Input {
     if (has(k.slot2)) b |= BTN.SLOT2;
     if (has(k.slot3)) b |= BTN.MELEE;
     if (has(k.use)) b |= BTN.USE;
+    if (has(k.heal)) b |= BTN.HEAL;
     if (mouse & 1) b |= BTN.FIRE;
     if (settings.toggleAds ? this.adsToggled : mouse & 4) b |= BTN.ADS;
     const sprintKey = settings.toggleSprint ? this.sprintToggled : has(k.sprint);

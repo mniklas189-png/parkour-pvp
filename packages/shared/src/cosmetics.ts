@@ -103,6 +103,9 @@ export const BLADE_MODELS = [
   { id: 'flux', name: 'Flux', tip: [-.027, .377] },
   { id: 'crescent', name: 'Crescent', tip: [-.135, .32] },
   { id: 'forklight', name: 'Forklight', tip: [-.059, .374] },
+  { id: 'raven', name: 'Raven', tip: [-.168, .301] },
+  { id: 'zenith', name: 'Zenith', tip: [0, .395] },
+  { id: 'razor', name: 'Razor', tip: [-.135, .331] },
   { id: 'shard', name: 'Shard', tip: [.034, .362] },
 ] as const;
 export const bladeModel = (id?: string) => BLADE_MODELS.find(m => m.id === id) ?? BLADE_MODELS[0];

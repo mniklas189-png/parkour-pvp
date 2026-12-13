@@ -397,7 +397,7 @@ test('Flux skins preview, persist and recolor an already loaded knife', async ({
   await page.getByRole('button', {name:/Loadout/}).click();
   await page.getByRole('button', {name:'Knife skins'}).click();
   await expect(page.locator('.flux-swatch')).toHaveCount(7);
-  for (const id of ['shard','forklight','crescent']) {
+  for (const id of ['shard','raven','zenith','razor','forklight','crescent']) {
     await page.locator('[data-id=blade-' + id + ']').click();
     await page.waitForFunction(shape => (window as any).__vr.preview?.model?.getObjectByName('blade')?.userData.shape === shape, id);
   }
@@ -468,6 +468,7 @@ test('Battle Royale hosts share a room code and launch both clients together', a
       await client.getByRole('button',{name:/Play/}).first().click();
       await client.getByRole('button',{name:/Battle Royale/}).click();
     }
+    await page.getByRole('button',{name:/Redline Canyon/}).click();
     await page.getByRole('button',{name:'Off',exact:true}).click();
     await page.getByRole('button',{name:'Create room'}).click();
     await expect(page.locator('.br-code')).toBeVisible({timeout:30000});
@@ -479,12 +480,18 @@ test('Battle Royale hosts share a room code and launch both clients together', a
     await expect(guest.locator('.br-code')).toHaveText(code,{timeout:30000});
     await expect(guest.locator('.br-member')).toHaveCount(2,{timeout:15000});
     await expect(guest.getByRole('button',{name:'Start match'})).toHaveCount(0);
+    await guest.getByRole('button',{name:'Ready up'}).click();
+    await expect(page.locator('.br-member .checked',{hasText:'READY'})).toHaveCount(1);
     await page.getByRole('button',{name:'Start match'}).click();
     for(const client of [page,guest]) {
       await client.waitForFunction(() => (window as any).__vr.session.latest?.phase === 'live',null,{timeout:35000});
       await client.evaluate(() => (window as any).__vr.resumeNow());
       await expect(client.locator('.br-status')).toContainText('2 ALIVE',{timeout:15000});
       await expect(client.locator('.br-radar canvas')).toBeVisible();
+      expect(await client.evaluate(() => {
+        const s=(window as any).__vr.session;
+        return [s.t.map.id,s.ws.active,...s.ws.slots];
+      })).toEqual(['canyon',2,'knife','knife','knife']);
     }
     await guest.close();
     await expect(page.locator('.end-res')).toContainText('LAST RUNNER STANDING',{timeout:15000});
@@ -515,5 +522,35 @@ test('Battle Royale solo starts on Caldera and eliminated players can spectate',
   await expect(page.locator('.br-watch')).toContainText('SPECTATING',{timeout:15000});
   await expect(page.locator('.br-status')).toContainText('11 ALIVE');
   await expect(page.locator('.death')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('Battle Royale opens a chest and heals on Azure Keys', async ({page},info) => {
+  const errors = await boot(page);
+  await page.getByRole('button',{name:/Play/}).first().click();
+  await page.getByRole('button',{name:/Battle Royale/}).click();
+  await page.getByRole('button',{name:/Azure Keys/}).click();
+  await page.getByRole('button',{name:/Play solo/}).click();
+  await page.evaluate(() => {
+    const app = (window as any).__vr;
+    app.resumeNow();
+    const s=app.session, sim=s.t.sim;
+    if (sim.map.id!=='haven') throw new Error('Bad map selection');
+    sim.bots.clear();
+    sim.roundT=.1;
+    const me=sim.players.get(s.t.localId);
+    Object.assign(me.mv.pos,sim.map.royale.chests[0]);
+    me.hp=70;
+  });
+  await expect(page.locator('.br-action')).toContainText('OPEN CHEST',{timeout:15000});
+  await expect(page.locator('.empty-slot')).toHaveCount(2);
+  if (info.project.name==='mobile') await page.getByRole('button',{name:'open',exact:true}).tap();
+  else await page.keyboard.press('f');
+  await expect(page.locator('.empty-slot')).toHaveCount(1,{timeout:15000});
+  await expect(page.locator('.br-kits')).toContainText('1 / 3');
+  if (info.project.name==='mobile') await page.getByText('HEAL',{exact:true}).tap();
+  else await page.keyboard.press('h');
+  await page.waitForFunction(() => (window as any).__vr.session.hp===130,null,{timeout:15000});
+  await expect(page.locator('.br-kits')).toContainText('0 / 3');
   expect(errors).toEqual([]);
 });

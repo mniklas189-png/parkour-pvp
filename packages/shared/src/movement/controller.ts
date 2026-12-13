@@ -213,7 +213,7 @@ function tryStartWallRun(world: World, s: PlayerMove, input: MoveInput): boolean
     // start
     s.state = MoveState.WallRun;
     s.wallNormal.x = wallN.x; s.wallNormal.y = 0; s.wallNormal.z = wallN.z;
-    s.wallTime = 0;
+    s.wallTime = s.wallGrace = 0;
     const vn = s.vel.x * wallN.x + s.vel.z * wallN.z;
     s.vel.x -= wallN.x * vn; s.vel.z -= wallN.z * vn;
     s.vel.y = clamp(s.vel.y, 0.6, 4);
@@ -270,7 +270,7 @@ function tryMantle(world: World, s: PlayerMove, maxH: number, vault: boolean): b
     s.events |= MEV.VAULT;
   } else {
     s.mantleDur = C.mantleBaseTime + C.mantleHeightTime * (h / maxH);
-    s.mantleExit = Math.max(hs * 0.7, 4.2);
+    s.mantleExit = Math.max(hs * .9, 4.8);
     s.events |= MEV.MANTLE;
   }
   s.crouched = false;
@@ -309,8 +309,9 @@ function doGroundJump(s: PlayerMove) {
 }
 
 /** Advance one player by one tick. */
-export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: number) {
+export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: number, pace = 1) {
   s.events = 0;
+  s.wallGrace = Math.max(0, s.wallGrace - dt);
   const pressed = input.buttons & ~s.prevButtons;
   s.prevButtons = input.buttons;
   s.yaw = input.yaw;
@@ -366,6 +367,7 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
     s.state = MoveState.Ground;
     s.airJumps = C.airJumps;
     s.hasLastWall = false;
+    s.wallGrace = 0;
     s.airTime = 0;
     // landing into a slide keeps momentum flowing
     if (wantCrouch && lenXZ(s.vel) > C.slideMinStart) startSlide(s, false);
@@ -394,13 +396,14 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
         return;
       }
       doGroundJump(s);
-    } else if (s.state === MoveState.WallRun) {
-      // wall jump
-      const n = s.wallNormal;
+    } else if (s.state === MoveState.WallRun || (s.hasLastWall && s.wallGrace > 0)) {
+      // Give a late press just past an edge the same push as a jump on the wall.
+      const n = s.state === MoveState.WallRun ? s.wallNormal : s.lastWallNormal;
+      s.wallGrace = 0;
       s.vel.x += n.x * C.wallJumpOut + wishDir.x * C.wallJumpWishBoost;
       s.vel.z += n.z * C.wallJumpOut + wishDir.z * C.wallJumpWishBoost;
       s.vel.y = C.wallJumpUp;
-      endWallRun(s, 0);
+      if (s.state === MoveState.WallRun) endWallRun(s, 0);
       s.events &= ~MEV.WALLRUN_END;
       s.events |= MEV.WALLJUMP;
       s.jumpBuffer = 0;
@@ -417,7 +420,7 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
           const nx = s.vel.x * keep + wishDir.x * hs * C.doubleJumpRedirect;
           const nz = s.vel.z * keep + wishDir.z * hs * C.doubleJumpRedirect;
           const nl = Math.hypot(nx, nz) || 1;
-          const target = Math.max(hs, C.walkSpeed * 0.8);
+          const target = Math.max(hs, C.walkSpeed * pace * .9);
           s.vel.x = (nx / nl) * target; s.vel.z = (nz / nl) * target;
         }
         s.vel.y = Math.max(s.vel.y, C.doubleJumpSpeed);
@@ -437,7 +440,7 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
       const backMul = fIn < 0 ? C.backpedalMul : 1;
       // no friction on the tick we land if a jump is queued (bunny hop) - handled by jumping above
       friction(s.vel, C.friction, C.stopSpeed, dt);
-      accelerate(s.vel, wishDir, speed * wishLen * backMul, C.groundAccel, dt);
+      accelerate(s.vel, wishDir, speed * pace * wishLen * backMul, C.groundAccel, dt);
       clipVelocity(s.vel, s.vel, s.groundNormal, 1.0);
       break;
     }
@@ -475,7 +478,7 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
       s.airTime += dt;
       s.vel.y -= C.gravity * world.gravityScale * dt;
       if (s.vel.y < -C.terminalVelocity) s.vel.y = -C.terminalVelocity;
-      airAccelerate(s.vel, wishDir, (s.sprinting ? C.sprintSpeed : C.walkSpeed) * wishLen, C.airAccel, dt);
+      airAccelerate(s.vel, wishDir, (s.sprinting ? C.sprintSpeed : C.walkSpeed) * pace * wishLen, C.airAccel, dt);
       const hs = lenXZ(s.vel);
       if (hs > C.softCap) {
         const ns = Math.max(C.softCap, hs - (hs - C.softCap) * C.softCapDrag * dt) / hs;
@@ -491,6 +494,7 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
       // follow the wall (handles curved walls / corners)
       if (!probeWall(world, s, -n.x, -n.z, C.wallRunProbe + 0.15, wallN) || wallN.x * n.x + wallN.z * n.z < 0.7) {
         endWallRun(s, 0.5);
+        s.wallGrace = .12;
         break;
       }
       n.x = wallN.x; n.z = wallN.z;
@@ -500,7 +504,7 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
       let ts = Math.hypot(tx, tz);
       if (ts < 0.01) { endWallRun(s, 1); break; }
       tx /= ts; tz /= ts;
-      const target = fIn > 0 ? C.wallRunSpeed : 0;
+      const target = fIn > 0 ? C.wallRunSpeed * pace : 0;
       ts = approach(ts, Math.max(target, Math.min(ts, C.softCap)), C.wallRunAccel * dt);
       if (fIn <= 0) ts = Math.max(0, ts - 6 * dt);
       s.vel.x = tx * ts - n.x * 0.8; s.vel.z = tz * ts - n.z * 0.8;

@@ -26,7 +26,7 @@ export async function fetchRooms(timeoutMs = 45000): Promise<RoomInfo[]> {
   } finally { clearTimeout(t); }
 }
 
-export type JoinRequest = { kind: 'create'; cfg: Partial<MatchConfig>; public: boolean } | { kind: 'join'; code: string } | { kind: 'quick'; mode?: 'duel' };
+export type JoinRequest = { kind: 'create'; cfg: Partial<MatchConfig>; public: boolean } | { kind: 'join'; code: string } | { kind: 'quick'; mode?: 'duel' | 'royale'; mapId?: string };
 
 /**
  * Connects to the authoritative server and resolves once we've been placed in a room.
@@ -54,7 +54,7 @@ export function connectOnline(name: string, loadout: [WeaponId, WeaponId], req: 
       const cos = cosmetics();
       if (req.kind === 'create') send({ t: 'create', cfg: req.cfg, public: req.public, loadout, cos });
       else if (req.kind === 'join') send({ t: 'join', code: req.code, loadout, cos });
-      else send({ t: 'quick', loadout, cos, mode: req.mode });
+      else send({ t: 'quick', loadout, cos, mode: req.mode, mapId: req.mapId });
     };
     ws.onerror = () => { clearTimeout(timer); reject(new Error('Could not reach the game server.')); };
     ws.onmessage = (ev) => {
@@ -64,7 +64,7 @@ export function connectOnline(name: string, loadout: [WeaponId, WeaponId], req: 
       if (m.t === 'welcome') {
         clearTimeout(timer);
         signal?.removeEventListener('abort', cancel);
-        resolve(new OnlineTransport(ws, m.id, m.code, m.cfg, loadout));
+        resolve(new OnlineTransport(ws, m.id, m.code, m.cfg, loadout, m.public));
       }
     };
   });
@@ -83,7 +83,7 @@ export class OnlineTransport implements Transport {
   private pingT = 0;
   private closed = false;
 
-  constructor(private ws: WebSocket, public localId: number, public roomCode: string, public cfg: MatchConfig, _loadout: [WeaponId, WeaponId]) {
+  constructor(private ws: WebSocket, public localId: number, public roomCode: string, public cfg: MatchConfig, _loadout: [WeaponId, WeaponId], public isPublic = false) {
     this.map = getMap(cfg.mapId);
     ws.onmessage = (ev) => this.onMessage(ev);
     ws.onclose = (ev) => { if (!this.closed) this.onDisconnect(ev.reason || 'Connection lost'); };
@@ -119,6 +119,7 @@ export class OnlineTransport implements Transport {
     if (this.pingT <= 0) { this.pingT = 1; this.send({ t: 'ping', c: performance.now() }); }
   }
 
+  setReady(value: boolean) { this.send({ t:'ready', value }); }
   startRoyale() { this.send({ t: 'startRoyale' }); }
   setLoadout(l: [WeaponId, WeaponId]) { this.send({ t: 'loadout', l, cos: cosmetics() }); }
   emote(e: number, fromSeq: number) { this.send({ t: 'emote', e, s: fromSeq }); }

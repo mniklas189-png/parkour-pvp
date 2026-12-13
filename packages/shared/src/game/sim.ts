@@ -7,6 +7,7 @@ import { WEAPONS, WeaponId, MAX_HEALTH, REGEN_DELAY, REGEN_RATE } from '../weapo
 import { WeaponState, newWeaponState, tickWeapon, Shot, shotDamage, HitZone } from '../weapons/system';
 import { MapDef, SpawnDef } from '../maps/types';
 import { ROYALE_COUNTDOWN, ROYALE_SECONDS, stormAt } from './royale';
+import { nearbyChest, equipLoot, rollLoot, knifeOnly, KIT_LIMIT, KIT_HEALTH } from './loot';
 import { rayVsPlayer } from './hitbox';
 import {
   MatchConfig, PlayerEntity, SimEvent, EvType, InputCmd, Snapshot, NetPlayer, RosterEntry, Phase,
@@ -51,7 +52,7 @@ export function simulateCmd(world: World, mv: PlayerMove, ws: WeaponState, cmd: 
     fwd *= m; right *= m;
   }
   const prev = mv.prevButtons;
-  movePlayer(world, mv, { fwd, right, buttons, yaw: cmd.yaw, pitch: cmd.pitch }, DT);
+  movePlayer(world, mv, { fwd, right, buttons, yaw: cmd.yaw, pitch: cmd.pitch }, DT, ws.active === 2 ? MOVE.knifeSpeed : 1);
   tmp.x = mv.pos.x; tmp.y = mv.pos.y + eyeHeight(mv); tmp.z = mv.pos.z;
   tickWeapon(ws, mv, buttons, prev, DT, tmp, seed, infiniteAmmo, shots);
 }
@@ -118,8 +119,10 @@ export class GameSim {
   private nextId = 1;
   private shots: Shot[] = [];
 
+  readonly opened: number[];
   constructor(map: MapDef, cfg: MatchConfig) {
     this.map = map;
+    this.opened = Array(cfg.mode === 'royale' ? map.royale?.chests.length ?? 0 : 0).fill(0);
     this.cfg = { ...cfg };
     this.world = new World(map.brushes, map.gravityScale);
     this.timeLeft = cfg.timeLimit;
@@ -189,7 +192,7 @@ export class GameSim {
     const p: PlayerEntity = {
       id, name, team, isBot: !!opts.isBot, isDummy: !!opts.isDummy,
       mv: newPlayerMove(), ws: newWeaponState(loadout[0], loadout[1]), loadout,
-      hp: MAX_HEALTH, alive: false, respawnT: 0, lastHurtT: -99, protectT: 0,
+      kits: 0, healReady: 0, hp: MAX_HEALTH, alive: false, respawnT: 0, lastHurtT: -99, protectT: 0,
       kills: 0, deaths: 0, score: 0, shots: 0, hits: 0, heads: 0, damage: 0, streak: 0,
       queue: [], lastCmd: { fwd: 0, right: 0, buttons: 0, yaw: 0, pitch: 0, seq: 0, viewTick: 0 },
       credits: 4, cmdsRun: 0, ack: 0, seed: (id * 2654435761) >>> 0, ping: 0,
@@ -286,7 +289,7 @@ export class GameSim {
     if (!Number.isFinite(cmd.fwd) || !Number.isFinite(cmd.right) || !Number.isFinite(cmd.yaw) || !Number.isFinite(cmd.pitch)) return;
     cmd.fwd = clamp(cmd.fwd, -1, 1); cmd.right = clamp(cmd.right, -1, 1);
     cmd.pitch = clamp(cmd.pitch, -1.56, 1.56);
-    cmd.buttons &= 0x7ff;
+    cmd.buttons &= 0xfff;
     p.queue.push(cmd);
     // bound input latency: keep the freshest commands, drop the oldest backlog
     while (p.queue.length > MAX_QUEUE) p.queue.shift();
@@ -356,7 +359,7 @@ export class GameSim {
         if (p.respawnT <= 0 && this.phase !== 'ended' && (!this.isDuel || this.duelists().length < 2)) this.spawn(p);
       } else {
         p.protectT = Math.max(0, p.protectT - DT);
-        if (this.time - p.lastHurtT > REGEN_DELAY && p.hp < MAX_HEALTH) p.hp = Math.min(MAX_HEALTH, p.hp + REGEN_RATE * DT);
+        if (this.cfg.mode !== 'royale' && this.time - p.lastHurtT > REGEN_DELAY && p.hp < MAX_HEALTH) p.hp = Math.min(MAX_HEALTH, p.hp + REGEN_RATE * DT);
       }
     }
     // lag-compensation history
@@ -376,6 +379,24 @@ export class GameSim {
       this.resetTrial(p);
       p.mv.prevButtons |= BTN.USE;
       return;
+    }
+    if (!frozen && this.cfg.mode === 'royale' && this.map.royale) {
+      const pressed = cmd.buttons & ~p.mv.prevButtons;
+      if (pressed & BTN.USE) {
+        const index = nearbyChest(this.world, p.mv.pos, this.map.royale.chests, this.opened);
+        if (index >= 0) {
+          this.opened[index] = p.id;
+          equipLoot(p.ws, rollLoot(p.ws));
+          p.kits = Math.min(KIT_LIMIT, p.kits+1);
+          this.stopEmote(p);
+        }
+      }
+      if ((pressed & BTN.HEAL) && p.kits && p.hp < MAX_HEALTH && this.time >= p.healReady) {
+        p.kits--;
+        p.hp = Math.min(MAX_HEALTH, p.hp + KIT_HEALTH);
+        p.healReady = this.time + 4;
+        this.stopEmote(p);
+      }
     }
     this.shots.length = 0;
     this.emoteCmd(p, cmd, false);
@@ -530,6 +551,7 @@ export class GameSim {
   }
 
   restart() {
+    this.opened.fill(0);
     this.phase = this.cfg.mode === 'royale' ? 'warmup' : 'live';
     this.roundT = 0;
     this.timeLeft = this.cfg.timeLimit;
@@ -587,10 +609,11 @@ export class GameSim {
     Object.assign(mv, newPlayerMove());
     mv.prevButtons = keepPrev;
     mv.pos.x = s.p[0]; mv.pos.y = s.p[1] + 0.05; mv.pos.z = s.p[2];
-    mv.yaw = this.cfg.mode === 'trial' || this.cfg.mode === 'duel' ? (s.yaw * Math.PI) / 180 : spawnYaw(this.world, s);
+    mv.yaw = this.cfg.mode === 'trial' || this.cfg.mode === 'royale' || this.cfg.mode === 'duel' ? (s.yaw * Math.PI) / 180 : spawnYaw(this.world, s);
     // nudge out of solids / other players
     if (this.world.testBox(mv.pos, HULL_MINS, hullMax(mv))) mv.pos.y += 0.5;
-    p.ws = newWeaponState(p.loadout[0], p.loadout[1]);
+    p.kits = p.healReady = 0;
+    p.ws = this.cfg.mode === 'royale' ? knifeOnly() : newWeaponState(p.loadout[0], p.loadout[1]);
     p.hp = MAX_HEALTH;
     p.alive = true;
     p.protectT = this.cfg.mode === 'ffa' || this.cfg.mode === 'tdm' ? SPAWN_PROTECT : 0;
@@ -667,6 +690,7 @@ export class GameSim {
     for (const p of this.players.values()) players.push(this.netPlayer(p));
     return {
       tick: this.tick, phase: this.phase, timeLeft: this.timeLeft, roundT: this.roundT, teamScores: [this.teamScores[0], this.teamScores[1]], players,
+      loot: this.opened.length ? {opened: this.opened.slice(), kits: me?.kits ?? 0, cooldown: Math.max(0,(me?.healReady ?? 0)-this.time)} : undefined,
       you: me ? { id: me.id, ack: me.ack, mv: me.mv, ws: me.ws, hp: me.hp, alive: me.alive, respawnT: me.respawnT } : undefined,
       events,
     };
@@ -677,7 +701,7 @@ export class GameSim {
     for (const p of this.players.values()) {
       if (p.isDummy) continue;
       const fin: Partial<Record<WeaponId, string>> = {};
-      for (const w of p.loadout) if (p.cos.fin[w]) fin[w] = p.cos.fin[w];
+      for (const w of this.cfg.mode === 'royale' ? p.ws.slots : p.loadout) if (p.cos.fin[w]) fin[w] = p.cos.fin[w];
       // The permanent third slot isn't part of the selected two-weapon loadout.
       if (p.cos.fin.knife) fin.knife = p.cos.fin.knife;
       out.push({ id: p.id, name: p.name, team: p.team, kills: p.kills, deaths: p.deaths, score: p.score, ping: p.ping, bot: p.isBot, placement: p.placement, skin: p.cos.skin, blade: p.cos.blade, fin });

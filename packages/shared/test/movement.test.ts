@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { World, BF, newPlayerMove, BTN, MoveState, MEV, MOVE, movePlayer } from '../src';
+import { simulateCmd, newWeaponState, World, BF, newPlayerMove, BTN, MoveState, MEV, MOVE, movePlayer } from '../src';
 import { floor, box, spawn, inp, run, hspeed, DT } from './helpers';
 
 const J = BTN.JUMP, S = BTN.SPRINT, C = BTN.CROUCH;
@@ -264,5 +264,30 @@ describe('parkour transitions', () => {
     expect(s.events & MEV.PAD).toBeTruthy();
     expect(s.airJumps).toBe(MOVE.airJumps);
     expect(s.vel.y).toBeGreaterThan(15);
+  });
+});
+
+describe('parkour momentum', () => {
+  it('reaches the fastest sprint with the knife equipped', () => {
+    const world=new World([floor(400)]);
+    for (const slot of [0,1,2] as const) {
+      const mv=spawn(world), ws=newWeaponState('kestrel','p9');
+      ws.active=slot;
+      for(let seq=1;seq<=90;seq++) simulateCmd(world,mv,ws,{...inp(1,0,S),seq,viewTick:seq},1,false,false,[]);
+      expect(hspeed(mv)).toBeCloseTo(MOVE.sprintSpeed*(slot===2?1.17:1),1);
+    }
+  });
+
+  it('lets you jump for a short time after running off the end of a wall', () => {
+    const w = new World([floor(400), box(-1.5, 0, -4, 1, 10, 28)]);
+    const s = spawn(w,-.3,0,0);
+    run(w,s,60,()=>inp(1,0,S));
+    for(let i=0;i<120 && !s.wallGrace;i++) movePlayer(w,s,inp(1,-.2,S|(i===0?J:0)),DT);
+    expect(s.wallGrace).toBeGreaterThan(0);
+    run(w,s,3,()=>inp(1,0,S));
+    movePlayer(w,s,inp(1,0,J|S),DT);
+    expect(s.events & MEV.WALLJUMP).toBeTruthy();
+    expect(s.wallGrace).toBe(0);
+    expect(s.vel.x).toBeGreaterThan(0);
   });
 });

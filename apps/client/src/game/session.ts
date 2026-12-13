@@ -1,3 +1,4 @@
+import { chestField } from '../render/chests';
 import { stormWall } from '../render/worlds';
 import { runnerSilhouette } from '../render/runner';
 import { scenery, checkpointMarker } from '../render/scenery';
@@ -6,7 +7,7 @@ import {
   World, PlayerMove, WeaponState, InputCmd, Snapshot, NetPlayer, RosterEntry, EvType, SimEvent, Shot,
   newPlayerMove, newWeaponState, copyPlayerMove, copyWeaponState, simulateCmd, eyeHeight, WEAPONS, WEAPON_IDS,
   MoveState, MEV, BTN, DEG, clamp, lenXZ, MOVE, MAX_HEALTH, newTrace, MASK_SHOT, currentSpread, activeDef, HitZone, WeaponId,
-  stormAt, bladeModel, inputFrozen, EMOTES, EMOTE_COOLDOWN, emoteCancelled,
+  nearbyChest, knifeOnly, nextSlot, stormAt, bladeModel, inputFrozen, EMOTES, EMOTE_COOLDOWN, emoteCancelled,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
@@ -73,6 +74,7 @@ export class GameSession {
   respawnT = 0;
   private killerId = -1;
   private storm?: ReturnType<typeof stormWall>;
+  private updateChests?: ReturnType<typeof chestField>;
   private nextRadar = 0;
   private spectator?: NetPlayer;
   // camera feel
@@ -103,6 +105,7 @@ export class GameSession {
     this.mapGroup = buildMapMeshes(map, this.world, this.mats, shadows);
     this.decor = scenery(map);
     if (t.cfg.mode === 'royale') {
+      if (map.royale) this.updateChests = chestField(this.decor, map.royale.chests);
       this.storm = stormWall();
       this.decor.add(this.storm);
     }
@@ -114,7 +117,7 @@ export class GameSession {
     this.vm.attachTo(r.vmScene);
     this.vm.compact = IS_TOUCH;
     this.fx.density = settings.quality === 'low' ? 0.5 : 1;
-    this.ws = newWeaponState(settings.loadout[0] as WeaponId, settings.loadout[1] as WeaponId);
+    this.ws = t.cfg.mode === 'royale' ? knifeOnly() : newWeaponState(settings.loadout[0] as WeaponId, settings.loadout[1] as WeaponId);
     this.vm.preload(WEAPON_IDS);
     t.onSnapshot = (s) => this.onSnapshot(s);
     t.onRoster = (list) => {
@@ -155,7 +158,18 @@ export class GameSession {
 
   // ---------------------------------------------------------------- snapshots
   private onSnapshot(s: Snapshot) {
+    const previous = this.latest?.loot;
     this.latest = s;
+    if (s.loot && previous && s.you && s.phase === 'live') {
+      if (s.loot.opened.some((id,i)=>id === this.t.localId && !previous.opened[i])) {
+        const ws = s.you.ws;
+        this.hud.notice(WEAPONS[ws.slots[ws.active]].name + (s.loot.kits > previous.kits ? '  ·  +1 MEDKIT' : '  ·  MEDKITS FULL'));
+        audio.play('cp', .8, 1.2, 'ui');
+      } else if (s.loot.kits < previous.kits) {
+        this.hud.notice('MEDKIT USED');
+        audio.play('cp', .65, .9, 'ui');
+      }
+    }
     if (s.tick > this.latestTick) this.latestTick = s.tick;
     if (Math.abs(this.clockTick - s.tick) > 12) this.clockTick = s.tick;
     else this.clockTick += (s.tick - this.clockTick) * 0.08;
@@ -324,7 +338,7 @@ export class GameSession {
   private pendingSlot = -1;
   selectSlot(slot: number) {
     if (this.paused || this.ended || !this.alive || this.wheelOpen || this.frozenNow()) return;
-    if (slot >= 0 && slot < this.ws.slots.length) this.pendingSlot = slot;
+    if (slot >= 0 && slot < this.ws.slots.length && (slot === 2 || this.ws.slots[slot] !== 'knife')) this.pendingSlot = slot;
   }
   scroll(step: number) {
     if (this.wheelOpen) {
@@ -333,7 +347,7 @@ export class GameSession {
       this.highlight((start + step + WHEEL_SIZE) % WHEEL_SIZE);
     } else {
       const current = this.pendingSlot < 0 ? this.ws.active : this.pendingSlot;
-      this.selectSlot((current + step + this.ws.slots.length) % this.ws.slots.length);
+      this.selectSlot(nextSlot(this.ws, current, Math.sign(step)));
     }
   }
   openWheel() {
@@ -425,6 +439,7 @@ export class GameSession {
   private updateRoyale(dt: number) {
     const s = this.latest, wall = this.storm!;
     if (!s) return;
+    if (s.loot) this.updateChests?.(s.loot.opened,dt,this.time,settings.reduceMotion);
     wall.visible = s.phase === 'live';
     this.hud.root.classList.toggle('spectating', !this.alive && wall.visible);
     if (!wall.visible) this.hud.royale.root.classList.add('hidden');
@@ -432,7 +447,7 @@ export class GameSession {
       const n = Math.ceil(s.roundT);
       if (n !== this.duelCount) audio.play('ready', 1, 1 + (5-n)*.12, 'ui');
       this.duelCount = n;
-      this.hud.duelClock(s.roundT, 0, 'CALDERA', s.players.length + ' RUNNERS', 'ONE LIFE', true);
+      this.hud.duelClock(s.roundT, 0, this.t.map.name, s.players.length + ' RUNNERS', 'FIND A CHEST', true);
     } else if (s.phase !== 'live') {
       this.duelCount = this.goT = 0;
       this.hud.duelClock(-1);
@@ -450,6 +465,11 @@ export class GameSession {
       this.nextRadar = this.time + .06;
       const me = this.roster.get(this.t.localId);
       const target = this.alive ? undefined : this.spectator;
+      if (s.loot && this.t.map.royale) {
+        const near = nearbyChest(this.world, this.mv.pos, this.t.map.royale.chests, s.loot.opened);
+        this.hud.royale.loot(s.loot, near, this.ws.slots[0] === 'knife' && this.ws.slots[1] === 'knife',
+          this.alive && !this.wheelOpen, this.input.device, this.hp);
+      }
       const watching = target ? (me?.placement ? '#' + me.placement + '  ·  ' : '') + 'SPECTATING ' + this.nameOf(target.id) : '';
       this.hud.royale.update(zone, s.players.filter(p => p.flags & 1).length, me?.kills ?? 0,
         target?.x ?? this.mv.pos.x, target?.z ?? this.mv.pos.z, target?.yaw ?? this.viewYaw, watching);

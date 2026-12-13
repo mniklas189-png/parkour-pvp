@@ -38,7 +38,7 @@ const MODE_INFO: Record<string, { name: string; desc: string; icon: string }> = 
   range: { name: 'Practice Range', desc: 'Targets at marked distances and a full movement course.', icon: ICONS.gun },
 };
 
-const MAP_KIND: Record<string, string> = { caldera: 'ALPINE VALLEY', urban: 'URBAN DISTRICT', industrial: 'INDUSTRIAL COMPLEX', arena: 'FUTURISTIC ARENA', range: 'TRAINING', crucible: 'DUEL ARENA', afterglow: 'SKY STATION', sunfall: 'HILLTOP GARDENS', orbit: 'LOW GRAVITY', riptide: 'SHIPWRECK LAGOON' };
+const MAP_KIND: Record<string, string> = { canyon: 'DESERT TRESTLES', haven: 'TROPICAL ISLANDS', caldera: 'ALPINE VALLEY', urban: 'URBAN DISTRICT', industrial: 'INDUSTRIAL COMPLEX', arena: 'FUTURISTIC ARENA', range: 'TRAINING', crucible: 'DUEL ARENA', afterglow: 'SKY STATION', sunfall: 'HILLTOP GARDENS', orbit: 'LOW GRAVITY', riptide: 'SHIPWRECK LAGOON' };
 const RARITY_COLOR: Record<string, string> = { common: '#9aa0a8', rare: '#7a9cc0', epic: '#b48ad6', legendary: '#e0a84a' };
 function keyLabel(code: string) { return code.replace(/^Key|^Digit/, '').replace('ControlLeft', 'L-CTRL').replace('ControlRight', 'R-CTRL').replace('ShiftLeft', 'L-SHIFT').replace('ShiftRight', 'R-SHIFT').replace('AltLeft', 'L-ALT').replace('Space', 'SPACE').toUpperCase(); }
 
@@ -329,7 +329,7 @@ export class App {
         tile('06', 'Quick Match', 'Jump into the busiest public lobby.', ICONS.play, 'PUBLIC', () => this.startOnline({ kind: 'quick' })),
         tile('07', 'Quick 1v1', 'Find a real opponent. Explore the arena while you wait. First to five rounds wins.', ICONS.duel, 'UNRANKED', () => this.startOnline({ kind: 'quick', mode: 'duel' })),
         tile('08', 'Server Browser', 'Pick a public room by mode and map.', ICONS.globe, 'BROWSE', () => this.go(this.browserMenu)),
-        tile('09', 'Battle Royale', 'Last runner standing in Caldera. Create a room, join by code or play solo.', ICONS.target, 'UP TO 12 · ONE LIFE', () => this.go(this.royaleMenu)),
+        tile('09', 'Battle Royale', 'Loot gold chests and outrun the storm. Play solo, online or by code.', ICONS.target, 'UP TO 12 · ONE LIFE', () => this.go(this.royaleMenu)),
         tile('10', 'Private Match', 'Create a room and share the code with friends.', ICONS.copy, 'ROOM CODES', () => this.go(this.privateMenu)),
       ),
     );
@@ -416,10 +416,16 @@ export class App {
       try {
         const rooms = await fetchRooms();
         clear(list);
-        list.appendChild(h('div', { class: 'list-row head' }, h('span', null, 'Room'), h('span', null, 'Mode'), h('span', null, 'Map'), h('span', null, 'Players')));
-        if (!rooms.length) list.appendChild(h('div', { class: 'empty' }, 'No public rooms right now. Create one from Private Match.'));
-        for (const r of rooms) list.appendChild(h('button', { class: 'list-row click', style: 'width:100%;text-align:left', onclick: () => this.startOnline({ kind: 'join', code: r.code }) },
-          h('span', null, r.code), h('span', null, MODE_INFO[r.mode]?.name ?? r.mode), h('span', null, getMap(r.mapId).name), h('span', { class: 'mono' }, `${r.humans} / ${r.max}  (+${r.players - r.humans} bots)`)));
+        if (!rooms.length) list.appendChild(h('div', { class: 'empty' }, 'No public rooms yet. Start one with Find public lobby in Battle Royale or create a public match.'));
+        for (const r of rooms.sort((a,b) => Number(b.joinable) - Number(a.joinable) || b.humans - a.humans)) {
+          const map = getMap(r.mapId);
+          const locked = !r.joinable;
+          list.appendChild(h('button', { class: 'room-row', disabled: locked, onclick: () => this.startOnline({ kind: 'join', code: r.code }) },
+            h('i', { style: this.mapCover(map.id) }),
+            h('div', null, h('b', null, map.name), h('small', null, MODE_INFO[r.mode]?.name ?? r.mode, '  ·  ', r.code)),
+            h('div', null, r.humans + ' / ' + r.max, h('small', null, (r.players-r.humans) + ' bots')),
+            h('strong', null, locked ? r.humans >= r.max ? 'Full' : 'In game' : 'Join →')));
+        }
       } catch {
         clear(list);
         list.appendChild(h('div', { class: 'empty' }, 'Server unreachable. It may be asleep or offline — try Refresh, or play offline.'));
@@ -446,31 +452,43 @@ export class App {
     return h('div', { class: 'row' }, code, h('button', { class: 'btn primary', onclick: join }, 'Join'));
   }
 
+  private brSetup = this.savedSetup('royale', { mode: 'royale', mapId: ROYALE_MAP as string });
+
+  private mapCover(id: string) {
+    return '--cover:url("' + import.meta.env.BASE_URL + 'maps/' + id + '.webp")';
+  }
+
   private royaleMenu(): HTMLElement {
-    const cfg: MatchConfig = { mode: 'royale', mapId: ROYALE_MAP, bots: this.royaleFill,
+    const map = getMap(this.brSetup.mapId);
+    const cfg: MatchConfig = { mode: 'royale', mapId: map.id, bots: this.royaleFill,
       botSkill: 1, timeLimit: ROYALE_SECONDS, scoreLimit: 0 };
     return this.sub('Battle Royale', 'Play / Battle Royale',
       h('div', { class: 'br-setup' },
-        h('div', { class: 'br-cover' },
-          h('span', { class: 'mono' }, 'ALPINE VALLEY   /   192 × 192 M'),
-          h('b', null, 'CALDERA'),
-          h('p', null, 'One life. Stay inside the shrinking circle. The last runner wins.')),
+        h('div', { class: 'br-cover', style: this.mapCover(map.id) },
+          h('span', { class: 'mono' }, '12 RUNNERS   /   1 LIFE   /   192 × 192 M'),
+          h('b', null, map.name),
+          h('p', null, 'Start with your knife. Open gold chests for guns and medkits. Stay inside the circle and be the last runner standing.'),
+          h('div',{class:'br-maps'},Object.values(MAPS).filter(m => m.royale).map(m =>
+            h('button',{style:this.mapCover(m.id),'aria-pressed':String(m.id===map.id),onclick:()=>{
+              this.brSetup.mapId=m.id;
+              this.saveSetup('royale',this.brSetup);
+              this.render();
+            }},m.name)))),
         h('div', { class: 'br-options' },
-          h('div', { class: 'h2' }, 'Join with a code'), this.joinCode(),
+          h('button', { class: 'btn primary', onclick: () => this.startOnline({ kind: 'quick', mode:'royale', mapId:map.id }) }, 'Find public lobby'),
+          h('button', { class: 'btn', onclick: () => this.startLocal({ ...cfg, bots: ROYALE_MAX - 1 }) }, 'Play solo · 11 bots'),
           h('div', { class: 'h2' }, 'Host a private room'),
-          h('p', null, 'Share the code in the lobby and start when everyone is ready. Friends replace bots as they join.'),
           h('div', { class: 'br-fill' }, 'Fill with bots up to',
             this.seg([[0,'Off'],[4,'4'],[8,'8'],[12,'12']], this.royaleFill, n => this.royaleFill = n)),
-          h('button', { class: 'btn primary', onclick: () => this.startOnline({ kind: 'create', cfg, public: false }) }, 'Create room'),
-          h('div', { class: 'h2' }, 'Offline'),
-          h('button', { class: 'btn', onclick: () => this.startLocal({ ...cfg, bots: ROYALE_MAX - 1 }) }, 'Play solo · 11 bots'))));
+          h('button', { class: 'btn', onclick: () => this.startOnline({ kind: 'create', cfg, public: false }) }, 'Create room'),
+          h('div', { class: 'h2' }, 'Join with a code'), this.joinCode())));
   }
 
   private syncRoyaleLobby(s: GameSession) {
     const snap = s.latest;
     const open = this.stack[0] === this.royaleLobby;
     if (!snap || (snap.phase === 'warmup' && snap.roundT === 0)) {
-      const key = [...s.roster.keys()].join(',');
+      const key = [...s.roster.values()].map(p => p.id + '/' + p.ready).join(',');
       if (open && key === this.lobbyKey) return;
       this.lobbyKey = key;
       if (!open) {
@@ -496,6 +514,8 @@ export class App {
     const players = [...s.roster.values()];
     const humans = players.filter(p => !p.bot).sort((a,b) => a.id-b.id);
     const host = humans[0]?.id;
+    const ready = s.roster.get(s.t.localId)?.ready;
+    const bots = players.filter(p => p.bot);
     const copy = async (invite: boolean) => {
       const link = new URL(location.href);
       link.searchParams.set('room', code);
@@ -504,22 +524,25 @@ export class App {
         this.toast(invite ? 'Invite link copied' : 'Room code copied');
       } catch { this.toast('Share this room code · ' + code); }
     };
-    return h('div', { class: 'screen br-lobby' },
+    return h('div', { class: 'screen br-lobby', style: this.mapCover(s.t.map.id) },
       h('div', {class:'br-panel'},
         h('div', { class: 'br-host' },
-          h('div', { class: 'mono' }, 'BATTLE ROYALE   /   CALDERA'),
+          h('div', { class: 'mono' }, (s.t.isPublic ? 'PUBLIC' : 'PRIVATE') + '   /   ' + s.t.map.name.toUpperCase()),
           h('h2', null, 'Room code'), h('strong', {class:'br-code'}, code),
           h('div', {class:'row'},h('button', {class:'btn small', onclick:()=>copy(false)},'Copy code'),
             h('button', {class:'btn small', onclick:()=>copy(true)},'Copy invite')),
-          h('p', null, 'Friends can enter this code in Play → Battle Royale. Joining closes at countdown.'),
+          h('p', null, 'Share the code to invite friends. They take bot slots as they join. The host starts the countdown.'),
           h('div', {class:'row'}, host === s.t.localId
             ? h('button', { class:'btn primary', disabled:players.length < 2, onclick:()=>s.t.startRoyale?.() }, players.length < 2 ? 'Waiting for players' : 'Start match')
-            : h('span', {class:'mono'}, 'WAITING FOR HOST'),
+            : h('button', {class:'btn primary',onclick:()=>s.t.setReady?.(!ready)}, ready ? 'Ready ✓' : 'Ready up'),
             h('button',{class:'btn', onclick:()=>this.leave()},'Leave'))),
         h('div', {class:'br-roster'},
-          h('div',{class:'mono'}, humans.length + ' / ' + ROYALE_MAX + ' PLAYERS   ·   ' + (players.length-humans.length) + ' BOTS'),
-          ...players.map(p=>h('div', {class: 'br-member' + (p.id === s.t.localId ? ' me' : '')},
-            h('b',null,p.name), h('span',{class:'mono'},p.bot ? 'BOT' : p.id===host ? 'HOST' : 'READY'))))));
+          h('div',{class:'mono'}, humans.length + ' / ' + ROYALE_MAX + ' PLAYERS   ·   ' + bots.length + ' BOTS'),
+          ...[...humans,...bots].map(p=>h('div', {class: 'br-member' + (p.id === s.t.localId ? ' me' : '')},
+            h('i',null,p.bot ? 'AI' : p.name[0]?.toUpperCase()),
+            h('b',null,p.name, p.id === s.t.localId ? ' (you)' : ''),
+            h('span',{class:'mono' + (p.ready || p.id === host ? ' checked' : '')},
+              p.bot ? 'BOT' : p.id===host ? 'HOST' : p.ready ? 'READY' : 'WAITING'))))));
   }
 
   private privateMenu(): HTMLElement {
@@ -875,7 +898,7 @@ export class App {
         break;
       }
       case 'keys': {
-        const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['slot3', 'Knife'], ['inspect', 'Inspect weapon'], ['emote', 'Emote wheel'], ['chat', 'Chat'], ['use', 'Restart trial'], ['scoreboard', 'Scoreboard']];
+        const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['slot3', 'Knife'], ['inspect', 'Inspect weapon'], ['emote', 'Emote wheel'], ['chat', 'Chat'], ['use', 'Open chest / restart trial'], ['heal', 'Use medkit'], ['scoreboard', 'Scoreboard']];
         const counts = new Map<string, number>();
         for (const [k] of names) counts.set(settings.keys[k], (counts.get(settings.keys[k]) ?? 0) + 1);
         const risky = names.filter(([k]) => RISKY_KEYS.has(settings.keys[k]));

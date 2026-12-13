@@ -86,6 +86,32 @@ describe('server', () => {
     await c.until(() => c.json.some((m) => m.t === 'error'));
   });
 
+  it('matches public Battle Royale by map, relays readiness and locks the live room', async () => {
+    const host=new TestClient(), guest=new TestClient(), other=new TestClient();
+    const join=async (c: TestClient,mapId:string)=>{
+      c.send({t:'hello', name:'Runner', version:PROTOCOL_VERSION});
+      c.send({t:'quick', mode:'royale', mapId, loadout:['kestrel','p9']});
+      await c.until(()=>!!c.code && !!c.snaps.length);
+      expect(c.snaps[0].you?.ws.slots).toEqual(['knife','knife','knife']);
+      expect(c.snaps[0].players).toHaveLength(12);
+    };
+    try {
+      await Promise.all([host.open(),guest.open(),other.open()]);
+      await join(host,'haven');
+      await join(other,'canyon');
+      await join(guest,'haven');
+      expect(guest.code).toBe(host.code);
+      expect(other.code).not.toBe(host.code);
+      guest.send({t:'ready',value:true});
+      await host.until(()=>host.json.some(m=>m.t==='roster' && m.list.some((p:any)=>p.id===guest.id && p.ready)));
+      host.send({t:'startRoyale'});
+      await guest.until(()=>guest.snaps.some(s=>s.roundT>0));
+      const {rooms}=await (await fetch(`http://localhost:${PORT}/rooms`)).json();
+      expect(rooms.find((r:any)=>r.code===host.code)).toMatchObject({mapId:'haven',joinable:false,humans:2});
+      expect(rooms.find((r:any)=>r.code===other.code)).toMatchObject({mapId:'canyon',joinable:true,humans:1});
+    } finally { for (const c of [host,guest,other]) c.ws.close(); }
+  },15000);
+
   it('quick 1v1 pairs two players in a two-slot room, without bots, and relays skins', async () => {
     const a = new TestClient(), b = new TestClient();
     await Promise.all([a.open(), b.open()]);

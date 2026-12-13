@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GameSim, MAPS, ROYALE_SECONDS, stormAt, EvType } from '@vr/shared';
+import { World, newTrace, v3, MASK_SHOT, nearbyChest, nextSlot, BTN, Reader, Writer, encodeSnapshot, decodeSnapshot, GameSim, MAPS, ROYALE_SECONDS, stormAt, EvType } from '@vr/shared';
 import { Room, sanitizeCfg, type Client } from '../../apps/server/src/room';
 
 const config = sanitizeCfg({mode:'royale', mapId:'arena', scoreLimit:99, bots:0});
@@ -80,4 +80,75 @@ describe('Battle Royale', () => {
     expect(room.sim.phase).toBe('ended');
     expect(room.sim.roster().map(r=>r.placement)).toEqual([1,2,3,4,5,6,7,8,9,10,11]);
   }, 15000);
+});
+
+describe('Battle Royale loot', () => {
+  for (const map of Object.values(MAPS).filter(m=>m.royale)) {
+    it(map.name + ' has grounded chests and a visible first chest for each spawn', () => {
+      const world = new World(map.brushes), trace = newTrace();
+      const chests = map.royale!.chests;
+      for (const c of chests) {
+        world.trace(trace,v3(c.x,c.y+.1,c.z),v3(c.x,c.y-.32,c.z),v3(-.5,0,-.5),v3(.5,.94,.5),MASK_SHOT);
+        expect(trace.startSolid).toBeFalsy();
+        expect(trace.fraction).toBeLessThan(1);
+        expect(Math.abs(trace.end.y-c.y)).toBeLessThan(.07);
+      }
+      map.spawns.forEach(({p:[x,y,z],yaw},i)=>{
+        const angle=yaw*Math.PI/180;
+        expect(nearbyChest(world,v3(x-2*Math.sin(angle),y,z-2*Math.cos(angle)),chests,[])).toBe(i);
+      });
+    });
+
+    it(map.name + ' bots collect their own loot after the countdown', () => {
+      const sim = new GameSim(map, sanitizeCfg({...config,mapId:map.id}));
+      for (let i=0;i<12;i++) sim.addBot();
+      sim.startRoyale();
+      for (let i=0;i<290;i++) sim.step();
+      expect(sim.opened.every(id=>!id)).toBe(true);
+      for (let i=0;i<300;i++) sim.step();
+      expect(new Set(sim.opened.filter(Boolean)).size).toBe(12);
+    });
+  }
+
+  it('resolves simultaneous claims once, replicates loot, heals, and resets', () => {
+    const {sim,runners:[a,b]}=game();
+    const input = (buttons:number, both=false)=>{
+      for (const p of both?[a,b]:[a]) sim.pushInput(p.id,{
+        seq:p.ack+1,viewTick:sim.tick,fwd:0,right:0,buttons,yaw:0,pitch:0,
+      });
+      sim.step();
+    };
+    input(BTN.SLOT1|BTN.USE);
+    expect(a.ws.active).toBe(2);
+    expect(nextSlot(a.ws,2,1)).toBe(2);
+    input(0);
+    const chests=sim.map.royale!.chests;
+    for(const p of [a,b]) Object.assign(p.mv.pos,chests[0]);
+    input(BTN.USE,true);
+    expect(sim.opened[0]).toBe(a.id);
+    expect(b.kits).toBe(0);
+    expect(a.kits).toBe(1);
+    expect(a.ws.active).not.toBe(2);
+    expect(nextSlot(a.ws,a.ws.active,1)).toBe(2);
+    input(BTN.HEAL);
+    expect(a.kits).toBe(1);
+    Object.assign(a.mv.pos,chests[1]);
+    input(BTN.USE);
+    expect(a.ws.slots.filter(id=>id==='knife')).toHaveLength(1);
+    a.hp=30;
+    input(BTN.HEAL);
+    expect(a.hp).toBe(90);
+    input(0); input(BTN.HEAL);
+    expect(a.hp).toBe(90);
+    const reader=new Reader(encodeSnapshot(new Writer(),sim.snapshotFor(a.id,[])).slice());
+    reader.u8();
+    const decoded=decodeSnapshot(reader);
+    expect(decoded.loot).toMatchObject({kits:1,opened:sim.opened});
+    expect(decoded.loot!.cooldown).toBeGreaterThan(3);
+    expect(decoded.you!.ws.slots).toEqual(a.ws.slots);
+    sim.restart();
+    expect(sim.opened.every(id=>!id)).toBe(true);
+    expect(a.kits).toBe(0);
+    expect(a.ws.slots).toEqual(['knife','knife','knife']);
+  });
 });

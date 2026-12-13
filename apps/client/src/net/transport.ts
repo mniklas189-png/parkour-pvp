@@ -9,6 +9,8 @@ export interface Transport {
   roomCode?: string;
   /** Local transports expose the authoritative sim (used for nav debug & offline helpers). */
   sim?: GameSim;
+  isPublic?: boolean;
+  setReady?(value: boolean): void;
   startRoyale?(): void;
   sendInput(cmd: InputCmd): void;
   setLoadout(l: [WeaponId, WeaponId]): void;

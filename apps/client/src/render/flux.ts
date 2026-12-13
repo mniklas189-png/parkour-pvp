@@ -57,7 +57,47 @@ export function fluxKnife(firstPerson: boolean, shape = 'flux') {
       }
     }
   }
-  if (shape === 'crescent') {
+  if (shape === 'raven') {
+    // Layered hook with a scalloped outer silhouette and a narrow luminous channel.
+    const rows = [
+      [-.026,.03,.095],[-.016,.057,.127],[-.018,.046,.144],[-.022,.052,.168],
+      [-.026,.071,.18],[-.036,.046,.192],[-.05,.037,.216],[-.063,.043,.238],
+      [-.076,.012,.242],[-.096,-.017,.264],[-.121,-.061,.282],[-.168,-.168,.301],
+    ];
+    const silver = glow('#ccd5ed'), shadow = glow('#424864');
+    for (const side of [-1,1]) {
+      const strip = rows.map(([l,r,y]) => {
+        const w = r-l, z = side*Math.min(.015,w*.3);
+        return [[l,y,0],[l+.19*w,y,z*.81],[l+.43*w,y,z],[l+.53*w,y,z],
+          [r-.18*w,y,z*.78],[r-.07*w,y,z*.4],[r,y,0]];
+      });
+      for (let j=1;j<strip.length;j++) {
+        const lo=strip[j-1],hi=strip[j];
+        [silver,face,core,face,shadow,silver].forEach((mat,i) =>
+          facet(mat,lo[i],lo[i+1],hi[i],hi[i],lo[i+1],hi[i+1]));
+      }
+      add(blade,new T.TorusGeometry(.04,.003,8,36),silver,0,-.127,.009*side);
+      const rail = add(blade,new T.TorusGeometry(.17,.007,8,28,.97),ember,-.117,-.004,.012*side);
+      rail.rotation.z=-.49;
+    }
+    add(blade,new T.TorusGeometry(.04,.012,10,36),graphite,0,-.127);
+    add(blade,new T.TorusGeometry(.032,.003,8,36),silver,0,-.127);
+  } else if (shape === 'zenith') {
+    // Open diamond with a suspended inner star.
+    for (const side of [-1,1]) {
+      const half = (x:number,w:number,y:number):[number,number,number] => [side*x-w,side*x+w,y];
+      crystal(half(0,.026,.097),half(.055,.016,.184),half(.064,.012,.219),
+        half(.036,.014,.284),half(0,0,.395));
+      crystal(half(.018,.012,.114),half(.065,.009,.138),half(.108,0,.11));
+    }
+    crystal([0,0,.154],[-.026,.026,.21],[0,0,.275]);
+  } else if (shape === 'razor') {
+    // Broad swept fin with a stepped back.
+    crystal([-.021,.022,.09],[-.036,.024,.185],[-.088,.058,.202],[-.134,.058,.22],
+      [-.12,.018,.257],[-.122,-.04,.285],[-.135,-.135,.331]);
+    crystal([-.129,-.087,.221],[-.134,-.134,.154]);
+    crystal([.016,.027,.175],[.054,.054,.14]);
+  } else if (shape === 'crescent') {
     crystal([-.023,.022,.09],[-.016,.052,.145],[-.021,.06,.192],[-.04,.048,.236],
       [-.068,.011,.274],[-.103,-.048,.304],[-.135,-.135,.32]);
     add(blade,new T.TorusGeometry(.032,.009,8,24),graphite,0,-.121);
@@ -208,19 +248,22 @@ function artwork(skin: FluxSkin) {
 
 export function applyFluxSkin(root: T.Object3D, id?: string) {
   const skin = fluxSkin(id);
-  let mats = palettes.get(skin.id);
+  const raven = skin.id === 'factory' && root.getObjectByName('blade')?.userData.shape === 'raven';
+  const key = raven ? 'raven-default' : skin.id;
+  const colors = raven ? ['','#191d33','#8960ff','#bc97ff'] : skin.colors;
+  let mats = palettes.get(key);
   if (!mats) {
     mats = new Map();
     const texture = skin.id === 'factory' ? null : artwork(skin);
     for (const [part, color] of [
-      ['face', skin.colors[1]], ['bevel', skin.colors[2]], ['band', skin.colors[2]], ['core', skin.colors[3]],
+      ['face', colors[1]], ['bevel', colors[2]], ['band', colors[2]], ['core', colors[3]],
     ]) {
       const map = part === 'face' || part === 'bevel' ? texture : null;
       const name = 'flux-' + part;
       mats.set(name, new T.MeshBasicMaterial({ name, map, color: map ? (part === 'face' ? '#b9bddb' : '#ffffff') : color,
         side: T.DoubleSide, toneMapped: false }));
     }
-    palettes.set(skin.id, mats);
+    palettes.set(key, mats);
   }
   root.traverse(o => {
     if (o instanceof T.Mesh) o.material = mats.get(o.material.name) ?? o.material;

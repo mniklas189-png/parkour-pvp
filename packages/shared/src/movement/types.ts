@@ -4,7 +4,7 @@ export const enum MoveState { Ground = 0, Air = 1, Slide = 2, WallRun = 3, Mantl
 
 /** Input button bitmask. Shared by every input device & the network protocol. */
 export const BTN = {
-  JUMP: 1, CROUCH: 2, SPRINT: 4, FIRE: 8, ADS: 16, RELOAD: 32, SWAP: 64, SLOT1: 128, SLOT2: 256, MELEE: 512, USE: 1024,
+  JUMP: 1, CROUCH: 2, SPRINT: 4, FIRE: 8, ADS: 16, RELOAD: 32, SWAP: 64, SLOT1: 128, SLOT2: 256, MELEE: 512, USE: 1024, HEAL: 2048,
 } as const;
 
 /** Movement events raised during a tick (bitmask), consumed by audio/camera/animation. */
@@ -44,6 +44,7 @@ export interface PlayerMove {
   slideTime: number;
   wallNormal: Vec3;
   wallTime: number;
+  wallGrace: number;
   lastWallNormal: Vec3;
   hasLastWall: boolean;
   mantleT: number;
@@ -59,7 +60,7 @@ export function newPlayerMove(): PlayerMove {
   return {
     pos: v3(), vel: v3(), yaw: 0, pitch: 0, state: MoveState.Air, grounded: false, groundNormal: v3(0, 1, 0), groundBrush: -1,
     crouched: false, sprinting: false, prevButtons: 0, coyote: 0, jumpBuffer: 0, airJumps: 1, airTime: 0,
-    slideBoostCd: 0, slideTime: 0, wallNormal: v3(), wallTime: 0, lastWallNormal: v3(), hasLastWall: false,
+    slideBoostCd: 0, slideTime: 0, wallNormal: v3(), wallTime: 0, wallGrace: 0, lastWallNormal: v3(), hasLastWall: false,
     mantleT: 0, mantleDur: 0, mantleFrom: v3(), mantleTo: v3(), mantleExit: 0, events: 0, landSpeed: 0,
   };
 }

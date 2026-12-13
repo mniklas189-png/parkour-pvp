@@ -22,7 +22,7 @@ export interface Client {
 
 export function sanitizeCfg(c: Partial<MatchConfig>): MatchConfig {
   if (c.mode === 'royale') return {
-    mode: 'royale', mapId: ROYALE_MAP, scoreLimit: 0, timeLimit: ROYALE_SECONDS, intermission: 12,
+    mode: 'royale', mapId: c.mapId && Object.hasOwn(MAPS,c.mapId) && MAPS[c.mapId].royale ? c.mapId : ROYALE_MAP, scoreLimit: 0, timeLimit: ROYALE_SECONDS, intermission: 12,
     bots: Math.min(ROYALE_MAX, Math.max(0, Math.round(Number(c.bots) || 0))),
     botSkill: c.botSkill === 0 || c.botSkill === 2 ? c.botSkill : 1,
   };
@@ -47,6 +47,7 @@ export class Room {
   private writer = new Writer(8192);
   private pendingEvents: SimEvent[] = [];
   private rosterT = 0;
+  private ready = new Set<number>();
   emptySince = 0;
   createdAt = Date.now();
 
@@ -58,7 +59,7 @@ export class Room {
   info(): RoomInfo {
     let humans = 0;
     for (const p of this.sim.players.values()) if (!p.isBot && !p.isDummy) humans++;
-    return { code: this.code, mode: this.cfg.mode, mapId: this.cfg.mapId, players: this.sim.players.size, humans, max: this.max, phase: this.sim.phase };
+    return { code: this.code, mode: this.cfg.mode, mapId: this.cfg.mapId, players: this.sim.players.size, humans, max: this.max, phase: this.sim.phase, joinable: humans < this.max && (this.cfg.mode !== 'royale' || this.sim.royaleLobby) };
   }
 
   /** Player capacity (a 1v1 room holds exactly two). */
@@ -83,15 +84,24 @@ export class Room {
     return true;
   }
 
+  setReady(c: Client, value: boolean) {
+    if (!this.sim.royaleLobby || !this.clients.has(c.id) || value === this.ready.has(c.id)) return;
+    if (value) this.ready.add(c.id); else this.ready.delete(c.id);
+    this.broadcastRoster();
+  }
+
   startRoyale(c: Client) {
     // Insertion order transfers hosting to the next human when the host leaves.
     if (this.clients.values().next().value !== c) return false;
-    return this.sim.startRoyale();
+    if (!this.sim.startRoyale()) return false;
+    this.ready.clear();
+    return true;
   }
 
   leave(c: Client) {
     if (!this.clients.has(c.id)) return;
     this.clients.delete(c.id);
+    this.ready.delete(c.id);
     this.sim.removePlayer(c.id);
     c.room = null;
     if (this.clients.size === 0) {
@@ -140,7 +150,9 @@ export class Room {
   }
 
   broadcastRoster() {
-    const msg: ServerMsg = { t: 'roster', list: this.sim.roster() };
+    const list = this.sim.roster();
+    if (this.sim.royaleLobby) for (const p of list) p.ready = this.ready.has(p.id);
+    const msg: ServerMsg = { t: 'roster', list };
     const s = JSON.stringify(msg);
     for (const c of this.clients.values()) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(s);
   }

@@ -53,6 +53,10 @@ export interface MapDef {
   theme: ThemeDef;
   brushes: BrushDef[];
   spawns: SpawnDef[];
+  royale?: {
+    chests: { x:number; y:number; z:number }[];
+    landmarks: [string,number,number][];
+  };
   /** 1v1: one fixed spawn per side (otherwise team spawns are used). */
   duelSpawns?: [SpawnDef, SpawnDef];
   trial?: TrialDef;

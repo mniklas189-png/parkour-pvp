@@ -397,6 +397,17 @@ export class ViewModel {
 
     // ---- root pose (hip <-> ADS), ADS puts the sight line on the camera axis
     const hip = this.tmp.set(...T.hip);
+    // Leave room above the belt for the support glove. ADS still uses the sight anchor.
+    if (this.current !== 'knife') {
+      hip.x += .018;
+      hip.z -= .058;
+      hip.y += .016;
+    } else if (bladeModel(wallet.blade).tip[0] < -.1) {
+      // The hooked tips extend inward. Keep them clear of the crosshair.
+      hip.x += .048;
+      hip.y -= .044;
+      hip.z -= .085;
+    }
     if (this.compact) { hip.x += 0.03; hip.y -= 0.03; hip.z -= 0.08; }
     const sightRot = rig.sight.clone().applyEuler(new THREE.Euler(rig.aimPitch, 0, 0, 'YXZ'));
     const aimPos = new THREE.Vector3(0, 0, -T.eye).sub(sightRot);
