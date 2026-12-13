@@ -5,7 +5,7 @@ import {
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
-import { settings, saveSettings, resetSettings, IS_TOUCH, Quality, DEFAULT_KEYS, Keybinds, TEAM_PRESETS } from '../engine/settings';
+import { keyLabel, settings, onSettings, saveSettings, resetSettings, IS_TOUCH, Quality, DEFAULT_KEYS, Keybinds, TEAM_PRESETS } from '../engine/settings';
 import { RISKY_KEYS } from '../input/input';
 import { WeaponPreview } from './preview';
 import { MenuNavigator } from './gamepadNav';
@@ -40,7 +40,7 @@ const MODE_INFO: Record<string, { name: string; desc: string; icon: string }> = 
 
 const MAP_KIND: Record<string, string> = { canyon: 'DESERT TRESTLES', haven: 'TROPICAL ISLANDS', caldera: 'ALPINE VALLEY', urban: 'URBAN DISTRICT', industrial: 'INDUSTRIAL COMPLEX', arena: 'FUTURISTIC ARENA', range: 'TRAINING', crucible: 'DUEL ARENA', afterglow: 'SKY STATION', sunfall: 'HILLTOP GARDENS', orbit: 'LOW GRAVITY', riptide: 'SHIPWRECK LAGOON' };
 const RARITY_COLOR: Record<string, string> = { common: '#9aa0a8', rare: '#7a9cc0', epic: '#b48ad6', legendary: '#e0a84a' };
-function keyLabel(code: string) { return code.replace(/^Key|^Digit/, '').replace('ControlLeft', 'L-CTRL').replace('ControlRight', 'R-CTRL').replace('ShiftLeft', 'L-SHIFT').replace('ShiftRight', 'R-SHIFT').replace('AltLeft', 'L-ALT').replace('Space', 'SPACE').toUpperCase(); }
+
 
 export class App {
   readonly renderer: Renderer;
@@ -141,6 +141,7 @@ export class App {
       if (a === 'scoreboard-down') this.hud.showBoard(true);
       if (a === 'scoreboard-up') this.hud.showBoard(false);
       if (a === 'debug') this.session.debug = !this.session.debug;
+      if (a === 'camera') this.session.toggleCamera();
       if (a === 'inspect') this.session.vm.inspect();
       if (a === 'emote-down') this.session.openWheel();
       if (a === 'emote-up') this.session.releaseWheel();
@@ -165,6 +166,7 @@ export class App {
     this.touch.onPause = () => this.togglePause(true);
     this.touch.onBoard = (v) => this.hud.showBoard(v);
     this.touch.onChat = () => this.openChat();
+    this.touch.onCamera = () => this.session?.toggleCamera();
     this.touch.onInspect = () => this.session?.vm.inspect();
     this.touch.onEmote = () => { if (!this.session) return; this.touch.clearAim(); if (this.session.wheelOpen) this.session.closeWheel(false); else this.session.openWheel(); };
     window.addEventListener('keydown', (e) => {
@@ -322,7 +324,7 @@ export class App {
         tile('02', 'Team Deathmatch', 'Lead a bot squad against another.', ICONS.user, 'VS BOTS', () => this.selectMode('tdm')),
         tile('03', '1v1 Duel', 'Round-based duel against one bot.', ICONS.duel, 'VS BOT', () => this.selectMode('duel')),
         tile('04', 'Time Trials', 'Race checkpoint routes. Beat your ghost.', ICONS.timer, 'PERSONAL RECORDS', () => this.go(this.trialMenu)),
-        tile('05', 'Practice Range', 'Zero your aim and drill every move.', ICONS.gun, 'TRAINING', () => this.startLocal({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true })),
+        tile('05', 'Practice Range', 'Learn the controls in a guided parkour course.', ICONS.gun, 'TRAINING', () => this.startLocal({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true })),
       ),
       h('div', { class: 'h2' }, 'Online'),
       h('div', { class: 'tiles modes' },
@@ -921,7 +923,7 @@ export class App {
         break;
       }
       case 'keys': {
-        const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['slot3', 'Knife'], ['inspect', 'Inspect weapon'], ['emote', 'Emote wheel'], ['chat', 'Chat'], ['use', 'Open chest / restart trial'], ['heal', 'Use medkit'], ['scoreboard', 'Scoreboard']];
+        const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['slot3', 'Knife'], ['inspect', 'Inspect weapon'], ['camera', 'Switch camera'], ['emote', 'Emote wheel'], ['chat', 'Chat'], ['use', 'Open chest / restart trial'], ['heal', 'Use medkit'], ['scoreboard', 'Scoreboard']];
         const counts = new Map<string, number>();
         for (const [k] of names) counts.set(settings.keys[k], (counts.get(settings.keys[k]) ?? 0) + 1);
         const risky = names.filter(([k]) => RISKY_KEYS.has(settings.keys[k]));
@@ -1132,7 +1134,7 @@ export class App {
     if (settings.fullscreen && !document.fullscreenElement) this.toggleFullscreen(true);
     if (t.kind === 'online' && t.cfg.mode === 'royale') this.syncRoyaleLobby(s);
     else if (!IS_TOUCH) { s.setPaused(true); this.requestPlay(); }
-    if (t.cfg.mode === 'range' && !settings.tutorialSeen) { this.hud.banner('TARGETS LEFT · MOVEMENT COURSE RIGHT', 4000); settings.tutorialSeen = true; saveSettings(); }
+
     if (t.cfg.mode === 'trial') this.hud.banner('MOVE TO START · ' + (IS_TOUCH ? 'TAP RESET' : keyLabel(settings.keys.use) + ' TO RESET'), 2500);
   }
 

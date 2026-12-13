@@ -244,14 +244,14 @@ function tryMantle(world: World, s: PlayerMove, maxH: number, vault: boolean): b
   if (-(tr2.normal.x * fx + tr2.normal.z * fz) < 0.5) return false;
   const hitDist = tr2.fraction * reach;
   // 2) find the ledge top by tracing down from above, slightly past the wall
-  const px = s.pos.x + fx * (hitDist + C.radius + 0.12), pz = s.pos.z + fz * (hitDist + C.radius + 0.12);
+  let px = s.pos.x + fx * (hitDist + C.radius + 0.12), pz = s.pos.z + fz * (hitDist + C.radius + 0.12);
   tmpA.x = px; tmpA.y = s.pos.y + maxH + 0.05; tmpA.z = pz;
   tmpB.x = px; tmpB.y = s.pos.y + C.mantleMinHeight - 0.05; tmpB.z = pz;
   world.trace(tr2, tmpA, tmpB, HULL_MINS, maxs);
   if (tr2.startSolid || tr2.fraction >= 1 || tr2.normal.y < C.walkableNormal) return false;
   const ledgeY = tr2.end.y + 0.01;
   const h = ledgeY - s.pos.y;
-  if (h < C.mantleMinHeight || h > maxH) return false;
+  if (h < C.mantleMinHeight || h > maxH + 0.011) return false;
   // 3) clearance: straight up from current position, then across onto the ledge
   tmpA.x = s.pos.x; tmpA.y = ledgeY; tmpA.z = s.pos.z;
   world.trace(tr2, s.pos, tmpA, HULL_MINS, hullMax(s));
@@ -259,13 +259,26 @@ function tryMantle(world: World, s: PlayerMove, maxH: number, vault: boolean): b
   tmpB.x = px; tmpB.y = ledgeY; tmpB.z = pz;
   world.trace(tr2, tmpA, tmpB, HULL_MINS, maxs);
   if (tr2.fraction < 1 || tr2.startSolid) return false;
+  // Carry the runner across narrow rails. Stop at the lip on wide platforms
+  // or when another obstacle blocks the follow-through.
+  if (vault) {
+    tmpA.x = px + fx * 1.25; tmpA.y = ledgeY; tmpA.z = pz + fz * 1.25;
+    world.trace(tr2, tmpB, tmpA, HULL_MINS, maxs);
+    if (!tr2.startSolid && tr2.fraction === 1) {
+      tmpB.x = tmpA.x; tmpB.y = ledgeY - .15; tmpB.z = tmpA.z;
+      world.trace(tr2, tmpA, tmpB, HULL_MINS, maxs);
+      if (tr2.fraction === 1 && !tr2.startSolid) {
+        px = tmpA.x; pz = tmpA.z;
+      }
+    }
+  }
   s.state = MoveState.Mantle;
   s.mantleFrom.x = s.pos.x; s.mantleFrom.y = s.pos.y; s.mantleFrom.z = s.pos.z;
   s.mantleTo.x = px; s.mantleTo.y = ledgeY; s.mantleTo.z = pz;
   s.mantleT = 0;
   const hs = lenXZ(s.vel);
   if (vault) {
-    s.mantleDur = 0.12 + 0.06 * (h / maxH) + hitDist / Math.max(hs, 1);
+    s.mantleDur = Math.max(.19, Math.hypot(px - s.pos.x, pz - s.pos.z) / Math.max(hs, C.sprintSpeed));
     s.mantleExit = Math.max(hs, C.sprintSpeed);
     s.events |= MEV.VAULT;
   } else {
@@ -279,7 +292,7 @@ function tryMantle(world: World, s: PlayerMove, maxH: number, vault: boolean): b
   return true;
 }
 
-function updateMantle(s: PlayerMove, dt: number) {
+function updateMantle(world: World, s: PlayerMove, dt: number) {
   s.mantleT += dt;
   const t = Math.min(1, s.mantleT / s.mantleDur);
   // rise first, then move forward: vertical eases out quickly, horizontal eases in
@@ -289,8 +302,8 @@ function updateMantle(s: PlayerMove, dt: number) {
   s.pos.y = s.mantleFrom.y + (s.mantleTo.y - s.mantleFrom.y) * ty;
   s.pos.z = s.mantleFrom.z + (s.mantleTo.z - s.mantleFrom.z) * txz;
   if (t >= 1) {
-    s.state = MoveState.Ground;
-    s.grounded = true;
+    categorize(world, s);
+    s.state = s.grounded ? MoveState.Ground : MoveState.Air;
     const dx = s.mantleTo.x - s.mantleFrom.x, dz = s.mantleTo.z - s.mantleFrom.z;
     const l = Math.hypot(dx, dz) || 1;
     s.vel.x = (dx / l) * s.mantleExit; s.vel.y = 0; s.vel.z = (dz / l) * s.mantleExit;
@@ -330,7 +343,7 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
   tmpC.x = wishDirX; tmpC.y = 0; tmpC.z = wishDirZ;
   const wishDir = tmpC;
 
-  if (s.state === MoveState.Mantle) { updateMantle(s, dt); return; }
+  if (s.state === MoveState.Mantle) { updateMantle(world, s, dt); return; }
 
   const wantCrouch = (input.buttons & BTN.CROUCH) !== 0;
   s.sprinting = (input.buttons & BTN.SPRINT) !== 0 && fIn > 0.3 && !s.crouched;
@@ -391,7 +404,7 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
   // --- jumping ---
   if (s.jumpBuffer > 0) {
     if (s.grounded || s.coyote > 0) {
-      if (s.state === MoveState.Ground && s.sprinting && lenXZ(s.vel) > C.vaultMinSpeed && tryMantle(world, s, C.vaultMaxHeight, true)) {
+      if (s.state === MoveState.Ground && fIn > .3 && lenXZ(s.vel) > C.vaultMinSpeed && tryMantle(world, s, C.vaultMaxHeight, true)) {
         s.jumpBuffer = 0;
         return;
       }
@@ -484,8 +497,10 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
         const ns = Math.max(C.softCap, hs - (hs - C.softCap) * C.softCapDrag * dt) / hs;
         s.vel.x *= ns; s.vel.z *= ns;
       }
+      const holdingJump = !!(input.buttons & BTN.JUMP);
+      const reachHeight = holdingJump ? C.climbHeight : C.mantleMaxHeight;
+      if (fIn > .2 && s.vel.y < 5 && s.vel.y > -10 && tryMantle(world, s, reachHeight, false)) return;
       if (s.airTime > 0.08 && tryStartWallRun(world, s, input)) break;
-      if (fIn > 0 && s.vel.y < 5 && tryMantle(world, s, C.mantleMaxHeight, false)) return;
       break;
     }
     case MoveState.WallRun: {

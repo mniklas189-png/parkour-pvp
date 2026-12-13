@@ -211,6 +211,26 @@ describe('mantle & vault', () => {
     expect(s.pos.y).toBeLessThan(0.1);
   });
 
+  it('pulls up the last stretch when jump is held against a high ledge', () => {
+    const w = new World([floor(), box(0, 0, -4, 6, 2.8, 4)]);
+    const s = spawn(w);
+    run(w, s, 56, i => inp(1, 0, i >= 20 ? J : 0));
+    expect(s.pos.y).toBeCloseTo(2.8, 1);
+    expect(s.grounded).toBe(true);
+  });
+
+  it('clears a thin rail with an early jump and preserves forward speed', () => {
+    const w = new World([floor(), box(0, 0, -5, 6, 1, .8)]);
+    const s = spawn(w);
+    s.pos.z = -2.6;
+    s.vel.z = -7;
+    run(w, s, 1, () => inp(1, 0, S | J));
+    expect(s.events & MEV.VAULT).toBeTruthy();
+    expect(s.mantleTo.z).toBeLessThan(-5.8);
+    run(w, s, 30, () => inp(1, 0, S));
+    expect(-s.vel.z).toBeGreaterThan(7);
+  });
+
   it('can reach a 2.5m ledge with a double jump + mantle', () => {
     const w = new World([floor(), box(0, 0, -4, 6, 2.5, 4)]);
     const s = spawn(w, 0, 0, 0);

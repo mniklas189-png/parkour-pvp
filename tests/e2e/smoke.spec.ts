@@ -65,6 +65,7 @@ test('practice range registers hits', async ({ page }) => {
   await page.waitForFunction(() => (window as any).__vr.session.hits > 0);
   const hits = await page.evaluate(() => (window as any).__vr.session.hits);
   expect(hits).toBeGreaterThan(0);
+  await expect(page.locator('.range-lesson')).toContainText('Slide');
   expect(errors).toEqual([]);
 });
 
@@ -570,5 +571,42 @@ test('Battle Royale opens a chest and heals on Azure Keys', async ({page},info) 
   await expect(page.locator('.br-kits')).toContainText('2 / 3');
   await expect(page.locator('.hot-slot.ranked').first()).toContainText('Legendary');
   await expect(page.locator('.br-action')).not.toContainText('TAKE LOOT');
+  expect(errors).toEqual([]);
+});
+
+test('practice guide, shoulder camera and knife inspection', async ({page}, info) => {
+  test.skip(info.project.name !== 'desktop');
+  const errors = await boot(page);
+  await page.evaluate(() => {
+    const app = (window as any).__vr;
+    app.startLocal({mode:'range', mapId:'range', scoreLimit:0, timeLimit:0, bots:0, botSkill:1, infiniteAmmo:true});
+    app.resumeNow();
+  });
+  const guide = page.locator('.range-lesson');
+  await expect(guide).toContainText('Target practice');
+  await page.keyboard.press('f');
+  await expect(guide).toBeHidden();
+  await page.waitForFunction(() => (window as any).__vr.session.mv.prevButtons === 0);
+  await page.keyboard.press('f');
+  await expect(guide).toBeVisible();
+  await page.keyboard.press('v');
+  await page.waitForFunction(() => (window as any).__vr.session.showingRunner);
+  await page.waitForFunction(() => {
+    const s = (window as any).__vr.session;
+    return s.players.avatars.get(s.t.localId)?.root.visible;
+  });
+  await page.screenshot({path: info.outputPath('shoulder.jpg')});
+  await page.keyboard.press('3');
+  await page.waitForFunction(() => {
+    const s = (window as any).__vr.session;
+    return s.vm.current === 'knife' && s.ws.switchT <= 0;
+  });
+  await page.keyboard.press('t');
+  await page.waitForFunction(() => {
+    const s = (window as any).__vr.session;
+    return s.vm.inspectT > .5 && s.r.drawViewmodel && !s.showingRunner;
+  });
+  await page.screenshot({path: info.outputPath('spin.jpg')});
+  await page.waitForFunction(() => (window as any).__vr.session.showingRunner);
   expect(errors).toEqual([]);
 });

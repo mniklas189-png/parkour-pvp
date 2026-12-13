@@ -8,7 +8,7 @@ import { wallet, equippedFinish } from '../game/shop';
 import { Trail } from './trail';
 import { KNIFE_SWINGS, KNIFE_SWING_TIME, swingPose, nextSwing, bell } from './anim';
 
-const KNIFE_INSPECTS = [2.4, 1.9, 2.5, 2.55];
+const KNIFE_INSPECTS = [2.65, 2.4, 1.9, 2.5, 2.55];
 const SPIN_AXIS = new THREE.Vector3(0, 0, 1);
 const ARM_AXIS = new THREE.Vector3(0, 1, 0);
 const armDir = new THREE.Vector3(), armRot = new THREE.Quaternion();
@@ -285,6 +285,22 @@ export class ViewModel {
     let open = 0;
     switch (this.knifeInspectV) {
       case 0: {
+        // Double spin into a low catch, then a smaller reverse toss.
+        const first = seg(it, .32, 1.34), second = seg(it, 1.55, 2.26);
+        const high = 4*first*(1-first), low = 4*second*(1-second);
+        const catchDip = bell(it, 1.32, 1.57) + .65*bell(it, 2.24, 2.51);
+        open = high + low;
+        R.position.y += .035*bell(it,.19,.44) - .047*catchDip;
+        R.position.x -= .055*high;
+        R.rotation.x -= .26*catchDip;
+        R.rotation.z += .27*low - .21*high;
+        blade.position.set(-.12*high + .06*low, .195*high + .115*low, -.32*high - .23*low);
+        blade.rotateOnWorldAxis(SPIN_AXIS, 2*Math.PI*(2*first - second));
+        blade.rotateY(.65*Math.sin(2*Math.PI*first) - .42*low);
+        if (glove) glove.rotation.z -= .62*open;
+        break;
+      }
+      case 1: {
         // Turn the broad face toward the camera, with a second rolling highlight.
         const turn = ease(seg(it, .48, 1.24)), roll = ease(seg(it, 1.32, 1.92));
         R.position.z += .035 * show;
@@ -293,7 +309,7 @@ export class ViewModel {
         blade.rotateY(2 * Math.PI * (turn + roll));
         break;
       }
-      case 1: {
+      case 2: {
         // Arc across the screen, with a short dip on the catch.
         const k = seg(it, .32, 1.1), arc = 4*k*(1-k);
         const catchDip = bell(it, 1.08, 1.37);
@@ -305,7 +321,7 @@ export class ViewModel {
         if (glove) glove.rotation.z -= .53*arc;
         break;
       }
-      case 2: {
+      case 3: {
         // Read both faces up close with a slight wrist recoil after the flip.
         const turn = ease(seg(it, .83, 1.34));
         R.position.x -= .076*show;
@@ -316,7 +332,7 @@ export class ViewModel {
         R.rotation.y += show*(.26 - .55*turn + .12*bell(it,1.31,1.65));
         break;
       }
-      case 3: {
+      case 4: {
         // A floating figure-eight with two counter-rotating turns.
         const k = seg(it, .3, 2.1), lift = Math.sin(k*Math.PI);
         const a = 2*Math.PI*k;
@@ -369,7 +385,7 @@ export class ViewModel {
     const breathe = Math.sin(this.time * 1.6) * 0.0012 * (1 - ads);
     const reloading = ws.reload > 0;
     const sprinting = mv.sprinting && grounded && hs > MOVE.walkSpeed + 0.5 && ws.sinceShot > 0.25 && ads < 0.1 && !reloading;
-    const sp = this.sprint.step(sprinting ? 1 : 0, dt);
+    const sp = this.sprint.step(sprinting && !this.inspecting ? 1 : 0, dt);
     const tiltTarget = mv.state === MoveState.Slide ? 0.3 : mv.state === MoveState.WallRun ? -wallSide * 0.22 : 0;
     const tl = this.tilt.step(tiltTarget * (1 - ads * 0.8), dt);
     const kz = this.kickZ.step(0, dt), kr = this.kickR.step(0, dt);
@@ -377,7 +393,7 @@ export class ViewModel {
     const sw = def.switchTime > 0 ? ease(Math.min(1, ws.switchT / def.switchTime)) : 0;
     // inspect (cancelled by any action)
     if (this.inspectT >= 0) {
-      if (ws.ads > 0.05 || reloading || ws.sinceShot < 0.1 || sprinting || ws.switchT > 0 || this.knifeT >= 0) this.inspectT = -1;
+      if (ws.ads > 0.05 || reloading || ws.sinceShot < 0.1 || (sprinting && id !== 'knife') || ws.switchT > 0 || this.knifeT >= 0) this.inspectT = -1;
       else { this.inspectT += dt; if (this.inspectT > (id === 'knife' ? KNIFE_INSPECTS[this.knifeInspectV] ?? 2.4 : 4.1)) this.inspectT = -1; }
     }
     const it = this.inspectT;

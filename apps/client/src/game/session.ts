@@ -11,7 +11,7 @@ import {
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
-import { settings, IS_TOUCH } from '../engine/settings';
+import { settings, keyLabel, IS_TOUCH } from '../engine/settings';
 import { buildMapMeshes } from '../render/mapMesh';
 import { createMaterialLib, MaterialLib } from '../render/materials';
 import { createSky } from '../render/sky';
@@ -26,10 +26,13 @@ import { profile, recordMatch, recordTrial, trialPR, saveGhost, loadGhost } from
 import { wallet, award, matchReward, equippedEmotes, owns, WHEEL_SIZE } from './shop';
 import { QUALITY_PRESETS } from '../engine/settings';
 
+const RANGE_HIT = 1 << 20;
 const DT = 1 / MOVE.tickRate;
 const CAM_POSE = newPose();
 const tr = newTrace();
 const ZERO = { x: 0, y: 0, z: 0 };
+const CAM_MIN = { x: -.15, y: -.15, z: -.15 };
+const CAM_MAX = { x: .15, y: .15, z: .15 };
 const CAM_ZERO = { x: 0, y: 0, z: 0 };
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3_ = new THREE.Vector3();
 
@@ -89,6 +92,9 @@ export class GameSession {
   trialStart = -1; trialSplits: number[] = []; trialDone = -1; private ghostRec: number[] = []; private ghost: number[] | null = null;
   private ghostMesh: THREE.Mesh | null = null;
   // range
+  private guide = true;
+  private drills = 0;
+  private guideDoneAt = Infinity;
   private dmgWindow: { t: number; d: number }[] = [];
   paused = false;
   ended = false;
@@ -260,7 +266,7 @@ export class GameSession {
           audio.play(e.zone === HitZone.Head ? 'hit_head' : 'hit', 1, 1, 'ui');
           if (settings.damageNumbers) this.hud.damageNumber(e.dmg, e.x, e.y, e.z, e.zone === HitZone.Head, this.r.camera);
           this.players.flashHit(e.victim);
-          if (this.t.cfg.mode === 'range') { this.dmgWindow.push({ t: this.time, d: e.dmg }); this.hud.rangeHit(e.dmg, Math.hypot(e.x - this.mv.pos.x, e.z - this.mv.pos.z), e.zone === HitZone.Head); }
+          if (this.t.cfg.mode === 'range') { this.drills |= RANGE_HIT; this.dmgWindow.push({ t: this.time, d: e.dmg }); this.hud.rangeHit(e.dmg, Math.hypot(e.x - this.mv.pos.x, e.z - this.mv.pos.z), e.zone === HitZone.Head); }
           v2.set(e.x, e.y, e.z);
           v3_.set(this.mv.pos.x - e.x, 0, this.mv.pos.z - e.z).normalize();
           this.fx.impact(v2, v3_, e.zone === HitZone.Head ? 'head' : 'player', false);
@@ -443,6 +449,16 @@ export class GameSession {
     cam.lookAt(target);
     cam.updateMatrixWorld();
   }
+  private thirdPerson = false;
+  private showingRunner = false;
+  private boom = 1;
+  private runnerMuzzle = new THREE.Vector3();
+
+  toggleCamera() {
+    this.thirdPerson = !this.thirdPerson;
+    this.hud.notice(this.thirdPerson ? 'Third person' : 'First person');
+  }
+
   private camTrace = newTrace();
   private renderPos = new THREE.Vector3();
 
@@ -611,12 +627,13 @@ export class GameSession {
 
     const pos = v1.copy(this.prevPos).lerp(this.curPos, alpha).add(this.smooth);
     this.renderPos.copy(pos);
+    this.showingRunner = false;
     this.updateCamera(dt, pos);
     if (this.localEmote) this.emoteCamera(dt, pos);
     this.decor.userData.animate?.(settings.reduceMotion ? 0 : this.time);
     this.updateRemote(dt);
     this.vm.update(dt, this.mv, this.ws, this.viewYaw, this.viewPitch, this.wallSide());
-    this.r.drawViewmodel = this.alive && !this.localEmote;
+    this.r.drawViewmodel = this.alive && !this.localEmote && !this.showingRunner;
     this.fx.update(dt);
     if (this.storm) this.updateRoyale(dt);
     else this.updateDuel(dt);
@@ -678,6 +695,13 @@ export class GameSession {
   private tick() {
     const [mx, my] = this.paused || !this.alive ? [0, 0] : this.input.move();
     let buttons = this.paused || !this.alive ? 0 : this.input.buttons();
+    if (this.t.cfg.mode === 'range' && !this.wheelOpen && (buttons & BTN.USE) && !(this.mv.prevButtons & BTN.USE)) {
+      if (this.guideDoneAt < Infinity) {
+        this.guideDoneAt = Infinity;
+        this.drills = 0;
+        this.guide = true;
+      } else this.guide = !this.guide;
+    }
     if (this.wheelOpen) buttons &= BTN.SPRINT;
     else if (this.pendingSlot >= 0 && this.alive && !this.paused) {
       buttons &= ~(BTN.SLOT1 | BTN.SLOT2 | BTN.MELEE | BTN.SWAP);
@@ -710,6 +734,7 @@ export class GameSession {
   private onLocalMoveEvents(prevState: MoveState) {
     const e = this.mv.events;
     if (!e) return;
+    if (this.t.cfg.mode === 'range') this.drills |= e;
     if (e & MEV.JUMP) audio.play('jump', 0.5, 1 + Math.random() * 0.1);
     if (e & MEV.DOUBLE_JUMP) audio.play('djump', 0.6);
     if (e & MEV.WALLJUMP) audio.play('djump', 0.55, 1.2);
@@ -733,7 +758,7 @@ export class GameSession {
     this.recoverTarget = -1;
     // effects
     this.r.camera.updateMatrixWorld();
-    const muzzle = this.vm.muzzleWorld;
+    const muzzle = this.showingRunner ? this.runnerMuzzle.set(s.origin.x, s.origin.y - .2, s.origin.z) : this.vm.muzzleWorld;
     this.fx.localFlash(muzzle);
     for (let i = 0; i < s.dirs.length; i++) {
       const d = s.dirs[i];
@@ -824,6 +849,23 @@ export class GameSession {
     const targetRoll = (mv.state === MoveState.WallRun ? side * 0.12 : mv.state === MoveState.Slide ? 0.035 : 0) * motion;
     this.roll += (targetRoll - this.roll) * Math.min(1, dt * 8);
     cam.rotation.set(this.viewPitch, this.viewYaw, this.roll, 'YXZ');
+    if (this.thirdPerson && !this.localEmote && !this.vm.inspecting && this.ws.ads < .01) {
+      // Converge on the original sight line, leaving simulated aim unchanged.
+      const eye = cam.position;
+      const aim = v2.set(0, 0, -45).applyQuaternion(cam.quaternion).add(eye);
+      this.world.trace(this.camTrace, eye, aim, ZERO, ZERO, MASK_SHOT);
+      aim.copy(this.camTrace.end);
+      const back = v3_.set(1.05, .44, 3.65).applyQuaternion(cam.quaternion).add(eye);
+      this.world.trace(this.camTrace, eye, back, CAM_MIN, CAM_MAX, MASK_SHOT);
+      const limit = this.camTrace.startSolid ? 0 : this.camTrace.fraction;
+      this.boom = Math.min(limit, this.boom + dt * 4);
+      if (this.boom > .32) {
+        eye.lerp(back, this.boom);
+        cam.lookAt(aim);
+        cam.rotateZ(this.roll);
+        this.showingRunner = true;
+      }
+    }
     // FOV: speed kick + ADS zoom
     const speedK = settings.speedFov ? clamp((hs - MOVE.sprintSpeed) / 10, 0, 1) : 0;
     this.fovK += (speedK - this.fovK) * Math.min(1, dt * 4);
@@ -859,13 +901,20 @@ export class GameSession {
       }
       const re = this.roster.get(id);
       const self = id === this.t.localId;
+      if (self && this.showingRunner) {
+        const { vel, state, crouched, sprinting } = this.mv;
+        p = { ...p, x: this.renderPos.x, y: this.renderPos.y, z: this.renderPos.z,
+          vx: vel.x, vy: vel.y, vz: vel.z, yaw: this.viewYaw, pitch: this.viewPitch, state,
+          weapon: WEAPON_IDS.indexOf(this.ws.slots[this.ws.active]),
+          flags: (p.flags & ~18) | (crouched ? 2 : 0) | (sprinting ? 16 : 0) };
+      }
       // emoting: show our own avatar at the predicted position, facing where we started the emote
       if (self && this.localEmote) p = { ...p, x: this.renderPos.x, y: this.renderPos.y, z: this.renderPos.z, vx: 0, vy: 0, vz: 0, yaw: this.emoteYaw, pitch: 0, state: MoveState.Ground, flags: (p.flags | 1) & ~4 };
       // other players' emotes come from the snapshots, timed to the moment we render them at
       let emote: { e: number; t: number; key: number } | undefined;
       if (self) emote = this.localEmote ?? undefined;
       else if (p.emote >= 0 && renderTick >= p.emoteStart) emote = { e: p.emote, t: (renderTick - p.emoteStart) * DT, key: p.emoteStart };
-      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: self && !this.localEmote, emote, skin: re?.skin, blade: re?.blade, fin: re?.fin });
+      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: self && !this.localEmote && !this.showingRunner, emote, skin: re?.skin, blade: re?.blade, fin: re?.fin });
     }
     this.players.sync(list, dt, this.r.camera);
   }
@@ -906,6 +955,7 @@ export class GameSession {
     const def = activeDef(this.ws);
     const s = this.latest;
     if (this.t.cfg.mode === 'range') {
+      this.updateGuide();
       while (this.dmgWindow.length && this.time - this.dmgWindow[0].t > 3) this.dmgWindow.shift();
     }
     const spread = currentSpread(this.ws, this.mv);
@@ -942,6 +992,38 @@ export class GameSession {
       if (cp && this.trialDone < 0) { v2.set(cp.p[0], cp.p[1] + cp.s[1] / 2, cp.p[2]); this.hud.waypoint(v2, this.r.camera, this.trialSplits.length === this.t.map.trial.checkpoints.length - 1 ? 'FINISH' : `CP ${this.trialSplits.length + 1}`, v2.distanceTo(this.r.camera.position)); }
       else this.hud.waypoint(null, this.r.camera, '', 0);
     }
+  }
+
+  private updateGuide() {
+    const k = settings.keys;
+    const pad = this.input.device === 'pad';
+    const touch = this.input.device === 'touch' || (IS_TOUCH && !pad);
+    const jump = touch ? 'JUMP' : pad ? 'A' : keyLabel(k.jump);
+    const slide = touch ? 'SLIDE' : pad ? 'B' : keyLabel(k.crouch);
+    const forward = touch ? 'Push the stick forward' : pad ? 'Push LS forward' : 'Hold ' + keyLabel(k.forward);
+    const sprint = settings.autoSprint || touch ? forward : forward + (pad ? ' + L3' : ' + ' + keyLabel(k.sprint));
+    const toggle = touch ? 'GUIDE' : pad ? 'R3' : keyLabel(k.use);
+    const lessons = [
+      { bit: RANGE_HIT, name: 'Target practice', hint: 'Hit a target. ' + (touch ? 'Tap AIM, then FIRE.' : pad ? 'Aim with LT and fire with RT.' : 'Right-click to aim, left-click to fire.') },
+      { bit: MEV.SLIDE_START, name: 'Slide', hint: sprint + ' to sprint. Hold ' + slide + ' under the tunnel.', point: [20, 2.6, -9] },
+      { bit: MEV.VAULT, name: 'Vault', hint: 'Run at the low rail. Press ' + jump + ' one step before it.', point: [20, 1.8, -26] },
+      { bit: MEV.MANTLE, name: 'Climb', hint: forward + ' and hold ' + jump + ' near the ledge to pull up.', point: [20, 3.4, -34] },
+      { bit: MEV.DOUBLE_JUMP, name: 'Double jump', hint: 'Jump, then press ' + jump + ' again at the top of your jump.' },
+    ];
+    // Credit moves in any order so players can explore freely.
+    const remaining = lessons.filter(l => !(this.drills & l.bit));
+    const next = remaining[0];
+    if (!next && this.guideDoneAt === Infinity) this.guideDoneAt = this.time;
+    const show = this.guide && this.time - this.guideDoneAt < 5;
+    const point = show && next?.point;
+    const marker = point ? v2.set(point[0], point[1], point[2]) : null;
+    this.hud.waypoint(marker, this.r.camera, next?.name.toUpperCase() ?? '', marker?.distanceTo(this.renderPos) ?? 0);
+    if (!show) return this.hud.lesson('', '', '');
+    const title = next ? (lessons.length - remaining.length + 1) + ' / ' + lessons.length + '   ' + next.name : 'Course complete';
+    const camera = touch ? 'CAM' : pad ? 'LB' : keyLabel(k.camera);
+    const inspect = touch ? 'VIEW' : pad ? 'D-pad right' : keyLabel(k.inspect);
+    this.hud.lesson(title, next?.hint ?? camera + ' switches camera. Equip your knife and press ' + inspect + ' to spin it.',
+      toggle + (next ? ' · Hide guide' : ' · Replay'));
   }
 
   setPaused(p: boolean) {

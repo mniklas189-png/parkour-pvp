@@ -65,6 +65,9 @@ export class Hud {
       )),
       this.royale.root,
       this.trialRows,
+      r('lesson', h('div', { class: 'range-lesson hidden', 'aria-live': 'polite' },
+        r('lessonTitle', h('b')), r('lessonToggle', h('small')), r('lessonHint', h('div')),
+      )),
       r('range', h('div', { class: 'hud-range hidden' },
         h('div', { class: 'stat' }, h('label', null, 'DPS'), r('dps', h('b', { class: 'mono' }, '0'))),
         h('div', { class: 'stat' }, h('label', null, 'Last hit'), r('lastHit', h('b', { class: 'mono' }, '—'))),
@@ -249,7 +252,7 @@ export class Hud {
     this.localId = -1;
     this.els.lastHit.textContent = this.els.lastDist.textContent = '—';
     this.els.trialSub.textContent = 'Move to start';
-    for (const key of ['waypoint','death','banner','wheel','duel']) this.els[key].classList.add('hidden');
+    for (const key of ['lesson','waypoint','death','banner','wheel','duel']) this.els[key].classList.add('hidden');
     for (const key of ['hit','kill']) this.els[key].classList.remove('on');
     for (const list of [this.cues, this.indicators, this.dmgNums]) {
       list.forEach(item => item.el.remove());
@@ -368,6 +371,13 @@ export class Hud {
     this.root.appendChild(el);
     this.dmgNums.push({ el, pos: new THREE.Vector3(x, y + 0.3, z), t: 0.8 });
     void cam;
+  }
+
+  lesson(title: string, hint: string, toggle: string) {
+    this.els.lesson.classList.toggle('hidden', !title);
+    this.set('lessonTitle', title);
+    this.set('lessonHint', hint);
+    this.set('lessonToggle', toggle);
   }
 
   rangeHit(dmg: number, dist: number, head: boolean) {

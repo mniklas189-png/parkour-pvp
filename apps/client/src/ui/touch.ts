@@ -36,6 +36,7 @@ export class TouchControls {
   onPause: () => void = () => {};
   onBoard: (show: boolean) => void = () => {};
   onChat: () => void = () => {};
+  onCamera: () => void = () => {};
   onInspect: () => void = () => {};
   onEmote: () => void = () => {};
   private gyroOn = false;
@@ -50,6 +51,7 @@ export class TouchControls {
     const top = h('div', { class: 't-top' },
       h('button', { onclick: () => this.onPause(), 'aria-label': 'Pause' }, 'II'),
       h('button', { onpointerdown: () => this.onBoard(true), onpointerup: () => this.onBoard(false), onpointercancel: () => this.onBoard(false), 'aria-label': 'Scoreboard' }, 'TAB'),
+      h('button', { onclick: () => this.onCamera(), 'aria-label': 'Switch camera' }, 'CAM'),
       h('button', { onclick: () => this.onInspect(), 'aria-label': 'Inspect' }, 'VIEW'),
       h('button', { onclick: () => this.onEmote(), 'aria-label': 'Emotes' }, 'EMO'),
       h('button', { onclick: () => this.onChat(), 'aria-label': 'Chat' }, 'CHAT'));
@@ -89,8 +91,8 @@ export class TouchControls {
 
   setModeButtons(mode: string) {
     const action = this.btnEls.get('use')!;
-    action.style.display = mode === 'trial' || mode === 'royale' ? '' : 'none';
-    action.textContent = mode === 'royale' ? 'OPEN' : 'RESET';
+    action.style.display = mode === 'range' || mode === 'trial' || mode === 'royale' ? '' : 'none';
+    action.textContent = mode === 'range' ? 'GUIDE' : mode === 'royale' ? 'OPEN' : 'RESET';
     action.setAttribute('aria-label',action.textContent.toLowerCase());
     this.btnEls.get('heal')!.style.display = mode === 'royale' ? '' : 'none';
   }

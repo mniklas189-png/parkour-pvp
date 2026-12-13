@@ -885,3 +885,17 @@ input[type=text]:focus { border-color: var(--blue); }
 .flux-swatch[aria-pressed=true] { border-color:white; background:#344563; }
 .flux-swatch i { display:block; height:22px; background:var(--flux); clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%); }
 .flux-swatch small { font:700 clamp(9px,.9vw,13px) var(--display); white-space:nowrap; color:#dae8ff; }
+
+.range-lesson {
+  position:absolute; top:82px; left:50%; transform:translateX(-50%); width:min(440px,80vw);
+  background:#070e20e8; border-left:3px solid var(--signal); padding:10px 15px;
+  color:#fff; font-size:15px; line-height:1.35;
+}
+.range-lesson b, .range-lesson small { font:600 11px var(--mono); letter-spacing:.09em; text-transform:uppercase; }
+.range-lesson b { color:var(--signal); white-space:pre; }
+.range-lesson small { float:right; color:#ccd5ed; }
+.range-lesson div { margin-top:4px; }
+@media (max-height:540px), (pointer:coarse) {
+  .range-lesson { top:54px; width:min(360px, 50vw); padding:5px 9px; font-size:12px; }
+  .range-lesson b, .range-lesson small { font-size:9px; }
+}

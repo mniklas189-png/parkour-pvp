@@ -67,12 +67,13 @@ export const MOVE = {
   // Mantle / vault
   mantleMaxHeight: 1.45,
   mantleMinHeight: 0.3,
-  mantleReach: 0.74,
+  climbHeight: 1.95, // hold jump to reach overhead
+  mantleReach: 0.9,
   mantleBaseTime: 0.14,
   mantleHeightTime: 0.13,
   vaultMaxHeight: 1.25,
-  vaultReach: 1.3,
-  vaultMinSpeed: 6.2,
+  vaultReach: 1.85,
+  vaultMinSpeed: 4.8,
 } as const;
 
 export type MoveConfig = typeof MOVE;
