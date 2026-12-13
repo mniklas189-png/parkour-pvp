@@ -280,7 +280,8 @@ export class BotBrain {
       // release between presses so edges register
       if (!(mv.prevButtons & BTN.JUMP)) cmd.buttons |= BTN.JUMP;
     }
-    if (crouch) cmd.buttons |= BTN.CROUCH;
+    // falling fast: hold crouch to roll the landing
+    if (crouch || (mv.state === MoveState.Air && mv.vel.y < -MOVE.fallSafeSpeed)) cmd.buttons |= BTN.CROUCH;
     if (fire) cmd.buttons |= BTN.FIRE;
     if (ads) cmd.buttons |= BTN.ADS;
     // swap to sidearm when primary is empty mid-fight

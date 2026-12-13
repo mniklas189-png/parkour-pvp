@@ -219,6 +219,7 @@ function tryStartWallRun(world: World, s: PlayerMove, input: MoveInput): boolean
     s.vel.y = clamp(s.vel.y, 0.6, 4);
     s.airJumps = C.airJumps;
     s.events |= MEV.WALLRUN_START;
+    s.padAir = false;
     return true;
   }
   return false;
@@ -324,6 +325,7 @@ function doGroundJump(s: PlayerMove) {
 /** Advance one player by one tick. */
 export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: number, pace = 1) {
   s.events = 0;
+  s.fallDmg = 0;
   s.wallGrace = Math.max(0, s.wallGrace - dt);
   const pressed = input.buttons & ~s.prevButtons;
   s.prevButtons = input.buttons;
@@ -375,13 +377,25 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
 
   // landing
   if (s.grounded && (s.state === MoveState.Air || s.state === MoveState.WallRun)) {
-    s.landSpeed = -s.vel.y;
+    // landSpeed holds the downward speed from before last tick's collision (which zeroes vel.y)
     s.events |= MEV.LAND;
     s.state = MoveState.Ground;
     s.airJumps = C.airJumps;
     s.hasLastWall = false;
     s.wallGrace = 0;
     s.airTime = 0;
+    // a hard landing while holding crouch is a roll: it soaks most of the impact and carries into a slide
+    const rolled = wantCrouch && s.landSpeed > C.fallSafeSpeed;
+    if (!s.padAir) s.fallDmg = fallDamage(s.landSpeed, rolled);
+    if (rolled) {
+      s.events |= MEV.ROLL;
+      const hs = lenXZ(s.vel), min = C.slideMinStart + 0.6;
+      if (hs < min) {
+        const dx = hs > 0.5 ? s.vel.x / hs : wishLen > 0 ? wishDirX : fwdV.x;
+        const dz = hs > 0.5 ? s.vel.z / hs : wishLen > 0 ? wishDirZ : fwdV.z;
+        s.vel.x = dx * min; s.vel.z = dz * min;
+      }
+    }
     // landing into a slide keeps momentum flowing
     if (wantCrouch && lenXZ(s.vel) > C.slideMinStart) startSlide(s, false);
   } else if (!s.grounded && (s.state === MoveState.Ground || s.state === MoveState.Slide)) {
@@ -398,8 +412,10 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
       s.grounded = false; s.state = MoveState.Air; s.airJumps = C.airJumps; s.hasLastWall = false;
       s.jumpBuffer = 0; s.coyote = 0;
       s.events |= MEV.PAD;
+      s.padAir = true;
     }
   }
+  if (s.grounded) s.padAir = false;
 
   // --- jumping ---
   if (s.jumpBuffer > 0) {
@@ -535,6 +551,12 @@ export function movePlayer(world: World, s: PlayerMove, input: MoveInput, dt: nu
   finishTick(world, s, dt);
 }
 
+/** Damage dealt by landing at `speed` m/s downward, `rolled` when crouch was held. */
+export function fallDamage(speed: number, rolled: boolean): number {
+  const d = rolled ? (speed - C.rollSafeSpeed) * C.rollDamagePerSpeed : (speed - C.fallSafeSpeed) * C.fallDamagePerSpeed;
+  return d > 0 ? Math.round(d) : 0;
+}
+
 function approach(cur: number, target: number, d: number) { return cur < target ? Math.min(cur + d, target) : Math.max(cur - d, target); }
 
 function startSlide(s: PlayerMove, fromInput: boolean) {
@@ -552,6 +574,7 @@ function startSlide(s: PlayerMove, fromInput: boolean) {
 
 function finishTick(world: World, s: PlayerMove, dt: number) {
   const onGround = s.state === MoveState.Ground || s.state === MoveState.Slide;
+  if (!onGround) s.landSpeed = Math.max(0, -s.vel.y);
   stepSlideMove(world, s, dt, onGround);
 
   // A positive vertical velocity on a ramp is still grounded motion. Follow

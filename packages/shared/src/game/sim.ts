@@ -438,7 +438,8 @@ export class GameSim {
     this.emoteCmd(p, cmd, true);
     for (const s of this.shots) this.resolveShot(p, s, cmd.viewTick);
     if (this.shots.length) p.protectT = 0;
-    if (p.mv.pos.y < this.map.killY) {
+    if (p.mv.fallDmg > 0) this.fallDamage(p, p.mv.fallDmg);
+    if (p.alive && p.mv.pos.y < this.map.killY) {
       if (this.cfg.mode === 'trial') this.resetTrial(p);
       else this.kill(p, p, p.ws.slots[p.ws.active], false);
     }
@@ -517,6 +518,19 @@ export class GameSim {
     const killed = q.hp <= 0;
     this.events.push({ t: EvType.Hit, attacker: attacker.id, victim: q.id, dmg, zone, killed, x: pt.x, y: pt.y, z: pt.z });
     if (killed) this.kill(q, attacker, weapon, zone === HitZone.Head);
+  }
+
+  /** Landing damage (already reduced by a roll). Reported as a self-inflicted hit. */
+  private fallDamage(p: PlayerEntity, dmg: number) {
+    if (!p.alive || p.protectT > 0 || this.phase === 'ended' || this.cfg.mode === 'trial') return;
+    if (this.isDuel && this.phase !== 'live' && this.duelists().length === 2) return;
+    const absorbed = Math.min(p.shield, dmg);
+    p.shield -= absorbed;
+    p.hp -= dmg - absorbed;
+    p.lastHurtT = this.time;
+    const killed = p.hp <= 0;
+    this.events.push({ t: EvType.Hit, attacker: p.id, victim: p.id, dmg, zone: HitZone.Legs, killed, x: p.mv.pos.x, y: p.mv.pos.y, z: p.mv.pos.z });
+    if (killed) this.kill(p, p, p.ws.slots[p.ws.active], false);
   }
 
   kill(victim: PlayerEntity, killer: PlayerEntity, weapon: WeaponId, head: boolean) {

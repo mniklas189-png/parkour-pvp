@@ -85,6 +85,8 @@ export class GameSession {
   private eyeH: number = MOVE.standEye;
   private dip = 0; private dipV = 0;
   private roll = 0;
+  /** Landing roll progress 0..1 (1 = idle): drives a forward camera flip. */
+  private rollT = 1;
   private fovK = 0;
   private stepDist = 0;
   private remoteStep = new Map<number, { d: number; x: number; z: number; state: number; vy: number }>();
@@ -260,7 +262,7 @@ export class GameSession {
         break;
       }
       case EvType.Hit: {
-        if (e.attacker === me) {
+        if (e.attacker === me && e.victim !== me) {
           this.hits++;
           if (e.zone === HitZone.Head) this.heads++;
           this.hud.hitmarker(e.zone === HitZone.Head, e.killed);
@@ -275,7 +277,7 @@ export class GameSession {
         }
         if (e.victim === me) {
           const att = this.latest?.players.find((p) => p.id === e.attacker);
-          if (att) this.hud.damageFrom(Math.atan2(-(att.x - this.mv.pos.x), -(att.z - this.mv.pos.z)) - this.viewYaw);
+          if (att && e.attacker !== me) this.hud.damageFrom(Math.atan2(-(att.x - this.mv.pos.x), -(att.z - this.mv.pos.z)) - this.viewYaw);
           audio.play('hurt', 0.8);
           haptic(20);
           this.dipV -= 0.6;
@@ -321,7 +323,7 @@ export class GameSession {
           this.viewYaw = this.mv.yaw; this.viewPitch = 0;
           this.prevPos.copy(this.curPos);
           this.smooth.set(0, 0, 0);
-          this.roll = this.dip = this.dipV = this.fovK = 0;
+          this.roll = this.dip = this.dipV = this.fovK = 0; this.rollT = 1;
           this.eyeH = MOVE.standEye;
           this.trialStart = -1; this.trialDone = -1; this.trialSplits = []; this.hud.trialEvent('reset', 0, 0);
         }
@@ -747,6 +749,7 @@ export class GameSession {
     if (e & MEV.DOUBLE_JUMP) audio.play('djump', 0.6);
     if (e & MEV.WALLJUMP) audio.play('djump', 0.55, 1.2);
     if (e & MEV.LAND && this.mv.landSpeed > 3) { audio.play('land', clamp(this.mv.landSpeed / 14, 0.25, 1)); this.dipV -= Math.min(this.mv.landSpeed, 16) * 0.035; this.vm.onLand(this.mv.landSpeed); }
+    if (e & MEV.ROLL) { this.rollT = 0; audio.play('mantle', 0.5, 0.8); }
     if (e & (MEV.MANTLE | MEV.VAULT)) { audio.play('mantle', 0.6); this.dipV -= 0.15; }
     if (e & MEV.PAD) audio.play('pad', 0.8);
     if (e & MEV.WALLRUN_START) audio.play('step_1', 0.6, 1.2);
@@ -856,7 +859,15 @@ export class GameSession {
     const side = this.wallSide();
     const targetRoll = (mv.state === MoveState.WallRun ? side * 0.12 : mv.state === MoveState.Slide ? 0.035 : 0) * motion;
     this.roll += (targetRoll - this.roll) * Math.min(1, dt * 8);
-    cam.rotation.set(this.viewPitch, this.viewYaw, this.roll, 'YXZ');
+    // forward roll after a hard crouch landing (first person; a dip only with reduced motion)
+    let flip = 0;
+    if (this.rollT < 1) {
+      this.rollT = Math.min(1, this.rollT + dt / 0.55);
+      const k = this.rollT, ease = k * k * (3 - 2 * k);
+      if (settings.reduceMotion || this.thirdPerson) cam.position.y -= Math.sin(k * Math.PI) * 0.35;
+      else { flip = ease * Math.PI * 2; cam.position.y -= Math.sin(k * Math.PI) * 0.45; }
+    }
+    cam.rotation.set(this.viewPitch - flip, this.viewYaw, this.roll, 'YXZ');
     if (this.thirdPerson && !this.localEmote && !this.vm.inspecting && this.ws.ads < .01) {
       // Converge on the original sight line, leaving simulated aim unchanged.
       const eye = cam.position;

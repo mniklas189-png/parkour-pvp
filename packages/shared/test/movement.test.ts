@@ -311,3 +311,41 @@ describe('parkour momentum', () => {
     expect(s.vel.x).toBeGreaterThan(0);
   });
 });
+
+describe('fall damage', () => {
+  /** Drop from `h` metres onto a floor, returning the landing's damage and events. */
+  function drop(h: number, buttons = 0, pad = false) {
+    const w = new World([floor(400), ...(pad ? [box(0, -1, 0, 4, 1.25, 4, { flags: BF.JUMPPAD, pad: 26 })] : [])]);
+    const s = newPlayerMove();
+    s.pos.y = h; s.state = MoveState.Air;
+    let dmg = 0, ev = 0;
+    run(w, s, 600, () => inp(0, 0, buttons), () => { dmg += s.fallDmg; ev |= s.events; });
+    return { dmg, ev, s };
+  }
+
+  it('jumps and short drops are free', () => {
+    expect(drop(1).dmg).toBe(0);
+    expect(drop(5).dmg).toBe(0);
+  });
+
+  it('a long drop hurts, scaling with height', () => {
+    const a = drop(10).dmg, b = drop(20).dmg;
+    expect(a).toBeGreaterThan(15);
+    expect(b).toBeGreaterThan(a);
+  });
+
+  it('holding crouch rolls into a slide and soaks the impact', () => {
+    expect(drop(12, C).dmg).toBe(0);
+    const plain = drop(25).dmg, rolled = drop(25, C);
+    expect(rolled.dmg).toBeGreaterThan(0);
+    expect(rolled.dmg).toBeLessThan(plain / 2);
+    expect(rolled.ev & MEV.ROLL).toBeTruthy();
+    expect(rolled.ev & MEV.SLIDE_START).toBeTruthy();
+  });
+
+  it('landing back from a jump pad launch is free', () => {
+    const { dmg, ev } = drop(0.3, 0, true);
+    expect(ev & MEV.PAD).toBeTruthy();
+    expect(dmg).toBe(0);
+  });
+});

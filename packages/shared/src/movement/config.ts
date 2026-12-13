@@ -74,6 +74,16 @@ export const MOVE = {
   vaultMaxHeight: 1.25,
   vaultReach: 1.85,
   vaultMinSpeed: 4.8,
+
+  // Fall damage (by vertical impact speed; MAX_HEALTH is 150)
+  /** Impact speed that starts to hurt (~5.6 m drop). */
+  fallSafeSpeed: 15,
+  /** Damage per m/s above the safe speed: a terminal-velocity landing is lethal. */
+  fallDamagePerSpeed: 6,
+  /** Landing while holding crouch rolls: safe up to this speed (~14 m drop)... */
+  rollSafeSpeed: 24,
+  /** ...and only this much damage per m/s beyond it. */
+  rollDamagePerSpeed: 3,
 } as const;
 
 export type MoveConfig = typeof MOVE;

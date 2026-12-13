@@ -10,7 +10,7 @@ export const BTN = {
 /** Movement events raised during a tick (bitmask), consumed by audio/camera/animation. */
 export const MEV = {
   JUMP: 1, DOUBLE_JUMP: 2, LAND: 4, SLIDE_START: 8, WALLRUN_START: 16, WALLJUMP: 32, MANTLE: 64, PAD: 128,
-  WALLRUN_END: 256, SLIDE_END: 512, VAULT: 1024,
+  WALLRUN_END: 256, SLIDE_END: 512, VAULT: 1024, ROLL: 2048,
 } as const;
 
 /** One tick of player intent. */
@@ -54,6 +54,10 @@ export interface PlayerMove {
   mantleExit: number;
   events: number;
   landSpeed: number;
+  /** Airborne from a jump pad: the landing deals no fall damage. */
+  padAir: boolean;
+  /** Fall damage from this tick's landing (0 if none); applied by the sim. */
+  fallDmg: number;
 }
 
 export function newPlayerMove(): PlayerMove {
@@ -61,7 +65,7 @@ export function newPlayerMove(): PlayerMove {
     pos: v3(), vel: v3(), yaw: 0, pitch: 0, state: MoveState.Air, grounded: false, groundNormal: v3(0, 1, 0), groundBrush: -1,
     crouched: false, sprinting: false, prevButtons: 0, coyote: 0, jumpBuffer: 0, airJumps: 1, airTime: 0,
     slideBoostCd: 0, slideTime: 0, wallNormal: v3(), wallTime: 0, wallGrace: 0, lastWallNormal: v3(), hasLastWall: false,
-    mantleT: 0, mantleDur: 0, mantleFrom: v3(), mantleTo: v3(), mantleExit: 0, events: 0, landSpeed: 0,
+    mantleT: 0, mantleDur: 0, mantleFrom: v3(), mantleTo: v3(), mantleExit: 0, events: 0, landSpeed: 0, padAir: false, fallDmg: 0,
   };
 }
 
