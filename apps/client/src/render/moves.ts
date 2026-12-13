@@ -1,43 +1,120 @@
+import { MEV, MOVE, MoveState, NetPlayer, newTrace, Vec3, World } from '@vr/shared';
 import { EmotePose } from './emotes';
-import { ss, bell, seg, mix } from './anim';
+import { ss, bell, clamp01, mix } from './anim';
 
-/**
- * One-shot parkour moves layered over the runner's locomotion: takeoffs, flips, wall kicks,
- * landings, rolls, vaults and climbs. They are detected from the movement state every client
- * already receives (see PlayerViews), so remote runners and your own third-person body match.
- *
- * Same joint conventions as emotes.ts. Hand targets are in spine space; `arms` says how much the
- * pose takes each hand off the weapon (0 = keep holding it).
- */
+/** One-shot parkour moves layered over the runner's locomotion. */
 export const enum Move { Jump, Flip, WallKick, Land, Roll, Vault, Climb }
 
 export const MOVE_DUR: Record<Move, number> = {
-  [Move.Jump]: 0.34, [Move.Flip]: 0.52, [Move.WallKick]: 0.46, [Move.Land]: 0.36,
-  [Move.Roll]: 0.55, [Move.Vault]: 0.4, [Move.Climb]: 0.42,
+  [Move.Jump]: 0.34, [Move.Flip]: 0.52, [Move.WallKick]: 0.46, [Move.Land]: 0.32,
+  [Move.Roll]: 0.55, [Move.Vault]: 0.3, [Move.Climb]: 0.24,
 };
 
 export interface MoveRun {
   kind: Move;
   t: number;
-  /** Jump: leading leg (±1). Flip: 1 front, -1 back. WallKick: spin direction. Vault: side the legs pass. */
+  /** Leading leg, flip direction or direction away from the wall. */
   side: number;
-  /** Land: impact strength 0..1. */
+  /** Landing strength. */
   amt: number;
+  /** Fixed point on the top surface for the support hand. */
+  plant?: Vec3;
+  /** A thin rail leaves a drop after the push-off. */
+  airborneExit?: boolean;
 }
 
+export interface LocalMotion {
+  events: number;
+  landSpeed: number;
+  mantlePhase: number;
+}
+
+export interface MoveHistory {
+  move?: MoveRun;
+  prevState?: MoveState;
+  prevVy?: number;
+  impact?: number;
+  wallSide?: number;
+  lead?: number;
+}
+
+const point = { x: 0, y: 0, z: 0 };
+
+/** Trace once on entry, first to the rail face, then down onto its top.
+ * A narrow corner can miss the hand probe even when the player hull hit. */
+export function vaultPlant(world: World, p: Pick<NetPlayer, 'x' | 'y' | 'z' | 'yaw'>): Vec3 | undefined {
+  const x = -Math.sin(p.yaw), z = -Math.cos(p.yaw);
+  const from = { x: p.x + z * .29, y: p.y + .15, z: p.z - x * .29 };
+  const reach = MOVE.vaultReach + MOVE.radius + .12;
+  const to = { x: from.x + x * reach, y: from.y, z: from.z + z * reach };
+  const hit = world.trace(newTrace(), from, to, point, point);
+  if (hit.startSolid || hit.fraction === 1) return;
+  from.x = to.x = hit.end.x + x * .1;
+  from.z = to.z = hit.end.z + z * .1;
+  from.y = p.y + MOVE.vaultMaxHeight + .1;
+  world.trace(hit, from, to, point, point);
+  if (hit.startSolid || hit.fraction === 1 || hit.normal.y < MOVE.walkableNormal) return;
+  hit.end.y += .05; // wrist above the palm
+  return hit.end;
+}
+
+/** Use predicted events locally. Remote snapshots can skip the takeoff tick or show
+ * zero velocity at the collision one frame before the state becomes grounded. */
+export function trackMove(a: MoveHistory, p: Pick<NetPlayer, 'state' | 'vy' | 'flags'>, dt: number, fwd: number, right: number, local?: LocalMotion) {
+  const state = p.state, prev = a.prevState, vy = a.prevVy ?? 0;
+  a.prevState = state;
+  a.prevVy = p.vy;
+  const air = state === MoveState.Air, grounded = state === MoveState.Ground || state === MoveState.Slide;
+  const events = local?.events ?? 0;
+  const launched = local ? events & (MEV.JUMP | MEV.PAD | MEV.DOUBLE_JUMP | MEV.WALLJUMP)
+    : prev !== undefined && p.vy > 2 && p.vy - vy > 2.5;
+  const landed = local ? events & MEV.LAND : prev === MoveState.Air || prev === MoveState.WallRun;
+  const start = (kind: Move, side = 1, amt = 1) => { a.move = { kind, t: 0, side, amt }; };
+  if (state === MoveState.Mantle && prev !== state) {
+    const vault = local ? events & MEV.VAULT : prev === MoveState.Ground;
+    start(vault ? Move.Vault : Move.Climb);
+  } else if (air && launched) {
+    const wallJump = local ? events & MEV.WALLJUMP : prev === MoveState.WallRun;
+    const doubleJump = local ? events & MEV.DOUBLE_JUMP : prev === MoveState.Air && p.vy < 9;
+    if (wallJump) start(Move.WallKick, -(a.wallSide || (right > 0 ? -1 : 1)));
+    else if (doubleJump) start(Move.Flip, fwd < -1.5 ? -1 : 1);
+    else { a.lead = -(a.lead || 1); start(Move.Jump, a.lead); }
+  } else if (grounded && landed) {
+    const impact = local?.landSpeed ?? a.impact ?? 0;
+    const rolled = local ? events & MEV.ROLL : impact > MOVE.fallSafeSpeed && (state === MoveState.Slide || (p.flags & 2));
+    if (rolled) start(Move.Roll);
+    else if (impact > 3 && state !== MoveState.Slide) start(Move.Land, a.lead, clamp01((impact - 3) / 12));
+  }
+  if (!air || launched) a.impact = 0;
+  else if (p.vy < 0) a.impact = -p.vy;
+
+  const m = a.move;
+  if (!m) return;
+  const dur = MOVE_DUR[m.kind];
+  if (m.kind === Move.Climb || m.kind === Move.Vault) {
+    // Both moves can finish on a platform. Only carry the split stride over a drop.
+    if (m.kind === Move.Vault && prev === MoveState.Mantle && air) m.airborneExit = true;
+    if (state === MoveState.Mantle) m.t = local ? dur * local.mantlePhase : Math.min(dur * .9, m.t + dt);
+    else m.t += dt * (m.t < dur * .85 ? 1.6 : 1);
+    const tail = m.airborneExit ? .46 : .1;
+    if (m.t >= dur + tail || (m.airborneExit && !air)) a.move = undefined;
+  } else {
+    m.t += dt;
+    if (m.t >= dur || state === MoveState.WallRun || (m.kind === Move.Jump && !air)) a.move = undefined;
+  }
+}
+
+// Hand targets are in spine space. A weight of zero keeps that hand on the grip.
 export const MOVE_ARMS = { r: 0, l: 0 };
 
-/** 0..1 blend of a move over the locomotion pose. */
 export function moveWeight(m: MoveRun): number {
   const dur = MOVE_DUR[m.kind];
-  if (m.kind === Move.Land) return landCurve(m.t) * Math.min(1, 0.45 + m.amt);
-  const fadeIn = m.kind === Move.Roll || m.kind === Move.Flip || m.kind === Move.WallKick ? 0.03 : 0.05;
-  const k = Math.max(0, Math.min(1, m.t / fadeIn, (dur - m.t) / 0.12));
-  return k * k * (3 - 2 * k);
+  if (m.kind === Move.Land) return ss(m.t, 0, .065) * (1 - ss(m.t, .065, dur)) * (.55 + .45 * m.amt);
+  if (m.airborneExit) return ss(m.t, 0, dur * .2) * (1 - ss(m.t, dur + .3, dur + .46));
+  if (m.kind === Move.Vault) return ss(m.t, 0, dur * .2) * (1 - ss(m.t, dur, dur + .1));
+  if (m.kind === Move.Climb) return ss(m.t, 0, dur * .2) * (1 - ss(m.t, dur * .85, dur + .1));
+  return ss(m.t, 0, .055) * (1 - ss(m.t, dur - .11, dur));
 }
-
-/** Fast compression, slower recovery. */
-const landCurve = (t: number) => (t < 0.07 ? ss(t, 0, 0.07) : 1 - ss(t, 0.07, MOVE_DUR[Move.Land]));
 
 function neutral(o: EmotePose) {
   o.hipsY = 0.92; o.hipsX = o.hipsZ = o.hipsYaw = 0; o.spineX = o.spineY = o.spineZ = 0; o.neckX = o.neckY = o.neckZ = 0;
@@ -54,81 +131,134 @@ export function movePose(m: MoveRun, o: EmotePose): EmotePose {
   const t = m.t, s = m.side;
   switch (m.kind) {
     case Move.Jump: {
-      // drive one knee up, push off the other leg
-      const lead = s > 0, drive = 1 - 0.35 * ss(t, 0.12, 0.34);
-      const up = 1.15 * drive, upK = -1.5 * drive, push = -0.45 * drive, pushK = -0.3 - 0.5 * ss(t, 0.08, 0.3);
-      o.thighL = lead ? up : push; o.kneeL = lead ? upK : pushK;
-      o.thighR = lead ? push : up; o.kneeR = lead ? pushK : upK;
-      o.hipsX = -0.06; o.spineX = -0.14; o.neckX = 0.12;
+      // Extend the pushing leg first, then let its heel follow the driving knee.
+      const drive = ss(t, 0, .105) * (1 - .5 * ss(t, .14, .34));
+      const push = ss(t, .045, .28);
+      const up = .62 + .8 * drive, trail = -.57 + .64 * push;
+      const flex = -.65 - .9 * drive, heel = -.24 - .95 * push;
+      o.thighL = s > 0 ? up : trail; o.kneeL = s > 0 ? flex : heel;
+      o.thighR = s > 0 ? trail : up; o.kneeR = s > 0 ? heel : flex;
+      o.hipsYaw = -s * .23 * drive; o.spineY = -o.hipsYaw * 1.4;
+      o.hipsX = -.08; o.spineX = -.24 + .16 * push; o.neckX = .18;
+      o.hL.set(-.34, .24 - s * .14, .39 * s * drive);
+      MOVE_ARMS.l = .85 * drive;
       break;
     }
     case Move.Flip: {
-      // tucked flip about the middle of the body (front, or back when backpedalling)
-      const tuck = bell(t, 0, 0.5);
-      o.flip = -s * 2 * Math.PI * ss(t, 0.03, 0.46);
-      o.pivot = 1.0;
-      o.thighL = o.thighR = 0.4 + 1.45 * tuck; o.kneeL = o.kneeR = -0.3 - 1.95 * tuck;
-      o.splayL = o.splayR = 0.02 + 0.1 * tuck;
-      o.spineX = -0.5 * tuck; o.neckX = -0.3 * tuck; o.hipsX = -0.2 * tuck;
+      // Gather the knees before the fastest part of the rotation, open to spot the landing.
+      const tuck = ss(t, .025, .17) * (1 - ss(t, .31, .48));
+      o.flip = -s * 2 * Math.PI * ss(t, .045, .46);
+      o.pivot = 1.04;
+      o.thighL = .62 + 1.57 * tuck; o.thighR = .24 + 1.86 * tuck;
+      o.kneeL = -.7 - 1.57 * tuck; o.kneeR = -.42 - 1.84 * tuck;
+      o.splayL = o.splayR = .06 + .1 * tuck;
+      o.spineX = -.42 * tuck; o.neckX = -.36 * tuck + .18 * s * bell(t, .32, .5);
+      o.hipsX = -.14 * tuck;
+      o.hL.set(-.26, .05, -.32); o.hR.set(.26, .05, -.32);
+      MOVE_ARMS.l = MOVE_ARMS.r = ss(t, 0, .1) * (1 - ss(t, .36, .47));
       break;
     }
     case Move.WallKick: {
-      // kick off the wall into a corkscrew, knees pulled in
-      const tuck = bell(t, 0, 0.42);
-      o.turn = s * 2 * Math.PI * ss(t, 0.02, 0.42);
-      o.roll = -s * 0.25 * tuck;
-      o.thighL = 0.35 + 0.95 * tuck; o.thighR = 0.15 + 0.75 * tuck;
-      o.kneeL = -0.4 - 1.3 * tuck; o.kneeR = -0.6 - 1.0 * tuck;
-      o.spineX = -0.25 * tuck;
+      // The wall-side leg extends against the wall, then folds into the spin.
+      const tuck = ss(t, .05, .18) * (1 - ss(t, .26, .44));
+      const drive = 1.21 + .45 * tuck, kick = -.32 + 1.41 * tuck;
+      const heel = -.22 - 1.48 * tuck;
+      o.turn = s * 2 * Math.PI * ss(t, .055, .415);
+      o.roll = -s * (.32 * bell(t, 0, .42) + .16 * tuck);
+      o.thighL = s > 0 ? kick : drive; o.thighR = s > 0 ? drive : kick;
+      o.kneeL = s > 0 ? heel : -1.58; o.kneeR = s > 0 ? -1.58 : heel;
+      o.splayL = s > 0 ? .42 * (1 - tuck) : .1; o.splayR = s > 0 ? .1 : .42 * (1 - tuck);
+      o.spineX = -.15 - .23 * tuck; o.neckY = s * .45 * Math.sin(2 * Math.PI * t / MOVE_DUR[m.kind]);
+      o.hL.set(-.69 + .4 * tuck, .36, -.22); MOVE_ARMS.l = 1;
       break;
     }
     case Move.Land: {
-      const a = Math.max(0.35, m.amt);
-      o.hipsY = 0.92 - 0.42 * a;
-      o.thighL = 1.05 * a + 0.1; o.thighR = 0.9 * a;
-      o.kneeL = -0.06 - 1.95 * a; o.kneeR = -0.06 - 1.8 * a;
-      o.splayL = o.splayR = 0.06 + 0.08 * a;
-      o.hipsX = -0.22 * a; o.spineX = -0.5 * a; o.neckX = 0.38 * a;
+      const a = m.amt, depth = .34 + .66 * a;
+      o.hipsY = .92 - .29 * depth;
+      o.thighL = 1.28 * depth + .1 * s; o.thighR = 1.28 * depth - .1 * s;
+      o.kneeL = -1.97 * depth; o.kneeR = -1.97 * depth;
+      o.splayL = o.splayR = .08 + .14 * a;
+      o.hipsX = -.2 * depth; o.spineX = -.58 * depth; o.neckX = .52 * depth;
+      o.hL.set(-.48, -.04, -.11); MOVE_ARMS.l = a;
       break;
     }
     case Move.Roll: {
-      // shoulder-to-hip forward roll, balled up around its centre
-      const tuck = ss(t, 0, 0.08) * (1 - ss(t, 0.42, 0.55));
-      o.flip = -2 * Math.PI * ss(t, 0, 0.5);
-      o.pivot = 0.6;
-      o.hipsY = 0.92 - 0.3 * tuck;
-      o.thighL = o.thighR = 1.9 * tuck; o.kneeL = o.kneeR = -0.06 - 2.3 * tuck;
-      o.splayL = o.splayR = 0.06;
-      o.hipsX = -0.3 * tuck; o.spineX = -0.75 * tuck; o.neckX = -0.55 * tuck;
+      // Reach, tuck the chin over one shoulder, then open into a low slide.
+      const tuck = ss(t, 0, .105) * (1 - ss(t, .36, .51));
+      const shoulder = bell(t, .035, .46);
+      o.flip = -2 * Math.PI * ss(t, .04, .465);
+      o.roll = .48 * shoulder; o.turn = -.24 * shoulder;
+      o.pivot = .58;
+      // The ground contact travels from boots to shoulder, back and hips.
+      // Raise the pelvis over the helmet, then settle it before extending the legs.
+      o.lift = -.12 * bell(t, .04, .135)
+        + .34 * ss(t, .128, .19) * (1 - ss(t, .195, .255))
+        - .4 * ss(t, .235, .305) * (1 - ss(t, .385, .475));
+      o.hipsY = .53 + .06 * tuck;
+      o.thighL = 1.32 + .88 * tuck; o.thighR = 1.35 + .75 * tuck;
+      o.kneeL = -.35 - 2 * tuck; o.kneeR = -2.44 + .08 * tuck;
+      o.splayL = o.splayR = .14;
+      o.hipsX = -.22 * tuck; o.spineX = -.87 * tuck - .2;
+      o.neckX = -.72 * tuck; o.neckY = -.5 * shoulder;
+      o.hL.set(-.33, .06, -.35); o.hR.set(.3, .18, -.4);
+      MOVE_ARMS.r = MOVE_ARMS.l = 1;
       break;
     }
     case Move.Vault: {
-      // speed vault: one hand plants on the obstacle, legs swing past the side, chest stays forward
-      const plant = bell(t, 0, 0.36), p2 = plant * plant;
-      o.lift = 0.3 * bell(t, 0, 0.38);
-      o.hipsYaw = 0.95 * s * plant; o.spineY = -0.85 * s * plant;
-      o.hipsZ = -0.55 * s * plant; o.roll = 0.3 * s * plant;
-      o.thighL = o.thighR = 1.55 * plant; o.kneeL = -0.06 - 1.25 * plant; o.kneeR = -0.06 - 0.9 * plant;
-      o.splayL = o.splayR = 0.02 + 0.12 * plant;
-      o.hipsX = -0.1 * plant; o.spineX = -0.5 * plant; o.neckX = 0.25 * plant;
-      // the hand on the side away from the legs takes the weight
-      if (s > 0) { o.hL.set(-0.16, -0.14, -0.4); o.pL.set(-0.7, 0.4, 0.2); MOVE_ARMS.l = p2 > 0.05 ? Math.min(1, plant * 1.6) : 0; }
-      else { o.hR.set(0.16, -0.14, -0.4); o.pR.set(0.7, 0.4, 0.2); MOVE_ARMS.r = p2 > 0.05 ? Math.min(1, plant * 1.6) : 0; }
+      // Dive over the support arm. The outside heel whips up first, then the
+      // inside knee threads under the chest and opens into the landing stride.
+      const u = t / MOVE_DUR[m.kind];
+      const dive = ss(u, .16, .55) * (1 - ss(u, .62, .99));
+      const bank = ss(u, .06, .38) * (1 - ss(u, .5, .86));
+      const sweep = ss(u, .15, .48) * (1 - ss(u, .65, .99));
+      const thread = ss(u, .34, .6);
+      const stride = ss(u, .62, .96);
+      o.lift = -.36 * ss(u, .02, .36) * (1 - ss(u, .62, 1.02));
+      o.pivot = o.hipsY;
+      o.hipsX = -.21 - .81 * dive; o.spineX = -.28 - .13 * dive;
+      o.roll = .56 * bank; o.hipsZ = .22 * bank;
+      o.spineY = .24 * bank - .54 * thread * (1 - stride);
+      o.neckX = .26 + .56 * dive; o.neckZ = -.45 * bank;
+
+      o.thighR = -.14 + .44 * sweep + .36 * stride;
+      o.kneeR = -.32 + .09 * sweep - .58 * bell(u, .16, .51) - 1.53 * ss(u, .56, .87);
+      o.splayR = .1 + .44 * sweep;
+      o.thighL = .06 + 2.4 * thread - 1.3 * stride;
+      o.kneeL = -.27 - 2.08 * ss(u, .3, .56) + 1.94 * stride;
+      o.splayL = .05 - .38 * sweep; o.foldL = .36 * sweep;
+      if (m.airborneExit) {
+        // Reach down with the left foot and let the trailing heel unfold.
+        const drop = ss(t - MOVE_DUR[m.kind], 0, .32);
+        o.thighL -= .68 * drop; o.kneeL += .18 * drop;
+        o.thighR -= .48 * drop; o.kneeR += 1.08 * drop;
+        o.hipsX += .1 * drop; o.spineX += .09 * drop;
+      }
+
+      // Wind the free arm back and cast it forward as the planted hand releases.
+      const swing = ss(u, .34, .64);
+      o.hR.set(.53 + .22 * bank - .13 * swing, .16 + .47 * swing - .39 * stride, .13 - .65 * swing);
+      o.pR.set(.87, .5, .44);
+      o.hL.set(-.34, .46 - .46 * swing, -.54 + .76 * ss(u, .39, .87));
+      o.pL.set(-.68, .18, .16);
+      MOVE_ARMS.r = 1 - ss(u, .81, 1.08);
+      MOVE_ARMS.l = 1 - ss(u, .84, 1.14);
       break;
     }
     case Move.Climb: {
-      // reach the ledge, haul up, knee onto the top, push down to stand
-      const reach = 1 - ss(t, 0.06, 0.2);
-      const x = 0.21, y = mix(0.12, 1.02, reach), z = mix(-0.3, -0.34, reach);
-      o.hR.set(x, y, z); o.hL.set(-x, y, z);
-      o.pR.set(0.6, mix(0.7, 0.4, reach), 0.35); o.pL.set(-0.6, mix(0.7, 0.4, reach), 0.35);
-      MOVE_ARMS.r = MOVE_ARMS.l = 1 - ss(t, 0.28, 0.42);
-      const knee = bell(t, 0.04, 0.4);
-      o.thighL = 1.55 * knee; o.kneeL = -0.06 - 1.9 * knee;
-      o.thighR = 0.35 * bell(t, 0, 0.3) - 0.2 * seg(t, 0.2, 0.42); o.kneeR = -0.06 - 1.1 * bell(t, 0, 0.32);
-      o.hipsY = 0.92 - 0.1 * knee;
-      o.spineX = -0.55 * bell(t, 0.08, 0.42); o.hipsX = -0.2 * knee;
-      o.neckX = 0.4 * reach;
+      // Pull down past the chest while the leading knee comes up over the lip.
+      const u = t / MOVE_DUR[m.kind];
+      const pull = ss(u, .02, .48);
+      const knee = ss(u, .15, .55) * (1 - ss(u, .68, 1.16));
+      const y = .51 - .56 * pull, z = -.48 + .5 * ss(u, .5, .82);
+      o.hR.set(.28, y, z); o.hL.set(-.28, y, z);
+      o.pR.set(.58, .25, .28); o.pL.set(-.58, .25, .28);
+      MOVE_ARMS.l = 1 - ss(u, .55, .84); MOVE_ARMS.r = 1 - ss(u, .66, .96);
+      o.thighL = .18 + 1.97 * knee; o.kneeL = -.6 - 1.55 * knee;
+      o.splayL = .08 + .32 * bell(u, .12, .77);
+      o.thighR = -.35 + 1.28 * ss(u, .67, 1.08); o.kneeR = -.48 - 1.65 * bell(u, .12, 1.22);
+      o.hipsY = .92 - .51 * knee;
+      o.spineX = -.29 - .64 * knee; o.hipsX = -.15 * knee;
+      o.neckX = .23 + .48 * knee;
       break;
     }
   }

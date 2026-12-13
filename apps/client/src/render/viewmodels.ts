@@ -111,6 +111,8 @@ export class ViewModel {
   private landY = new Spring(120, 12);
   private tilt = new Spring(60, 12);
   private sprint = new Spring(70, 14);
+  private airLag = 0;
+  private pull = 0;
   private lastYaw = 0; private lastPitch = 0;
   private cycleT = 0; private cycleDur = 0;
   private triggerT = 0;
@@ -390,6 +392,11 @@ export class ViewModel {
     const sp = this.sprint.step(sprinting && !this.inspecting ? 1 : 0, dt);
     const tiltTarget = mv.state === MoveState.Slide ? 0.3 : mv.state === MoveState.WallRun ? -wallSide * 0.22 : 0;
     const tl = this.tilt.step(tiltTarget * (1 - ads * 0.8), dt);
+    // Let the forearms lag behind takeoff and settle as the runner clears a ledge.
+    const rise = mv.state === MoveState.Air ? THREE.MathUtils.clamp(mv.vel.y / MOVE.jumpSpeed, -.6, 1) : 0;
+    const mantle = mv.state === MoveState.Mantle ? bell(mv.mantleT, 0, mv.mantleDur) : 0;
+    this.airLag += (rise - this.airLag) * (1 - Math.exp(-16 * dt));
+    this.pull += (mantle - this.pull) * (1 - Math.exp(-24 * dt));
     const kz = this.kickZ.step(0, dt), kr = this.kickR.step(0, dt);
     const ly = this.landY.step(0, dt);
     const sw = def.switchTime > 0 ? ease(Math.min(1, ws.switchT / def.switchTime)) : 0;
@@ -431,13 +438,17 @@ export class ViewModel {
     const aimPos = new THREE.Vector3(0, 0, -T.eye).sub(sightRot);
     const pos = hip.clone().lerp(aimPos, ads);
     const free = 1 - ads;
+    const motion = settings.reduceMotion || it >= 0 || this.knifeT >= 0 ? 0 : free * (1 - sw);
+    const dip = (.026 * this.airLag + .095 * this.pull) * motion;
+    pos.y -= dip;
+    pos.x += .038 * this.pull * motion;
     pos.x += (this.swayX.x * 0.5 + bobX) + (sp * -0.05) * free;
     pos.y += (this.swayY.x * 0.5 + bobY + breathe + ly) + (sp * -0.045 - relTilt * 0.03) * free - sw * 0.28;
     pos.z += kz * (1 - ads * 0.5);
     rig.root.position.copy(pos);
-    const rx = rig.aimPitch * ads + kr * (1 - ads * 0.55) + (sp * -0.22 - relTilt * 0.25) * free + sw * -0.7;
+    const rx = rig.aimPitch * ads + kr * (1 - ads * 0.55) + (sp * -0.22 - relTilt * 0.25) * free + sw * -0.7 - dip * 2;
     const ry = this.swayX.x * 1.2 * free + (sp * 0.62 + relTilt * 0.22 + 0.04) * free;
-    const rz = tl + (sp * 0.22 + relTilt * 0.55) * free;
+    const rz = tl + (sp * 0.22 + relTilt * 0.55) * free + .23 * this.pull * motion;
     rig.root.rotation.set(rx, ry, rz, 'YXZ');
 
     // Lift into profile, roll through a top view and linger on the reverse face.

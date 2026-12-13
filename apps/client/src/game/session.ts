@@ -16,7 +16,7 @@ import { buildMapMeshes } from '../render/mapMesh';
 import { createMaterialLib, MaterialLib } from '../render/materials';
 import { createSky } from '../render/sky';
 import { Effects } from '../render/fx';
-import { PlayerViews } from '../render/players';
+import { PlayerView, PlayerViews } from '../render/players';
 import { emotePose, newPose } from '../render/emotes';
 import { ViewModel } from '../render/viewmodels';
 import { audio } from '../audio/audio';
@@ -51,7 +51,7 @@ export class GameSession {
   private checkpoint?: ReturnType<typeof checkpointMarker>;
   private sky: THREE.Mesh;
   readonly fx = new Effects();
-  private players = new PlayerViews();
+  private players: PlayerViews;
   readonly vm: ViewModel;
   // prediction
   mv: PlayerMove = newPlayerMove();
@@ -87,6 +87,7 @@ export class GameSession {
   private roll = 0;
   /** Landing roll progress 0..1 (1 = idle): drives a forward camera flip. */
   private rollT = 1;
+  private moveEvents = 0;
   private fovK = 0;
   private stepDist = 0;
   private remoteStep = new Map<number, { d: number; x: number; z: number; state: number; vy: number }>();
@@ -111,6 +112,7 @@ export class GameSession {
   constructor(private r: Renderer, private input: Input, private hud: Hud, readonly t: Transport) {
     const map = t.map;
     this.world = t.sim?.world ?? new World(map.brushes, map.gravityScale);
+    this.players = new PlayerViews(this.world);
     this.mats = createMaterialLib(settings.quality, map.theme.palette, QUALITY_PRESETS[settings.quality].anisotropy);
     const shadows = r.gl.shadowMap.enabled;
     this.mapGroup = buildMapMeshes(map, this.world, this.mats, shadows);
@@ -752,6 +754,7 @@ export class GameSession {
   private onLocalMoveEvents(prevState: MoveState) {
     const e = this.mv.events;
     if (!e) return;
+    this.moveEvents |= e;
     if (this.t.cfg.mode === 'range') this.drills |= e;
     if (e & MEV.JUMP) audio.play('jump', 0.5, 1 + Math.random() * 0.1);
     if (e & MEV.DOUBLE_JUMP) audio.play('djump', 0.6);
@@ -915,7 +918,7 @@ export class GameSession {
 
   private updateRemote(dt: number) {
     const renderTick = this.clockTick - this.interpDelay();
-    const list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; emote?: { e: number; t: number; key: number }; skin?: string; blade?: string; fin?: Partial<Record<WeaponId, string>>; wall?: number }[] = [];
+    const list: PlayerView[] = [];
     for (const [id, buf] of this.interp) {
       if (!buf.length) continue;
       let p: NetPlayer;
@@ -951,8 +954,14 @@ export class GameSession {
       if (self) emote = this.localEmote ?? undefined;
       else if (p.emote >= 0 && renderTick >= p.emoteStart) emote = { e: p.emote, t: (renderTick - p.emoteStart) * DT, key: p.emoteStart };
       const wall = p.state !== MoveState.WallRun ? 0 : self && this.showingRunner ? this.wallSide() : this.wallSideOf(p);
-      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: self && !this.localEmote && !this.showingRunner, emote, skin: re?.skin, blade: re?.blade, fin: re?.fin, wall });
+      // The rendered position interpolates between the previous and current simulation ticks.
+      const motion = self && this.showingRunner ? {
+        events: this.moveEvents, landSpeed: this.mv.landSpeed,
+        mantlePhase: this.mv.mantleDur > 0 ? clamp((this.mv.mantleT - DT + this.acc) / this.mv.mantleDur, 0, 1) : 0,
+      } : undefined;
+      list.push({ p, motion, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: self && !this.localEmote && !this.showingRunner, emote, skin: re?.skin, blade: re?.blade, fin: re?.fin, wall });
     }
+    this.moveEvents = 0;
     this.players.sync(list, dt, this.r.camera);
   }
 
