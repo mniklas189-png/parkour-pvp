@@ -1,5 +1,5 @@
 import { settings } from '../engine/settings';
-import { LootState, LootTarget, WeaponState, LOOT_TIERS, KIT_LIMIT, MAX_SHIELD, WEAPONS, upgrades, dropTier, BF, MapDef, Snapshot, Vec3, MAX_HEALTH, stormAt } from '@vr/shared';
+import { LootState, LootTarget, WeaponState, LOOT_TIERS, dropTier, BF, MapDef, Snapshot, Vec3, MAX_HEALTH, stormAt } from '@vr/shared';
 import { h } from './dom';
 
 export class RoyaleHud {
@@ -56,17 +56,14 @@ export class RoyaleHud {
     this.action.classList.toggle('near', chest >= 0 || !!drop);
     this.action.style.backgroundColor = drop ? LOOT_TIERS[dropTier(drop)].color : '';
     if (enabled && drop) {
-      const items = drop.guns.filter(g => upgrades(ws,state.tiers,g)).map(g => LOOT_TIERS[g.tier].name+' '+WEAPONS[g.id].name);
-      const kits = Math.min(drop.kits,KIT_LIMIT-state.kits);
-      if (kits) items.push('+'+kits+(kits===1 ? ' MEDKIT' : ' MEDKITS'));
-      if (drop.shield && state.shield < MAX_SHIELD) items.push('+'+Math.min(drop.shield,MAX_SHIELD-state.shield)+' SHIELD');
-      this.action.textContent = label('use')+'  ·  TAKE LOOT\n'+items.join('  ·  ');
+      this.action.textContent = label('use')+'  ·  VIEW LOOT';
     } else {
       this.action.textContent = !enabled ? '' : chest >= 0 ? (device==='touch' ? 'TAP OPEN CHEST' : label('use')+'  ·  OPEN CHEST') :
-        near.noUpgrade ? 'NO UPGRADES IN PACK' : unarmed ? '◆  FIND A GOLD CHEST' : '';
+        unarmed ? '◆  FIND A GOLD CHEST' : '';
     }
+    const bag = device==='touch' ? '' : '   ·   '+(device==='pad'?'D-PAD ←':settings.keys.inventory.replace(/^(Digit|Key)/,''))+' BAG';
     this.kits.textContent = enabled ? '✚  '+state.kits+'  /  3   ·   '+ (state.cooldown > 0 ? Math.ceil(state.cooldown)+'s' :
-      device === 'touch' ? 'MEDKITS' : label('heal')+' HEAL') : '';
+      device === 'touch' ? 'MEDKITS' : label('heal')+' HEAL')+bag : '';
     this.kits.classList.toggle('usable',hp<MAX_HEALTH && state.kits>0 && state.cooldown<=0);
   }
 

@@ -1,7 +1,7 @@
 import { cosmetics } from '../game/shop';
 import type { ChatLine } from './transport';
 import {
-  InputCmd, MatchConfig, RosterEntry, Snapshot, WeaponId, MapDef, getMap, Writer, Reader, encodeInputs, decodeSnapshot,
+  LootChoice, InputCmd, MatchConfig, RosterEntry, Snapshot, WeaponId, MapDef, getMap, Writer, Reader, encodeInputs, decodeSnapshot,
   MSG_SNAPSHOT, ClientMsg, ServerMsg, PROTOCOL_VERSION, RoomInfo,
 } from '@vr/shared';
 import { Transport } from './transport';
@@ -105,6 +105,7 @@ export class OnlineTransport implements Transport {
 
   private send(m: ClientMsg) { if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m)); }
 
+  chooseLoot(choice: LootChoice) { this.send({ t:'loot', choice }); }
   sendInput(cmd: InputCmd) { this.outbox.push(cmd); }
 
   update(dt: number) {

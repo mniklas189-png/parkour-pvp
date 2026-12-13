@@ -214,8 +214,10 @@ test('shop: buy a finish with confirmation and see it equipped', async ({ page }
   // locked shop weapon in the loadout links to the shop
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /Loadout/ }).click();
-  await page.locator('.wcard.locked').first().click();
-  await expect(page.locator('.wd-name')).toHaveText(/VANDAL|TALON/);
+  const firstLocked = page.locator('.wcard.locked').first();
+  const lockedTitle = await firstLocked.locator('.wc-name').innerText();
+  await firstLocked.click();
+  await expect(page.locator('.wd-name')).toHaveText(lockedTitle);
   expect(errors).toEqual([]);
 });
 
@@ -430,13 +432,59 @@ test('Flux skins preview, persist and recolor an already loaded knife', async ({
   expect(errors).toEqual([]);
 });
 
+async function purchasePair(page:Page, primary:string, sidearm:string) {
+  await page.getByRole('button', {name:/Loadout/}).click();
+  await expect(page.locator('.wcard:not(.locked)')).toHaveCount(1);
+  for(const id of [primary,sidearm]) {
+    if(id===sidearm) await page.getByRole('button',{name:'Sidearm',exact:true}).click();
+    await expect(page.locator('.wcard:not(.locked)')).toHaveCount(1);
+    await page.locator('[data-id='+id+'].locked').click();
+    await page.locator('[data-id=buy]').click();
+    await page.locator('[data-id=buy]').click();
+    await page.locator('[data-id=equip]').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-id='+id+']')).toContainText('EQUIPPED');
+  }
+  expect(await page.evaluate(()=>(window as any).__vrShop.wallet.credits)).toBe(0);
+  await page.keyboard.press('Escape');
+}
+
+test('profile name and new weapons persist, unowned saved guns reset', async ({page}) => {
+  const errors = await boot(page);
+  await page.locator('.identity').click();
+  await page.getByLabel('Player name').fill('Nova 42!');
+  await page.getByRole('button',{name:'Save name'}).click();
+  await expect(page.getByLabel('Player name')).toHaveValue('Nova 42');
+  await page.evaluate(() => {
+    const key='vr.settings.v1';
+    const settings=JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key,JSON.stringify({...settings,loadout:['helix','quasar']}));
+    localStorage.setItem('vr.shop.v1',JSON.stringify({credits:1550,owned:[]}));
+  });
+  await page.reload();
+  await expect(page.locator('.identity')).toContainText('Nova 42');
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('vr.settings.v1')!).loadout)).toEqual(['kestrel','p9']);
+  await purchasePair(page, 'stratus', 'relay');
+  await page.reload();
+  await page.waitForFunction(()=>!!(window as any).__vr);
+  await page.evaluate(() => {
+    const app = (window as any).__vr;
+    app.startLocal({mode:'ffa', mapId:'orbit', bots:0, botSkill:0, scoreLimit:20, timeLimit:300});
+    app.resumeNow();
+  });
+  for (const id of ['stratus','relay']) {
+    await page.waitForFunction(id => {
+      const {vm,ws} = (window as any).__vr.session;
+      return !ws.switchT && vm.current===id && !!vm.rigs.get(id);
+    }, id);
+    if (id==='stratus') await page.evaluate(()=>(window as any).__vr.session.selectSlot(1));
+  }
+  expect(errors).toEqual([]);
+});
+
 test('energy loadout supports inspection and switching on Event Horizon', async ({page}, info) => {
   const errors = await boot(page);
-  await page.getByRole('button', {name:/Loadout/}).click();
-  await page.locator('[data-id=helix]').click();
-  await page.getByRole('button', {name:'Sidearm', exact:true}).click();
-  await page.locator('[data-id=quasar]').click();
-  await page.keyboard.press('Escape');
+  await purchasePair(page, 'helix', 'quasar');
   await page.evaluate(() => {
     const app = (window as any).__vr;
     app.startLocal({mode:'ffa', mapId:'orbit', bots:0, botSkill:0, scoreLimit:20, timeLimit:300});
@@ -547,7 +595,13 @@ test('Battle Royale opens a chest and heals on Azure Keys', async ({page},info) 
   await expect(page.locator('.empty-slot')).toHaveCount(2);
   if (info.project.name==='mobile') await page.getByRole('button',{name:'open',exact:true}).tap();
   else await page.keyboard.press('f');
+  const inventory=page.getByRole('dialog',{name:'Inventory'});
+  await expect(inventory).toBeVisible({timeout:15000});
+  await expect(page.locator('.empty-slot')).toHaveCount(2);
+  await inventory.getByRole('button',{name:/^Take /}).first().click();
   await expect(page.locator('.empty-slot')).toHaveCount(1,{timeout:15000});
+  await inventory.getByRole('button',{name:'Done'}).click();
+  await page.waitForFunction(()=>!(window as any).__vr.session.inventoryOpen);
   await expect(page.locator('.br-kits')).toContainText('1 / 3');
   await expect(page.locator('.shield-meter')).toContainText('SHIELD 50');
   await expect(page.locator('.weapon-tier')).toContainText(/Common|Uncommon|Rare|Epic|Legendary/);
@@ -565,12 +619,17 @@ test('Battle Royale opens a chest and heals on Azure Keys', async ({page},info) 
     Object.assign(bot.mv.pos,me.mv.pos);
     sim.kill(bot,me,'knife',false);
   });
-  await expect(page.locator('.br-action')).toContainText('TAKE LOOT');
+  await expect(page.locator('.br-action')).toContainText('VIEW LOOT');
   if (info.project.name==='mobile') await page.getByRole('button',{name:'open',exact:true}).tap();
   else await page.keyboard.press('f');
   await expect(page.locator('.br-kits')).toContainText('2 / 3');
+  await inventory.locator('.inv-list').last().getByRole('button',{name:/KESTREL/}).click();
   await expect(page.locator('.hot-slot.ranked').first()).toContainText('Legendary');
-  await expect(page.locator('.br-action')).not.toContainText('TAKE LOOT');
+  await inventory.getByRole('button',{name:'Done'}).click();
+  if (info.project.name==='mobile') await page.getByRole('button',{name:'Inventory',exact:true}).tap();
+  else await page.keyboard.press('i');
+  await expect(inventory).toBeVisible();
+  expect(await page.evaluate(()=>(window as any).__vrShop.wallet.owned)).toEqual([]);
   expect(errors).toEqual([]);
 });
 

@@ -3,7 +3,7 @@
  * a viewmodel recipe in apps/client/src/render/viewmodels.ts and a sound
  * preset in apps/client/src/audio/sfx.ts. See docs/ADDING_CONTENT.md.
  */
-export type WeaponId = 'kestrel' | 'halberd' | 'wisp' | 'breaker' | 'longbow' | 'p9' | 'rook' | 'vandal' | 'talon' | 'hornet' | 'knife' | 'helix' | 'quasar';
+export type WeaponId = 'kestrel' | 'halberd' | 'wisp' | 'breaker' | 'longbow' | 'p9' | 'rook' | 'vandal' | 'talon' | 'hornet' | 'knife' | 'helix' | 'quasar' | 'stratus' | 'relay';
 export type WeaponClass = 'AR' | 'SMG' | 'SHOTGUN' | 'SNIPER' | 'PISTOL' | 'LMG' | 'DMR' | 'MELEE' | 'PULSE' | 'ARC';
 export type FireMode = 'auto' | 'semi' | 'burst' | 'pump' | 'bolt';
 
@@ -184,7 +184,7 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     mag: 20, reload: 1.72, reloadEmpty: 2.12, adsTime: .19, adsFov: .68, switchTime: .43,
     spread: { hip: 1.8, ads: .08, move: 1.4, air: 2.2, slide: 1.3, bloom: .18, bloomMax: .85, bloomDecay: 4, adsMoveMul: .45 },
     recoil: [[.64, -.13], [.76, .13]], recoilRandom: .06, recoilRecover: .92, adsRecoilMul: .65, adsMoveSpeed: .75,
-    blurb: 'A spinning double helix sends out two quick pulses with every tap.',
+    blurb: 'A compact graphite frame with twin cyan stripes. Fires two pulses per tap.',
   },
   quasar: {
     id: 'quasar', name: 'QUASAR', cls: 'ARC', slot: 'secondary', mode: 'semi',
@@ -193,7 +193,25 @@ export const WEAPONS: Record<WeaponId, WeaponDef> = {
     mag: 5, reload: 1.63, reloadEmpty: 1.95, adsTime: .16, adsFov: .84, switchTime: .32,
     spread: { hip: 5, ads: 3.7, move: .8, air: 1.4, slide: .7, bloom: .4, bloomMax: .8, bloomDecay: 4, adsMoveMul: .6 },
     recoil: [[2.3, .19], [2.4, -.18]], recoilRandom: .24, recoilRecover: .88, adsRecoilMul: .85, adsMoveSpeed: .86,
-    blurb: 'A pocket star that scatters six sparks in a single flash.',
+    blurb: 'A bronze-trimmed sidearm that scatters six sparks in a single flash.',
+  },
+  stratus: {
+    id:'stratus', name:'STRATUS', cls:'SMG', slot:'primary', mode:'auto',
+    interval:.089, damage:22, pellets:1, headMul:1.55, legMul:.87,
+    falloffStart:16, falloffEnd:49, falloffMin:.52, range:134,
+    mag:26, reload:1.54, reloadEmpty:1.95, adsTime:.14, adsFov:.8, switchTime:.31,
+    spread:{hip:1.35, ads:.19, move:.67, air:1, slide:.5, bloom:.16, bloomMax:1.65,bloomDecay:4.7, adsMoveMul:.51},
+    recoil:[[.36,.06],[.47,-.15],[.39,.11],[.35,.04]], recoilRandom:.13,recoilRecover:.83, adsRecoilMul:.71,adsMoveSpeed:.88,
+    blurb:'Lightweight and steady in the air. Built for chaining wall runs and slides.',
+  },
+  relay: {
+    id:'relay', name:'RELAY', cls:'PISTOL', slot:'secondary', mode:'burst',
+    interval:.39, burstCount:3, burstInterval:.062, damage:21, pellets:1, headMul:1.55, legMul:.85,
+    falloffStart:14, falloffEnd:48, falloffMin:.55, range:114,
+    mag:15, reload:1.48, reloadEmpty:1.88, adsTime:.14, adsFov:.83, switchTime:.26,
+    spread:{hip:1.9, ads:.23, move:1.3, air:1.9, slide:.85, bloom:.25, bloomMax:1.6,bloomDecay:3.7, adsMoveMul:.6},
+    recoil:[[.48,.09],[.61,-.14],[.69,.13]],recoilRandom:.1,recoilRecover:.88,adsRecoilMul:.73,adsMoveSpeed:.88,
+    blurb:'A three-pulse sidearm with a quick draw and a short pause between bursts.',
   },
 };
 

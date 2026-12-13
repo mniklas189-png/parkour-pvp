@@ -1,95 +1,99 @@
 import * as T from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { WeaponId } from '@vr/shared';
 
-// The only shared pieces with the other viewmodels are the animated hands.
-export function energyModel(id: 'helix' | 'quasar', hands?: T.Group) {
-  const long = id === 'helix';
-  const root = new T.Group();
-  function group(parent: T.Group, name: string, y = 0, z = 0) {
-    const obj = new T.Group();
-    obj.name = name;
-    obj.position.set(0, y, z);
-    parent.add(obj);
-    return obj;
+// Reuse the authored rigs, animations, hand poses and worn metal materials.
+const variants = {
+  helix:   { rig:'kestrel', shell:0x47535d, detail:0x257788, glow:0x76ecff },
+  quasar:  { rig:'p9',      shell:0x574e48, detail:0xb36a32, glow:0xffae56 },
+  stratus: { rig:'wisp',    shell:0x768175, detail:0x333e39, glow:0xb5de93 },
+  relay:   { rig:'hornet',  shell:0x484755, detail:0xb3372c, glow:0xff754f },
+} as const;
+type Variant = keyof typeof variants;
+export const isVariant = (id: WeaponId): id is Variant => Object.hasOwn(variants,id);
+export const baseRig = (id: Variant) => variants[id].rig;
+
+export function variantModel(id: Variant, src:T.Group) {
+  const root=src.clone(true);
+  const body=root.getObjectByName('body') ?? root.children.find(c=>c.name.startsWith('body')) ?? root.children[0];
+  const slide=root.getObjectByName('slide');
+  const spec=variants[id];
+  const material=(name:string,color:number,metalness=.48) =>
+    new T.MeshStandardMaterial({name,color,metalness,roughness:.48});
+  const shell=material('Polymer',spec.shell,.32);
+  const edge=material('Metal',0x222632);
+  const trim=material('Accent',spec.detail);
+  const pin=material('Steel',0x939caa,.66);
+  const led = new T.MeshStandardMaterial({name:'Signal',color:spec.glow,emissive:spec.glow,emissiveIntensity:.42});
+  const layers=new Map<T.Material,T.BufferGeometry[]>();
+  function add(mat:T.Material,g:T.BufferGeometry) {
+    if (!layers.has(mat)) layers.set(mat,[]);
+    layers.get(mat)!.push(g);
   }
-  const body = group(root, 'body');
-  const mag = group(hands ? root : body, 'mag', -.026, long ? -.108 : .008);
-  const coil = group(body, 'reactor', long ? .028 : .019, long ? -.426 : -.134);
-  const material = (name: string, color: number) => new T.MeshStandardMaterial({name, color, metalness: .36, roughness: .34});
-  const shell = material('OffWhite', long ? 0xeff8ff : 0x603997);
-  const inset = material('PolymerDark', 0x172039);
-  const trim = material('Accent', long ? 0x007e89 : 0xffb145);
-  const light = new T.MeshBasicMaterial({ color: long ? 0x40ffed : 0xff63ec, toneMapped: false });
-  const hot = new T.MeshBasicMaterial({ color: long ? 0xd7ffff : 0xffe6ff, toneMapped: false });
-  function mesh(parent: T.Group, geometry: T.BufferGeometry, mat: T.Material, x: number, y: number, z: number) {
-    const m = new T.Mesh(geometry, mat);
-    m.position.set(x,y,z);
-    parent.add(m);
-    return m;
+  // Polygon coordinates are in the side view of the existing art, in millimetres.
+  function plate(mat:T.Material, offset:number, thickness:number, outline:[number,number][]) {
+    const path=new T.Shape(outline.map(([z,y])=>new T.Vector2(-z,y)));
+    const shape=new T.ExtrudeGeometry(path,{depth:thickness,bevelSegments:1,bevelThickness:.55,bevelSize:.6});
+    shape.rotateY(Math.PI/2);
+    for(const sign of [-1,1]) add(mat,shape.clone().translate(sign*offset-(sign<0?thickness:0),0,0));
   }
-  function panel(mat: T.Material, w: number, h: number, d: number, x: number, y: number, z: number, parent = body) {
-    return mesh(parent, new RoundedBoxGeometry(w,h,d,1,.006), mat,x,y,z);
+  function streak(mat:T.Material,x:number,z:number,y:number,width:number,height:number,slant=0) {
+    plate(mat,x,1,[[z,y],[z+width,y],[z+width+slant,y+height],[z+slant,y+height]]);
   }
-  function ring(parent: T.Group, mat: T.Material, r: number, tube: number, y = 0, z = 0, sides = 12) {
-    return mesh(parent, new T.TorusGeometry(r,tube,6,sides),mat,0,y,z);
+  function studs(x:number,points:[number,number][]) {
+    for(const sign of [-1,1]) for(const [z,y] of points)
+      add(pin,new T.CylinderGeometry(1.7,1.7,1.3,6).rotateZ(Math.PI/2).translate(x*sign,y,z));
   }
-  if (hands) for (const n of ['arm_r','arm_l']) {
-    const arm = hands.getObjectByName(n);
-    if (arm) root.add(arm.clone(true));
-  }
-  group(root, 'sight', long ? .094 : .076, .034);
-  group(root, 'reticle', long ? .094 : .076, -.15);
-  group(root, 'muzzle', long ? .028 : .019, long ? -.604 : -.223);
-  panel(inset,.038,.129,.054,0,-.053,.008).rotation.x = -.19;
-  panel(inset,.04,.109,.05,0,-.05,0,mag);
-  panel(trim,.047,.018,.059,0,-.104,0,mag);
-  panel(light,.042,.006,.052,0,-.09,0,mag);
-  if (long) {
-    panel(inset,.062,.074,.48,0,.019,-.05);
-    panel(shell,.072,.062,.232,0,.031,-.055);
-    panel(trim,.067,.046,.115,0,.031,.13).rotation.x = .18;
-    panel(inset,.078,.099,.037,0,.009,.19);
-    panel(shell,.063,.033,.358,0,-.022,-.34);
-    panel(inset,.069,.024,.16,0,-.039,-.24);
-    ring(body,inset,.022,.005,.094,-.032,8);
-    ring(body,light,.021,.0015,.094,-.027,8);
-    for (const side of [-1,1]) {
-      panel(trim,.009,.045,.112,side*.034,.024,-.115).rotation.x = -.12;
-      for(let j=0;j<4;j++) panel(light,.006,.024,.008,side*.038,.026,-.09-j*.017).rotation.x = .4;
-      panel(inset,.008,.021,.123,side*.033,.028,.018);
-      panel(light,.009,.005,.093,side*.034,.028,.02);
-      const points = Array.from({length: 55}, (_,j) => {
-        const a = j * Math.PI / 12;
-        return new T.Vector3(side*.025*Math.cos(a),side*.025*Math.sin(a),.128-j*.0048);
-      });
-      mesh(coil,new T.TubeGeometry(new T.CatmullRomCurve3(points),64,.005,7),side > 0 ? hot : light,0,0,0);
-    }
-    panel(light,.007,.007,.26,0,0,0,coil);
-    for(const z of [-.297,-.558]) {
-      panel(inset,.085,.081,.05,0,.026,z);
-      ring(body,trim,.04,.009,.028,z,8);
-      ring(body,light,.038,.004,.028,z+.016,8);
-    }
-    ring(body,shell,.028,.011,.028,-.59,8);
+  if (id==='helix') {
+    plate(shell,21,8,[[-488,6],[-455,-8],[-254,-8],[-211,17],[-220,47],[-455,49],[-488,36]]);
+    plate(edge,29,1,[[-447,12],[-298,12],[-272,37],[-426,37]]);
+    for(let i=0;i<7;i++) streak(shell,30,-439+20*i,12,8,25,20);
+    for(let i=0;i<2;i++) streak(trim,29,-260+18*i,4,10,42,16);
+    plate(shell,22,6,[[-181,-9],[-118,-22],[33,-8],[64,17],[42,51],[-145,51],[-182,26]]);
+    streak(edge,28,-139,6,142,24,17);
+    streak(trim,29,-112,11,90,4,4);
+    for (let i=0;i<2;i++) streak(led,29,-118+i*52,19,42,3,3);
+    studs(29,[[-153,30],[-102,-10],[34,12],[-466,20],[-272,1]]);
+  } else if (id==='quasar') {
+    plate(shell,12,5,[[-108,-14],[-80,-21],[21,-16],[70,-12],[80,11],[61,16],[-100,16]]);
+    streak(trim,17,-92,7,130,6,6);
+    streak(edge,17,-101,-10,65,13,6);
+    for(let i=0;i<4;i++) streak(shell,18,-99+i*15,-10,6,13,7);
+    for(let i=0;i<4;i++) streak(edge,17,28+i*9,-11,4,21,10);
+    streak(led,17,-18,-4,19,3,3);
+    studs(18,[[-72,-14],[17,0],[69,4]]);
+  } else if (id==='stratus') {
+    plate(shell,16,7,[[-276,18],[-231,-11],[-113,-14],[-75,0],[64,-3],[95,16],[70,55],[-210,53],[-264,40]]);
+    plate(edge,23,1,[[-233,8],[-130,8],[-96,41],[-200,41]]);
+    for(let i=0;i<5;i++) streak(shell,24,-230+i*20,8,9,33,33);
+    streak(trim,23,-90,10,121,25,17);
+    for(let i=0;i<3;i++) streak(pin,25,-67+i*14,12,6,20,14);
+    streak(led,24,15,16,9,4);
+    studs(24,[[-251,22],[-127,0],[61,16],[-99,45]]);
   } else {
-    panel(inset,.061,.061,.155,0,.013,.002);
-    panel(shell,.071,.047,.132,0,.031,.005);
-    panel(trim,.053,.019,.099,0,.05,.009);
-    panel(inset,.058,.053,.039,0,.019,.075);
-    for(const side of [-1,1]) {
-      panel(light,.005,.031,.008,side*.019,.022,.095);
-      panel(trim,.007,.037,.051,side*.036,.02,.014).rotation.x = -.34;
-      panel(inset,.008,.015,.025,side*.037,.023,.013);
-      panel(light,.009,.008,.016,side*.038,.023,.012);
-      panel(shell,.042,.025,.146,0,.019+side*.047,-.117).rotation.x = side*.07;
-      panel(light,.043,.005,.105,0,.019+side*.046,-.139).rotation.x = side*.07;
-    }
-    mesh(coil,new T.IcosahedronGeometry(.029,0),light,0,0,0);
-    mesh(coil,new T.OctahedronGeometry(.034),hot,0,0,0);
-    ring(coil,trim,.042,.004).rotation.x = .96;
-    ring(coil,hot,.039,.002).rotation.y = -1.2;
-    ring(body,inset,.037,.013,.019,-.197,6);
-    ring(body,light,.034,.004,.019,-.21,6);
+    plate(shell,12,4,[[-110,13],[-106,-12],[-58,-15],[48,-14],[81,-4],[81,13]]);
+    streak(edge,16,-107,-11,74,22,5);
+    for(let i=0;i<3;i++) streak(trim,17,-100+i*18,-10,10,20,11);
+    streak(trim,16,-12,6,80,5,-4);
+    for(let i=0;i<3;i++) streak(led,16,29+i*10,-6,5,4,1);
+    studs(17,[[8,-5],[68,1]]);
+  }
+  const parent=(id==='quasar'||id==='relay') && slide ? slide : body;
+  for(const [mat,parts] of layers) {
+    const g=mergeGeometries(parts.map(p=>p.index?p.toNonIndexed():p));
+    const mesh=new T.Mesh(g.scale(.001,.001,.001),mat);
+    mesh.frustumCulled=false;
+    parent.add(mesh);
+  }
+  if(id==='helix'||id==='quasar') {
+    // A small inset status dial replaces the old floating neon effect.
+    const dial=new T.Group();
+    dial.name='reactor';
+    dial.position.set(0,id==='helix'?.024:.002,id==='helix'?-.485:-.113);
+    const r=id==='helix'?.019:.009;
+    dial.add(new T.Mesh(new T.TorusGeometry(r,.0012,5,22,Math.PI*1.35),trim));
+    dial.add(new T.Mesh(new T.BoxGeometry(.002,.003,.003),led).translateX(r));
+    parent.add(dial);
   }
   return root;
 }

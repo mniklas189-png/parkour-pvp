@@ -1,6 +1,6 @@
 import { fluxKnife } from './flux';
 import { addBracers, buildRunnerArmor } from './runner';
-import { energyModel } from './energy';
+import { variantModel, isVariant, baseRig } from './energy';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
@@ -32,8 +32,8 @@ export const lensMaterial = new THREE.MeshStandardMaterial({
 export function loadWeapon(id: WeaponId): Promise<THREE.Group> {
   let p = cache.get(id);
   if (!p) {
-    p = id === 'helix' || id === 'quasar'
-      ? loadWeapon(id === 'helix' ? 'kestrel' : 'p9').then(base => energyModel(id, base))
+    p = isVariant(id)
+      ? loadWeapon(baseRig(id)).then(base => variantModel(id,base))
       : id === 'knife' ? Promise.resolve(fluxKnife(true)) : getLoader().loadAsync(`${BASE}models/weapons/${id}.glb`).then((g) => {
       const root = g.scene;
       addBracers(root);
@@ -75,7 +75,13 @@ export function tpWeaponIfReady(id: WeaponId): THREE.Group | null {
   const c = tpCache.get(id);
   if (c && c !== 'loading') return c;
   if (!c) {
-    if (id === 'helix' || id === 'quasar') { const model = energyModel(id); tpCache.set(id, model); return model; }
+    if (isVariant(id)) {
+      const base = tpWeaponIfReady(baseRig(id));
+      if (!base) return null;
+      const model = variantModel(id,base);
+      tpCache.set(id,model);
+      return model;
+    }
     if (id === 'knife') { const model = fluxKnife(false); tpCache.set(id, model); return model; }
     tpCache.set(id, 'loading');
     getLoader().loadAsync(`${BASE}models/weapons/${id}_tp.glb`).then((g) => {

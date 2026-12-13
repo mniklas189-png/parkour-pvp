@@ -96,6 +96,8 @@ export class GameSession {
   private drills = 0;
   private guideDoneAt = Infinity;
   private dmgWindow: { t: number; d: number }[] = [];
+  inventoryOpen = false;
+  wantsInventory = false;
   paused = false;
   ended = false;
   private time = 0;
@@ -112,7 +114,7 @@ export class GameSession {
     this.mapGroup = buildMapMeshes(map, this.world, this.mats, shadows);
     this.decor = scenery(map);
     if (t.cfg.mode === 'royale') {
-      this.updateDrops = dropField(this.decor);
+      this.updateDrops = dropField(this.decor,map.royale?.chests.length ?? 0);
       if (map.royale) this.updateChests = chestField(this.decor, map.royale.chests);
       this.storm = stormWall();
       this.decor.add(this.storm);
@@ -178,7 +180,7 @@ export class GameSession {
           gained.push(LOOT_TIERS[loot.tiers[slot]].name.toUpperCase()+' '+WEAPONS[id].name);
         }
       }
-      if (opened && !gained.length) gained.push('KEPT HIGHER TIER');
+      if (opened) this.wantsInventory = true;
       const kits = loot.kits-previous.kits;
       if (kits > 0) gained.push('+'+kits+(kits===1 ? ' MEDKIT' : ' MEDKITS'));
       if (loot.shield > previous.shield) gained.push('+'+(loot.shield-previous.shield)+' SHIELD');
@@ -605,7 +607,7 @@ export class GameSession {
       }
       lx = 0; ly = 0;
     }
-    if (this.alive && !this.paused) {
+    if (this.alive && !this.paused && !this.inventoryOpen) {
       const assist = this.aimAssist(dt, lx !== 0 || ly !== 0);
       lx *= assist; ly *= assist;
       this.viewYaw += lx * adsMul;
@@ -693,8 +695,14 @@ export class GameSession {
   }
 
   private tick() {
-    const [mx, my] = this.paused || !this.alive ? [0, 0] : this.input.move();
-    let buttons = this.paused || !this.alive ? 0 : this.input.buttons();
+    const blocked = this.paused || !this.alive || this.inventoryOpen;
+    const [mx, my] = blocked ? [0, 0] : this.input.move();
+    let buttons = blocked ? 0 : this.input.buttons();
+    const loot = this.latest?.loot;
+    if ((buttons & BTN.USE) && !(this.mv.prevButtons & BTN.USE) && loot && this.t.map.royale && !this.wheelOpen) {
+      const near = nearbyLoot(this.world,this.mv.pos,this.t.map.royale.chests,loot.opened,loot.drops,this.ws,loot);
+      if (near.drop) this.wantsInventory = true;
+    }
     if (this.t.cfg.mode === 'range' && !this.wheelOpen && (buttons & BTN.USE) && !(this.mv.prevButtons & BTN.USE)) {
       if (this.guideDoneAt < Infinity) {
         this.guideDoneAt = Infinity;

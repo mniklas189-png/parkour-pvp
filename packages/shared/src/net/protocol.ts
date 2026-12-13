@@ -1,3 +1,4 @@
+import type { LootChoice } from '../game/loot';
 import { InputCmd, Snapshot, NetPlayer, SimEvent, EvType, MatchConfig, RosterEntry, Phase } from '../game/types';
 import { PlayerMove, newPlayerMove } from '../movement/types';
 import { WeaponState, newWeaponState } from '../weapons/system';
@@ -8,12 +9,13 @@ import { Cosmetics } from '../cosmetics';
  * Wire protocol. Hot-path messages (inputs, snapshots) are compact binary;
  * rare control messages are JSON text frames.
  */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 export const MSG_INPUT = 1;
 export const MSG_SNAPSHOT = 2;
 
 export type ClientMsg =
   | { t: 'hello'; name: string; version: number }
+  | { t: 'loot'; choice: LootChoice }
   | { t: 'create'; cfg: Partial<MatchConfig>; public: boolean; loadout: [WeaponId, WeaponId]; cos?: Cosmetics }
   | { t: 'join'; code: string; loadout: [WeaponId, WeaponId]; cos?: Cosmetics }
   | { t: 'quick'; loadout: [WeaponId, WeaponId]; cos?: Cosmetics; mode?: 'duel' | 'royale'; mapId?: string }
@@ -177,9 +179,9 @@ export function encodeSnapshot(w: Writer, s: Snapshot) {
     w.u8(s.loot.shield); w.u8(s.loot.tiers[0]); w.u8(s.loot.tiers[1]);
     w.u8(s.loot.drops.length);
     for (const drop of s.loot.drops) {
-      w.u16(drop.owner); w.f32(drop.pos.x); w.f32(drop.pos.y); w.f32(drop.pos.z);
+      w.u32(drop.uid); w.u16(drop.owner); w.f32(drop.pos.x); w.f32(drop.pos.y); w.f32(drop.pos.z);
       w.u8(drop.kits); w.u8(drop.shield); w.u8(drop.guns.length);
-      for (const gun of drop.guns) { w.u8(WEAPON_IDS.indexOf(gun.id)); w.u8(gun.tier); }
+      for (const gun of drop.guns) { w.u8(WEAPON_IDS.indexOf(gun.id)); w.u8(gun.tier); w.u8(gun.ammo); }
     }
   }
   w.u8(s.players.length);
@@ -209,8 +211,8 @@ export function decodeSnapshot(r: Reader): Snapshot {
     opened: Array.from({length:chestCount},()=>r.u16()), kits:r.u8(), cooldown:r.f32(),
     shield:r.u8(), tiers:[r.u8(),r.u8()],
     drops: Array.from({length:r.u8()}, () => ({
-      owner:r.u16(), pos:{x:r.f32(),y:r.f32(),z:r.f32()}, kits:r.u8(), shield:r.u8(),
-      guns:Array.from({length:r.u8()}, () => ({id:WEAPON_IDS[r.u8()],tier:r.u8()})),
+      uid:r.u32(), owner:r.u16(), pos:{x:r.f32(),y:r.f32(),z:r.f32()}, kits:r.u8(), shield:r.u8(),
+      guns:Array.from({length:r.u8()}, () => ({id:WEAPON_IDS[r.u8()],tier:r.u8(),ammo:r.u8()})),
     })),
   } : undefined;
   const n = r.u8();

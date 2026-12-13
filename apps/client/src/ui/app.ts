@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  ROYALE_MAP, ROYALE_SECONDS, ROYALE_MAX, MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, MapDef, BotSkill,
+  sanitizeName, ROYALE_MAP, ROYALE_SECONDS, ROYALE_MAX, MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, MapDef, BotSkill,
   FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS, EMOTES, FLUX_SKINS, BLADE_MODELS, bladeModel, bladeFinish,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
@@ -9,6 +9,7 @@ import { keyLabel, settings, onSettings, saveSettings, resetSettings, IS_TOUCH, 
 import { RISKY_KEYS } from '../input/input';
 import { WeaponPreview } from './preview';
 import { MenuNavigator } from './gamepadNav';
+import { Inventory } from './inventory';
 import { Hud } from './hud';
 import { TouchControls } from './touch';
 import { GameSession, MatchResult } from '../game/session';
@@ -22,7 +23,7 @@ import { profile, level, trialPR } from '../game/profile';
 import { FrameProfiler } from '../engine/bench';
 import { preloadWeapons } from '../render/models';
 import { emoteIcon } from './emoteIcons';
-import { wallet, equipBlade, equipEmote, onWallet, owns, buy, price, equipFinish, equipSkin, equippedFinish, weaponUnlocked, ItemKind } from '../game/shop';
+import { wallet, ownedLoadout, equipBlade, equipEmote, onWallet, owns, buy, price, equipFinish, equipSkin, equippedFinish, weaponUnlocked, ItemKind } from '../game/shop';
 import { finishSwatch } from '../render/finish';
 
 const VERSION = '2.0.0';
@@ -102,7 +103,17 @@ export class App {
     this.hud = new Hud(document.body);
     this.touch = new TouchControls(this.input, document.body);
     this.ui = uiRoot;
+    const checkLoadout = () => {
+      const owned=ownedLoadout(settings.loadout);
+      if (owned.some((id,i)=>settings.loadout[i]!==id)) {
+        settings.loadout=owned;
+        saveSettings();
+      }
+    };
+    checkLoadout();
+    onSettings(checkLoadout);
     onWallet(() => {
+      checkLoadout();
       const current = this.stack.at(-1);
       if (current === this.mainMenu || current === this.creditMenu) this.render();
       else this.ui.querySelectorAll('.chip .cr, .shop-cr b').forEach(el => { el.textContent = wallet.credits.toLocaleString(); });
@@ -113,7 +124,8 @@ export class App {
     this.nav = new MenuNavigator(uiRoot);
     this.applyUiScale();
     this.nav.onBack = () => {
-      if (this.connecting) this.connecting.abort();
+      if (this.inventory) this.closeInventory();
+      else if (this.connecting) this.connecting.abort();
       else this.back();
     };
     this.hud.onSlot = i => { if (this.input.enabled) this.session?.selectSlot(i); };
@@ -134,9 +146,12 @@ export class App {
         const match = this.session;
         setTimeout(() => this.session === match && this.hud.notice(LINUX_FIREFOX ? 'Tip: for precise slow mouse aim on Linux, play in Chrome (Settings › Controls)' : 'Raw mouse input unavailable in this browser (Settings › Controls)'), 400);
       }
+      if (a === 'locked') this.showClickPrompt(false);
       if (a === 'locked' && this.awaitingLock) { this.awaitingLock = false; this.resumeNow(); return; }
       if (a === 'lock-failed' && this.awaitingLock) { this.showClickPrompt(true); return; }
       if (!this.session) return;
+      if (a === 'inventory') { this.inventory ? this.closeInventory() : this.openInventory(); return; }
+      if (this.inventory) return;
       if (a === 'pause' && !this.awaitingLock) this.togglePause(true);
       if (a === 'scoreboard-down') this.hud.showBoard(true);
       if (a === 'scoreboard-up') this.hud.showBoard(false);
@@ -149,6 +164,11 @@ export class App {
     };
     // number keys pick an emote while the wheel is open (before the game sees them as weapon slots)
     window.addEventListener('keydown', (e) => {
+      if (this.inventory && [settings.keys.inventory, settings.keys.use, 'Escape'].includes(e.code)) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (!e.repeat) this.closeInventory();
+        return;
+      }
       if (!this.session?.wheelOpen) return;
       const m = /^Digit([1-9])$/.exec(e.code);
       if (m) { e.preventDefault(); e.stopImmediatePropagation(); this.session.wheelKey(+m[1] - 1); }
@@ -163,6 +183,7 @@ export class App {
     document.addEventListener('fullscreenchange', () => this.applyKeyboardLock());
     // switching apps / tabs pauses offline matches (and shows the pause menu on touch)
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.session && !this.session.paused && !this.session.ended) this.togglePause(true); });
+    this.touch.onInventory = () => this.openInventory();
     this.touch.onPause = () => this.togglePause(true);
     this.touch.onBoard = (v) => this.hud.showBoard(v);
     this.touch.onChat = () => this.openChat();
@@ -202,6 +223,12 @@ export class App {
     if (!this.session) return;
     this.profiler?.begin();
     this.session.frame(dt);
+    if (this.session.wantsInventory) {
+      this.session.wantsInventory = false;
+      this.openInventory();
+    }
+    if (this.inventory && !this.session.alive) this.closeInventory();
+    this.inventory?.update();
     if (this.session.t.kind === 'online' && this.session.t.cfg.mode === 'royale') this.syncRoyaleLobby(this.session);
     // Resizing clears the WebGL drawing buffer. Draw the new frame before presentation.
     this.renderer.updateDynamicResolution(dt, now / 1000);
@@ -230,6 +257,40 @@ export class App {
     }
   }
   private hideUi() { this.preview?.dispose(); this.preview = null; clear(this.ui); this.stack = []; }
+
+  private inventory?: Inventory;
+
+  private openInventory() {
+    const s = this.session;
+    if (this.inventory || !s?.alive || s.paused || s.ended || s.latest?.phase !== 'live'
+      || !s.latest.loot || this.hud.chatting || this.awaitingLock) return;
+    s.closeWheel(false);
+    s.inventoryOpen = true;
+    this.input.enabled = false;
+    this.input.unlock();
+    this.input.releaseAll();
+    this.touch.show(false);
+    this.hud.showBoard(false);
+    this.inventory = new Inventory(s, slot=>this.closeInventory(slot));
+    this.ui.appendChild(this.inventory.root);
+    if (this.input.device==='pad') this.nav.focus(this.inventory.root.querySelector<HTMLElement>('.inv-close')!);
+  }
+
+  private closeInventory(slot?:number) {
+    const s = this.session;
+    if (!this.inventory || !s) return;
+    this.inventory.root.remove();
+    this.inventory = undefined;
+    s.inventoryOpen = false;
+    if (slot !== undefined) s.selectSlot(slot);
+    if (!s.ended && !s.paused) {
+      // The match never paused. Restore keys immediately, even while the browser captures the mouse.
+      this.resumeNow();
+      if (!IS_TOUCH && this.input.device === 'kbm') void this.input.lock().then(locked => {
+        if (!locked && this.session === s && !this.inventory && !s.paused && !s.ended) this.showClickPrompt(true);
+      });
+    }
+  }
 
   /** Open the chat box (game input pauses while typing). */
   private openChat() {
@@ -469,7 +530,7 @@ export class App {
         h('div', { class: 'br-cover', style: this.mapCover(map.id) },
           h('span', { class: 'mono' }, '12 RUNNERS   /   1 LIFE   /   192 × 192 M'),
           h('b', null, map.name),
-          h('p', null, 'Start with your knife. Chests give a gun, a medkit and 50 shield. Collect upgrades from fallen runners. Stay inside the circle.'),
+          h('p', null, 'Open chests for a medkit and 50 shield. Choose guns from chests and fallen runners in your inventory. Found gear lasts one match.'),
           h('div',{class:'br-maps'},Object.values(MAPS).filter(m => m.royale).map(m =>
             h('button',{style:this.mapCover(m.id),'aria-pressed':String(m.id===map.id),onclick:()=>{
               this.brSetup.mapId=m.id;
@@ -856,12 +917,32 @@ export class App {
     return el;
   }
 
+  private nameEditor() {
+    const input = h('input',{type:'text',value:settings.playerName,maxLength:16,'aria-label':'Player name',autocomplete:'off'});
+    const save = () => {
+      if (!input.value.replace(/[^\p{L}\p{N} _.-]/gu,'').trim()) {
+        this.toast('Enter a player name');
+        input.focus();
+        return;
+      }
+      settings.playerName = sanitizeName(input.value);
+      saveSettings();
+      this.render();
+      this.toast('Player name saved');
+    };
+    input.addEventListener('keydown',e=>{ if (e.key==='Enter') {e.preventDefault();save();} });
+    return h('div',{class:'name-editor'},
+      h('label',null,'Player name',input),
+      h('button',{class:'btn primary small',onclick:save},'Save name'),
+      h('small',null,'Up to 16 characters. Shown in your next match.'));
+  }
+
   private profileMenu(): HTMLElement {
     const p = profile;
     const lv = level(p.xp);
     const stat = (label: string, v: string) => h('div', { class: 'stat-c' }, h('label', null, label), h('b', null, v));
     const fav = Object.entries(p.weaponKills).sort((a, b) => b[1] - a[1])[0];
-    return this.sub(settings.playerName, 'Main / Profile',
+    return this.sub('Profile', 'Main / Profile', this.nameEditor(),
       h('div', { class: 'lvl' }, h('span', { class: 'lvl-n' }, `LEVEL ${lv.level}`), h('div', { class: 'lvl-bar' }, h('i', { style: `width:${Math.round(lv.progress * 100)}%` })), h('span', { class: 'mono dim', style: 'font-size:11px' }, `${p.xp} XP`)),
       h('div', { class: 'h2' }, 'Career'),
       h('div', { class: 'stats' },
@@ -923,7 +1004,7 @@ export class App {
         break;
       }
       case 'keys': {
-        const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['slot3', 'Knife'], ['inspect', 'Inspect weapon'], ['camera', 'Switch camera'], ['emote', 'Emote wheel'], ['chat', 'Chat'], ['use', 'Open chest / restart trial'], ['heal', 'Use medkit'], ['scoreboard', 'Scoreboard']];
+        const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['slot3', 'Knife'], ['inspect', 'Inspect weapon'], ['camera', 'Switch camera'], ['emote', 'Emote wheel'], ['chat', 'Chat'], ['inventory','Battle Royale inventory'], ['use', 'View loot / restart trial'], ['heal', 'Use medkit'], ['scoreboard', 'Scoreboard']];
         const counts = new Map<string, number>();
         for (const [k] of names) counts.set(settings.keys[k], (counts.get(settings.keys[k]) ?? 0) + 1);
         const risky = names.filter(([k]) => RISKY_KEYS.has(settings.keys[k]));
@@ -1003,11 +1084,9 @@ export class App {
         );
         break;
       case 'game': {
-        const name = h('input', { type: 'text', value: settings.playerName, maxLength: 16 }) as HTMLInputElement;
-        name.addEventListener('change', () => { settings.playerName = name.value.replace(/[^\p{L}\p{N} _\-.]/gu, '').slice(0, 16) || settings.playerName; saveSettings(); });
         const presetKey = Object.entries(TEAM_PRESETS).find(([, v]) => v.friend === settings.teamColors.friend && v.enemy === settings.teamColors.enemy)?.[0] ?? 'default';
         body.append(
-          h('div', { class: 'field' }, label('Callsign'), name, h('span')),
+          this.nameEditor(),
           h('div', { class: 'field' }, label('Team colors', 'Colorblind-safe presets for friendlies / enemies'), this.seg([['default', 'Default'], ['deutan', 'Deutan'], ['protan', 'Protan'], ['tritan', 'Tritan']], presetKey, (v) => { settings.teamColors = { ...TEAM_PRESETS[v] }; apply(); }), h('span')),
           slider('Interface scale', 'uiScale', 0.8, 1.4, 0.05, (v) => `${Math.round(v * 100)}%`, S, () => this.applyUiScale(), 'Menus and HUD text size'),
           toggle('High-contrast HUD', 'highContrastHud', S, () => this.hud.applyAccessibility(), 'Solid backing behind HUD text'),
@@ -1112,6 +1191,7 @@ export class App {
     this.session = s;
     audio.inMatch(true);
     s.onEnd = (r) => {
+      this.inventory = undefined; s.inventoryOpen = false;
       this.awaitingLock = false;
       this.showClickPrompt(false);
       this.lastResult = r;
@@ -1140,6 +1220,7 @@ export class App {
 
   private endSession() {
     if (!this.session) return;
+    this.inventory = undefined;
     this.session.dispose();
     this.session = null;
     audio.inMatch(false);
@@ -1171,6 +1252,7 @@ export class App {
     const pause = force ?? !s.paused;
     if (!pause) { this.requestPlay(); return; }
     if (s.paused && this.stack.length) return;
+    this.inventory = undefined; s.inventoryOpen = false;
     // offline matches freeze; online keeps running underneath
     s.setPaused(true);
     this.input.enabled = false;

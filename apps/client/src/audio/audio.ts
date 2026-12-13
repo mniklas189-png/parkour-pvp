@@ -34,6 +34,8 @@ const env = (t: number, a: number, d: number) => (t < a ? t / a : Math.exp(-(t -
 
 interface GunVoice { body: number; decay: number; tail: number; crack: number; thump: number; gain: number }
 const GUN: Record<Exclude<WeaponId, 'knife'>, GunVoice> = {
+  stratus: { body:.3, decay:.043, tail:.23, crack:.72, thump:168, gain:.71 },
+  relay: { body:.37, decay:.052, tail:.26, crack:.63, thump:132, gain:.7 },
   helix: { body: .15, decay: .046, tail: .21, crack: .41, thump: 255, gain: .77 },
   quasar: { body: .66, decay: .1, tail: .45, crack: .53, thump: 88, gain: .86 },
   kestrel: { body: 0.35, decay: 0.06, tail: 0.32, crack: 0.8, thump: 110, gain: 0.85 },

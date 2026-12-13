@@ -9,7 +9,7 @@ import { settings } from '../engine/settings';
  * when the browser grants the raw-input lock request.
  */
 export type Device = 'kbm' | 'pad' | 'touch';
-type UiAction = 'pause' | 'scoreboard-down' | 'scoreboard-up' | 'restart' | 'debug' | 'camera' | 'inspect' | 'locked' | 'lock-failed' | 'emote-down' | 'emote-up' | 'chat';
+type UiAction = 'inventory' | 'pause' | 'scoreboard-down' | 'scoreboard-up' | 'restart' | 'debug' | 'camera' | 'inspect' | 'locked' | 'lock-failed' | 'emote-down' | 'emote-up' | 'chat';
 
 /** Key codes that, combined with Ctrl/Meta/Alt, trigger protected browser shortcuts. */
 export const RISKY_KEYS = new Set(['ControlLeft', 'ControlRight', 'MetaLeft', 'MetaRight', 'AltLeft', 'AltRight', 'OSLeft', 'OSRight']);
@@ -158,6 +158,7 @@ export class Input {
     if (e.code === k.scoreboard) this.onAction(down ? 'scoreboard-down' : 'scoreboard-up');
     if (down && e.code === k.crouch && settings.toggleCrouch) this.crouchToggled = !this.crouchToggled;
     if (down && e.code === k.sprint && settings.toggleSprint) this.sprintToggled = !this.sprintToggled;
+    if (down && e.code === k.inventory) this.onAction('inventory');
     if (down && e.code === k.camera) this.onAction('camera');
     if (down && e.code === k.inspect) this.onAction('inspect');
     if (e.code === k.emote) this.onAction(down ? 'emote-down' : 'emote-up');
@@ -197,7 +198,7 @@ export class Input {
     if (b(11)) btn |= BTN.USE;
     if (b(13)) btn |= BTN.HEAL;
     // The pad only takes over after deliberate input: a button, or a stick pushed well past the deadzone.
-    const deliberate = b(4) || b(15) || b(12) || b(8) || b(9) || btn !== 0 || Math.hypot(mx, my) > 0.45 || Math.hypot(lx, ly) > 0.45;
+    const deliberate = b(14) || b(4) || b(15) || b(12) || b(8) || b(9) || btn !== 0 || Math.hypot(mx, my) > 0.45 || Math.hypot(lx, ly) > 0.45;
     if (deliberate && !P.active) { P.active = true; this.padIndex = gp.index; }
     if (deliberate && this.device !== 'touch') this.device = 'pad';
     if (!P.active) { P.buttons = 0; P.moveX = P.moveY = P.lookX = P.lookY = 0; return; }
@@ -213,6 +214,8 @@ export class Input {
     if (b(8) && !(prev & 0x20000)) this.onAction('scoreboard-down');
     if (!b(8) && prev & 0x20000) this.onAction('scoreboard-up');
     if (b(8)) P.buttons |= 0x20000;
+    if (b(14) && !(prev & 0x100000)) this.onAction('inventory');
+    if (b(14)) P.buttons |= 0x100000;
     if (b(4) && !(prev & 0x200000)) this.onAction('camera');
     if (b(4)) P.buttons |= 0x200000;
     if (b(15) && !(prev & 0x80000)) this.onAction('inspect');

@@ -125,7 +125,7 @@ export class BotBrain {
       const {chests} = sim.map.royale;
       const unarmed = p.ws.slots[0] === 'knife' && p.ws.slots[1] === 'knife';
       if (unarmed || (!engaged && !escape)) {
-        const near = nearbyLoot(sim.world, mv.pos, chests, sim.opened, sim.drops, p.ws, p);
+        const near = nearbyLoot(sim.world, mv.pos, chests, sim.opened, sim.drops, p.ws, p, true);
         if (near.drop || near.chest >= 0) cmd.buttons |= BTN.USE;
         else if (unarmed && !escape) {
           let best = Infinity;

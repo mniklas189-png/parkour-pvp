@@ -1,4 +1,4 @@
-import { InputCmd, MatchConfig, RosterEntry, Snapshot, WeaponId, MapDef, GameSim } from '@vr/shared';
+import { LootChoice, InputCmd, MatchConfig, RosterEntry, Snapshot, WeaponId, MapDef, GameSim } from '@vr/shared';
 
 export interface Transport {
   readonly kind: 'local' | 'online';
@@ -12,6 +12,7 @@ export interface Transport {
   isPublic?: boolean;
   setReady?(value: boolean): void;
   startRoyale?(): void;
+  chooseLoot(choice: LootChoice): void;
   sendInput(cmd: InputCmd): void;
   setLoadout(l: [WeaponId, WeaponId]): void;
   /** Called every frame. */

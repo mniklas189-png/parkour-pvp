@@ -7,7 +7,7 @@ import { WEAPONS, WeaponId, MAX_HEALTH, REGEN_DELAY, REGEN_RATE } from '../weapo
 import { WeaponState, newWeaponState, tickWeapon, Shot, shotDamage, HitZone } from '../weapons/system';
 import { MapDef, SpawnDef } from '../maps/types';
 import { ROYALE_COUNTDOWN, ROYALE_SECONDS, stormAt } from './royale';
-import { nearbyLoot, equipLoot, rollLoot, knifeOnly, KIT_LIMIT, KIT_HEALTH, MAX_SHIELD, CHEST_SHIELD, LOOT_TIERS, LootDrop, rollTier, gunSlot, dropAt, takeDrop } from './loot';
+import { nearbyLoot, exchangeGun, inReach, upgrades, LootChoice, rollLoot, knifeOnly, KIT_LIMIT, KIT_HEALTH, MAX_SHIELD, CHEST_SHIELD, LOOT_TIERS, LootDrop, rollTier, gunSlot, dropAt, takeSupplies } from './loot';
 import { rayVsPlayer } from './hitbox';
 import {
   MatchConfig, PlayerEntity, SimEvent, EvType, InputCmd, Snapshot, NetPlayer, RosterEntry, Phase,
@@ -121,6 +121,7 @@ export class GameSim {
 
   readonly opened: number[];
   readonly drops: LootDrop[] = [];
+  private nextDropId = 1;
   constructor(map: MapDef, cfg: MatchConfig) {
     this.map = map;
     this.opened = Array(cfg.mode === 'royale' ? map.royale?.chests.length ?? 0 : 0).fill(0);
@@ -282,6 +283,26 @@ export class GameSim {
     p.loadout = loadout;
   }
 
+  private removeEmptyDrop(drop: LootDrop) {
+    if (!drop.guns.length && !drop.kits && !drop.shield) this.drops.splice(this.drops.indexOf(drop),1);
+  }
+
+  chooseLoot(id:number, choice:LootChoice) {
+    const p = this.players.get(id);
+    if (!p?.alive || this.cfg.mode !== 'royale' || this.phase !== 'live' || !choice) return false;
+    const drop = this.drops.find(d=>d.uid === choice.uid);
+    if (!drop || !inReach(this.world,p.mv.pos,drop)) return false;
+    if (choice.gun === undefined) takeSupplies(p,drop);
+    else {
+      const gun = drop.guns.find(g=>g.id === choice.gun && g.tier === choice.tier);
+      if (!gun) return false;
+      exchangeGun(p.ws,p,drop,gun);
+    }
+    this.removeEmptyDrop(drop);
+    this.stopEmote(p);
+    return true;
+  }
+
   pushInput(id: number, cmd: InputCmd) {
     const p = this.players.get(id);
     if (!p || cmd.seq <= p.ack) return;
@@ -384,20 +405,23 @@ export class GameSim {
     if (!frozen && this.cfg.mode === 'royale' && this.map.royale) {
       const pressed = cmd.buttons & ~p.mv.prevButtons;
       if (pressed & BTN.USE) {
-        const {chest, drop} = nearbyLoot(this.world, p.mv.pos, this.map.royale.chests, this.opened, this.drops, p.ws, p);
-        if (drop) {
-          takeDrop(p.ws, p, drop);
-          if (!drop.guns.length && !drop.kits && !drop.shield) this.drops.splice(this.drops.indexOf(drop), 1);
-          this.stopEmote(p);
-        } else if (chest >= 0) {
+        const {chest,drop} = nearbyLoot(this.world,p.mv.pos,this.map.royale.chests,this.opened,this.drops,p.ws,p,p.isBot);
+        let source = drop;
+        if (chest >= 0) {
           this.opened[chest] = p.id;
-          const id = rollLoot(p.ws), tier = rollTier(), slot = gunSlot(id);
-          if (tier >= p.tiers[slot]) {
-            equipLoot(p.ws, id);
-            p.tiers[slot] = tier;
+          const id = rollLoot(p.ws);
+          source = {uid:this.nextDropId++,owner:0,pos:this.map.royale.chests[chest],
+            guns:[{id,tier:rollTier(),ammo:WEAPONS[id].mag}], kits:1, shield:CHEST_SHIELD};
+          this.drops.push(source);
+        }
+        if (source) {
+          takeSupplies(p,source);
+          if (p.isBot) {
+            for (const gun of source.guns) {
+              if (upgrades(p.ws,p.tiers,gun)) exchangeGun(p.ws,p,source,gun);
+            }
           }
-          p.shield = Math.min(MAX_SHIELD, p.shield + CHEST_SHIELD);
-          p.kits = Math.min(KIT_LIMIT, p.kits+1);
+          this.removeEmptyDrop(source);
           this.stopEmote(p);
         }
       }
@@ -506,7 +530,7 @@ export class GameSim {
     if (victim.isDummy) return;
     victim.deaths++;
     if (this.cfg.mode === 'royale') {
-      const drop = dropAt(this.world, victim.id, victim.mv.pos, victim.ws, victim);
+      const drop = dropAt(this.world, this.nextDropId++, victim.id, victim.mv.pos, victim.ws, victim);
       if (drop) this.drops.push(drop);
       victim.respawnT = 0;
       victim.placement = 1 + [...this.players.values()].filter(p => p.alive).length;

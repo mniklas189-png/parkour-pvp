@@ -55,11 +55,11 @@ export function chestField(parent:T.Group, spots:Vec3[]) {
 }
 
 // A small illuminated pack and a matching marker, batched across all eliminations.
-export function dropField(parent: T.Group) {
+export function dropField(parent: T.Group, chestCount:number) {
   const box = (w:number,h:number,d:number,x:number,y:number,z:number) =>
     new RoundedBoxGeometry(w,h,d,2,.035).translate(x,y,z);
   function batch(parts:T.BufferGeometry[], material:T.Material) {
-    const mesh = new T.InstancedMesh(mergeGeometries(parts), material, ROYALE_MAX);
+    const mesh = new T.InstancedMesh(mergeGeometries(parts), material, ROYALE_MAX+chestCount);
     mesh.frustumCulled = false;
     mesh.count = 0;
     parent.add(mesh);
@@ -81,12 +81,13 @@ export function dropField(parent: T.Group) {
   return (drops:LootDrop[], time:number, still:boolean) => {
     drops.forEach((drop,i)=>{
       const {x,y,z} = drop.pos;
-      matrix.makeRotationY(Math.atan2(x,z)).setPosition(x,y+.04,z);
+      const raised = drop.owner === 0 ? .8 : 0;
+      matrix.makeRotationY(Math.atan2(x,z)).setPosition(x,y+.04+raised,z);
       color.set(drop.guns.length ? LOOT_TIERS[dropTier(drop)].color : '#55ffe0');
       for (const mesh of [pack,signal,beam]) mesh.setMatrixAt(i,matrix);
       for (const mesh of [signal,marker,beam]) mesh.setColorAt(i,color);
       const t = still ? 0 : time*2+i;
-      marker.setMatrixAt(i,matrix.makeRotationY(t).setPosition(x,y+1.36+.08*Math.sin(t),z));
+      marker.setMatrixAt(i,matrix.makeRotationY(t).setPosition(x,y+raised+1.36+.08*Math.sin(t),z));
     });
     for (const mesh of meshes) {
       mesh.count = drops.length;

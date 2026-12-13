@@ -1,5 +1,5 @@
 import { cosmetics } from '../game/shop';
-import { EvType, GameSim, InputCmd, MatchConfig, RosterEntry, Snapshot, WeaponId, MapDef, sanitizeChat } from '@vr/shared';
+import { EvType, GameSim, LootChoice, InputCmd, MatchConfig, RosterEntry, Snapshot, WeaponId, MapDef, sanitizeChat } from '@vr/shared';
 import { Transport, ChatLine } from './transport';
 import { settings } from '../engine/settings';
 
@@ -30,6 +30,7 @@ export class LocalTransport implements Transport {
     if (cfg.mode === 'royale') this.sim.startRoyale();
   }
 
+  chooseLoot(choice: LootChoice) { this.sim.chooseLoot(this.localId,choice); }
   sendInput(cmd: InputCmd) {
     this.sim.pushInput(this.localId, cmd);
     this.sim.step();

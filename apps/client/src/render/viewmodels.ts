@@ -41,8 +41,10 @@ interface Tune {
 }
 
 const TUNE: Record<WeaponId, Tune> = {
+  stratus: { hip:[.15,-.155,-.36],eye:.2,reticle:'dot',reticleColor:'#ffb651',kick:.022,kickRot:.036,reload:'mag' },
+  relay: { hip:[.11,-.125,-.36],eye:.17,reticle:'dot',reticleColor:'#ff734b',kick:.025,kickRot:.039,reload:'mag',cycle:'slide' },
   helix: { hip: [.155, -.16, -.38], eye: .2, reticle: 'holo', reticleColor: '#44ffeb', kick: .03, kickRot: .04, reload: 'mag' },
-  quasar: { hip: [.124, -.13, -.38], eye: .25, reticle: 'dot', reticleColor: '#ffa7ff', kick: .065, kickRot: .15, reload: 'mag' },
+  quasar: { hip: [.124, -.13, -.38], eye: .3, reticle: 'none', reticleColor: '#ffa653', kick: .065, kickRot: .15, reload: 'mag', cycle:'slide' },
   knife: { hip: [.22, -.125, -.46], eye: .2, reticle: 'none', reticleColor: '#ffffff', kick: 0, kickRot: 0, reload: 'mag' },
   kestrel: { hip: [0.15, -0.16, -0.36], eye: 0.2, reticle: 'holo', reticleColor: '#ff5a3c', kick: 0.03, kickRot: 0.05, reload: 'mag' },
   halberd: { hip: [0.15, -0.155, -0.34], eye: 0.13, reticle: 'chevron', reticleColor: '#ffb347', kick: 0.028, kickRot: 0.045, reload: 'mag' },

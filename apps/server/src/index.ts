@@ -121,6 +121,7 @@ wss.on('connection', (ws: WebSocket) => {
           if (!best || !best.join(c, validLoadout(m.loadout), m.cos)) send({ t: 'error', msg: 'No room available.' });
           break;
         }
+        case 'loot': c.room?.sim.chooseLoot(c.id, m.choice); break;
         case 'ready': c.room?.setReady(c, m.value === true); break;
         case 'startRoyale': c.room?.startRoyale(c); break;
         case 'loadout': if (c.room) { c.room.sim.setLoadout(c.id, validLoadout(m.l)); if (m.cos) c.room.sim.setCosmetics(c.id, m.cos); c.room.broadcastRoster(); } break;

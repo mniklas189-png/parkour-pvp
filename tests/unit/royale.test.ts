@@ -129,12 +129,19 @@ describe('Battle Royale loot', () => {
     expect(b.kits).toBe(0);
     expect(a.shield).toBe(50);
     expect(a.kits).toBe(1);
+    expect(a.ws.active).toBe(2);
+    function chooseFirst() {
+      const {uid,guns:[gun]}=sim.drops[0];
+      expect(sim.chooseLoot(a.id,{uid,gun:gun.id,tier:gun.tier})).toBe(true);
+    }
+    chooseFirst();
     expect(a.ws.active).not.toBe(2);
     expect(nextSlot(a.ws,a.ws.active,1)).toBe(2);
     input(BTN.HEAL);
     expect(a.kits).toBe(1);
     Object.assign(a.mv.pos,chests[1]);
     input(BTN.USE);
+    chooseFirst();
     expect(a.ws.slots.filter(id=>id==='knife')).toHaveLength(1);
     a.hp=30;
     input(BTN.HEAL);
@@ -194,6 +201,12 @@ describe('Battle Royale elimination packs', () => {
       sim.pushInput(p.id,{seq:p.ack+1,viewTick:sim.tick,fwd:0,right:0,buttons:BTN.USE,yaw:0,pitch:0});
     }
     sim.step();
+    const uid=loot.drops[0].uid;
+    expect(a.ws.active).toBe(2);
+    expect(sim.chooseLoot(a.id,{uid,gun:'kestrel',tier:4})).toBe(true);
+    expect(sim.chooseLoot(c.id,{uid,gun:'kestrel',tier:4})).toBe(false);
+    expect(a.ws.slots[1]).toBe('knife');
+    expect(sim.chooseLoot(a.id,{uid,gun:'p9',tier:2})).toBe(true);
     expect(a.ws.slots).toEqual(['kestrel','p9','knife']);
     expect(a.tiers).toEqual([4,2]);
     expect(a.kits).toBe(2);
@@ -203,7 +216,7 @@ describe('Battle Royale elimination packs', () => {
     expect(before.loot!.drops[0].guns).toHaveLength(2);
   });
 
-  it('leaves spare items, refuses downgrades and clears the pack on restart', () => {
+  it('swaps only on request, preserves ammo, rejects stale choices and clears loot on restart', () => {
     const {sim,runners:[a,b,c]}=game();
     equipLoot(a.ws,'kestrel'); a.tiers[0]=4; a.kits=2; a.shield=80;
     equipLoot(b.ws,'wisp'); b.tiers[0]=2; b.kits=3; b.shield=50;
@@ -212,12 +225,23 @@ describe('Battle Royale elimination packs', () => {
       sim.pushInput(p.id,{seq:p.ack+1,viewTick:sim.tick,fwd:0,right:0,buttons:BTN.USE,yaw:0,pitch:0});
       sim.step();
     };
+    const uid=sim.drops[0].uid;
+    expect(sim.chooseLoot(c.id,{uid,gun:'wisp',tier:2})).toBe(false);
     claim(c);
     expect(c.kits).toBe(0);
     Object.assign(a.mv.pos,b.mv.pos);
     claim(a);
     expect([a.ws.slots[0],a.shield,a.kits]).toEqual(['kestrel',100,3]);
     expect(sim.drops[0]).toMatchObject({kits:2,shield:30,guns:[{id:'wisp',tier:2}]});
+    expect(sim.chooseLoot(a.id,{uid,gun:'wisp',tier:4})).toBe(false);
+    a.ws.mags[0]=7;
+    expect(sim.chooseLoot(a.id,{uid,gun:'wisp',tier:2})).toBe(true);
+    expect(a.ws.slots).toEqual(['wisp','knife','knife']);
+    expect(sim.drops[0].guns).toEqual([{id:'kestrel',tier:4,ammo:7}]);
+    expect(sim.chooseLoot(a.id,{uid,gun:'wisp',tier:2})).toBe(false);
+    expect(sim.chooseLoot(b.id,{uid,gun:'kestrel',tier:4})).toBe(false);
+    expect(sim.chooseLoot(a.id,{uid,gun:'kestrel',tier:4})).toBe(true);
+    expect(a.ws.mags[0]).toBe(7);
     sim.restart();
     expect(sim.drops).toHaveLength(0);
   });

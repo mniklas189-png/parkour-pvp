@@ -94,7 +94,10 @@ export const SKINS: SkinDef[] = [
 ];
 
 /** Weapons that must be bought in the shop (everything else is free). */
-export const WEAPON_PRICES: Partial<Record<WeaponId, number>> = { vandal: 1500, talon: 1800, hornet: 1200 };
+export const WEAPON_PRICES: Partial<Record<WeaponId, number>> = {
+  stratus: 950, relay: 600, helix: 850, quasar: 650, halberd: 1000, wisp: 750,
+  breaker: 900, longbow: 1250, rook: 550, vandal: 1500, talon: 1800, hornet: 1200,
+};
 
 export const FINISH_BY_ID: Record<string, FinishDef> = Object.fromEntries(FINISHES.map((f) => [f.id, f]));
 export const SKIN_BY_ID: Record<string, SkinDef> = Object.fromEntries(SKINS.map((s) => [s.id, s]));

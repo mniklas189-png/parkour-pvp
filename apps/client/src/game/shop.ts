@@ -53,6 +53,15 @@ export function price(kind: ItemKind, id: string): number {
 export function owns(kind: ItemKind, id: string) { return price(kind, id) === 0 || wallet.owned.includes(key(kind, id)); }
 export const weaponUnlocked = (id: WeaponId) => owns('weapon', id);
 
+// Older saved profiles could equip any of the formerly free guns.
+export function ownedLoadout(slots: readonly string[]): [WeaponId, WeaponId] {
+  const valid = (slot:number, type:'primary'|'secondary', starter:WeaponId) => {
+    const id = slots[slot] as WeaponId;
+    return WEAPONS[id]?.slot === type && weaponUnlocked(id) ? id : starter;
+  };
+  return [valid(0,'primary','kestrel'),valid(1,'secondary','p9')];
+}
+
 export function buy(kind: ItemKind, id: string): boolean {
   if (kind === 'emote' && !EMOTES.some(e => e.id === id)) return false;
   if (owns(kind, id)) return true;

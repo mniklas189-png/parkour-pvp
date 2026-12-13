@@ -61,8 +61,10 @@ export const LOOT_TIERS = [
   { name: 'Legendary', color: '#ffb338', bonus: 16 },
 ] as const;
 export type GunTiers = [number, number];
-export interface LootGun { id: WeaponId; tier: number }
+export interface LootGun { id: WeaponId; tier: number; ammo: number }
+export interface LootChoice { uid:number; gun?:WeaponId; tier?:number }
 export interface LootDrop {
+  uid: number;
   owner: number;
   pos: Vec3;
   guns: LootGun[];
@@ -103,48 +105,54 @@ export function canLoot(ws: WeaponState, inventory: Inventory, drop: LootDrop) {
     || drop.guns.some(gun => upgrades(ws, inventory.tiers, gun));
 }
 
-// One interaction takes every upgrade that fits. The rest stays for other runners.
-export function takeDrop(ws: WeaponState, inventory: Inventory, drop: LootDrop) {
+export function takeSupplies(inventory: Inventory, drop: LootDrop) {
   const kits = Math.min(drop.kits, KIT_LIMIT - inventory.kits);
   const shield = Math.min(drop.shield, MAX_SHIELD - inventory.shield);
   inventory.kits += kits;
   inventory.shield += shield;
   drop.kits -= kits;
   drop.shield -= shield;
-  const gains = drop.guns.filter(g => upgrades(ws, inventory.tiers, g));
-  drop.guns = drop.guns.filter(g => !gains.includes(g));
-  // Equip the highest tier last so it's selected when both slots were empty.
-  for (const gun of gains.sort((a,b) => a.tier-b.tier)) {
-    equipLoot(ws, gun.id);
-    inventory.tiers[gunSlot(gun.id)] = gun.tier;
-  }
 }
 
-export function dropAt(world: World, owner: number, pos: Vec3, ws: WeaponState, inventory: Inventory): LootDrop | undefined {
+// Exchange only the selected slot. Leave the old gun and its ammo in the same pack.
+export function exchangeGun(ws: WeaponState, inventory: Inventory, drop: LootDrop, gun: LootGun) {
+  const slot = gunSlot(gun.id), old = ws.slots[slot];
+  const guns = drop.guns.filter(g => g !== gun);
+  if (old !== 'knife') guns.push({id: old, tier: inventory.tiers[slot], ammo: ws.mags[slot]});
+  drop.guns = guns;
+  equipLoot(ws,gun.id);
+  ws.mags[slot] = gun.ammo;
+  inventory.tiers[slot] = gun.tier;
+}
+
+export function dropAt(world: World, uid:number, owner: number, pos: Vec3, ws: WeaponState, inventory: Inventory): LootDrop | undefined {
   const guns: LootGun[] = [];
   for (const slot of [0,1] as const) {
     const id = ws.slots[slot];
-    if (id !== 'knife') guns.push({ id, tier: inventory.tiers[slot] });
+    if (id !== 'knife') guns.push({ id, tier: inventory.tiers[slot], ammo:ws.mags[slot] });
   }
   if (!guns.length && !inventory.kits && !inventory.shield) return;
   // Project airborne eliminations onto the surface below the runner.
   world.trace(trace, v3(pos.x,pos.y+.25,pos.z), v3(pos.x,pos.y-100,pos.z), zero,zero);
   if (trace.fraction >= 1 || trace.startSolid) return;
-  return { owner, pos: {...trace.end}, guns, kits: inventory.kits, shield: inventory.shield };
+  return { uid, owner, pos: {...trace.end}, guns, kits: inventory.kits, shield: inventory.shield };
 }
 
-export type LootTarget = { chest: number; drop?: LootDrop; noUpgrade?: boolean };
+export function inReach(world: World, pos:Vec3, drop:LootDrop) {
+  return Number.isFinite(reachDistance(world,pos,drop.pos));
+}
+
+export type LootTarget = { chest: number; drop?: LootDrop };
 export function nearbyLoot(world: World, pos: Vec3, chests: Vec3[], opened: number[],
-  drops: LootDrop[], ws: WeaponState, inventory: Inventory): LootTarget {
-  let nearest: LootDrop | undefined, distance = Infinity, noUpgrade = false;
+  drops: LootDrop[], ws: WeaponState, inventory: Inventory, bot=false): LootTarget {
+  const chest = nearbyChest(world,pos,chests,opened);
+  if (chest >= 0) return {chest};
+  let nearest: LootDrop | undefined, distance = Infinity;
   for (const drop of drops) {
     const d = reachDistance(world, pos, drop.pos);
-    if (d >= distance) continue;
-    if (canLoot(ws,inventory,drop)) {
-      nearest = drop;
-      distance = d;
-    } else noUpgrade = true;
+    if (d >= distance || (bot && !canLoot(ws,inventory,drop))) continue;
+    nearest = drop;
+    distance = d;
   }
-  if (nearest) return {chest:-1, drop:nearest};
-  return {chest:nearbyChest(world,pos,chests,opened),noUpgrade};
+  return {chest:-1, drop:nearest};
 }

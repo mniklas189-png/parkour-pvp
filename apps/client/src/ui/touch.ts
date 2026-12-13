@@ -33,6 +33,8 @@ export class TouchControls {
   private held = new Map<number, number>(); // touch id -> button bits
   private adsLatched = false;
   private editing = false;
+  onInventory: () => void = () => {};
+  private bag = h('button', { class:'t-bag', onclick:()=>this.onInventory(), 'aria-label':'Inventory' },'BAG');
   onPause: () => void = () => {};
   onBoard: (show: boolean) => void = () => {};
   onChat: () => void = () => {};
@@ -48,7 +50,7 @@ export class TouchControls {
     this.stick = h('div', { class: 't-stick' }, this.knob);
     const zoneL = h('div', { class: 't-zone', style: 'left:0;width:42%' });
     const zoneR = h('div', { class: 't-zone', style: 'right:0;width:58%' });
-    const top = h('div', { class: 't-top' },
+    const top = h('div', { class: 't-top' }, this.bag,
       h('button', { onclick: () => this.onPause(), 'aria-label': 'Pause' }, 'II'),
       h('button', { onpointerdown: () => this.onBoard(true), onpointerup: () => this.onBoard(false), onpointercancel: () => this.onBoard(false), 'aria-label': 'Scoreboard' }, 'TAB'),
       h('button', { onclick: () => this.onCamera(), 'aria-label': 'Switch camera' }, 'CAM'),
@@ -90,6 +92,7 @@ export class TouchControls {
   }
 
   setModeButtons(mode: string) {
+    this.bag.hidden = mode !== 'royale';
     const action = this.btnEls.get('use')!;
     action.style.display = mode === 'range' || mode === 'trial' || mode === 'royale' ? '' : 'none';
     action.textContent = mode === 'range' ? 'GUIDE' : mode === 'royale' ? 'OPEN' : 'RESET';
