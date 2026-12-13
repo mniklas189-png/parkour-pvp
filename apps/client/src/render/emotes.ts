@@ -21,6 +21,8 @@ export interface EmotePose {
   hR: THREE.Vector3; hL: THREE.Vector3; pR: THREE.Vector3; pL: THREE.Vector3;
   /** Whole body: rise (m), backflip (rad, about the hips), turn (rad, about the vertical). */
   lift: number; flip: number; turn: number;
+  /** Whole body: sideways tilt (rad) and the height (m) the flip/turn/tilt pivot about. */
+  roll: number; pivot: number;
   /** Juggled knife in spine space (null = not shown). */
   knife: THREE.Vector3 | null; knifeSpin: number;
 }
@@ -30,7 +32,7 @@ export function newPose(): EmotePose {
     hipsY: 0.92, hipsX: 0, hipsZ: 0, hipsYaw: 0, spineX: 0, spineY: 0, spineZ: 0, neckX: 0, neckY: 0, neckZ: 0,
     thighL: 0, thighR: 0, kneeL: -0.06, kneeR: -0.06, splayL: 0.085, splayR: 0.085, foldL: 0, foldR: 0,
     hR: new THREE.Vector3(), hL: new THREE.Vector3(), pR: new THREE.Vector3(), pL: new THREE.Vector3(),
-    lift: 0, flip: 0, turn: 0, knife: null, knifeSpin: 0,
+    lift: 0, flip: 0, turn: 0, roll: 0, pivot: 0.95, knife: null, knifeSpin: 0,
   };
 }
 
@@ -55,7 +57,7 @@ export function emotePose(id: string, t: number, o: EmotePose): EmotePose {
   o.hipsY = 0.92; o.hipsX = o.hipsZ = o.hipsYaw = 0; o.spineX = o.spineY = o.spineZ = 0; o.neckX = o.neckY = o.neckZ = 0;
   legs(o, 0, -0.06); o.splayL = o.splayR = 0.085; o.foldL = o.foldR = 0;
   o.hR.set(0.27, 0.02, 0.02); o.hL.set(-0.27, 0.02, 0.02); poles(o, 0.5, 0.3, 0.6);
-  o.lift = o.flip = o.turn = 0; o.knife = null; o.knifeSpin = 0;
+  o.lift = o.flip = o.turn = o.roll = 0; o.pivot = 0.95; o.knife = null; o.knifeSpin = 0;
   switch (id) {
     case 'loser': {
       const sway = Math.sin(t * Math.PI * 2), kick = sway ** 2;

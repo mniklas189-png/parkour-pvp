@@ -9,7 +9,8 @@ import { WeaponId } from '@vr/shared';
 import { EmotePose, emotePose, newPose } from './emotes';
 import { EmoteFx, EmoteRun } from './emoteFx';
 import { Trail } from './trail';
-import { KNIFE_SWINGS, KNIFE_SWING_TIME, swingPose, mix, nextSwing, wrapAngle } from './anim';
+import { KNIFE_SWINGS, KNIFE_SWING_TIME, swingPose, mix, nextSwing, wrapAngle, ss } from './anim';
+import { Move, MoveRun, MOVE_DUR, MOVE_ARMS, moveWeight, movePose } from './moves';
 
 /**
  * Remote player avatars: a procedural, low-poly armored runner rig (shared geometries & materials),
@@ -73,6 +74,21 @@ interface Avatar {
   modeled: boolean;
   skin?: string;
   model?: THREE.Object3D;
+  /** Parkour move playing over the locomotion, and what the last frame looked like (to spot moves). */
+  move?: MoveRun;
+  prevState?: number;
+  prevVy?: number;
+  prevHs?: number;
+  airT?: number;
+  idleT?: number;
+  /** Side of the wall being run along (1 right, -1 left), kept for the kick off it. */
+  wallSide?: number;
+  /** Alternates the leg that leads a jump. */
+  lead?: number;
+  /** The whole-body transform was moved off rest last frame. */
+  posed?: boolean;
+  /** Knife hand that isn't holding anything, eased between poses. */
+  freeL?: THREE.Vector3;
 }
 
 /** Two-bone IK for the runner's rigid arms (all in spine space): hand at `target`, elbow toward `pole`. */
@@ -99,21 +115,19 @@ const POLE_R = new THREE.Vector3(0.6, -0.2, 0.2), POLE_L = new THREE.Vector3(-0.
 const _t = new THREE.Vector3();
 /** Hands follow the gun (which tilts with the aim): IK solved in spine space every frame. Emotes blend in by `w`. */
 const _pr = new THREE.Vector3(), _pl = new THREE.Vector3();
-function poseArms(P: Record<string, THREE.Object3D>, pistol: boolean, E: EmotePose | null = null, w = 0, knife = false) {
+function poseArms(P: Record<string, THREE.Object3D>, pistol: boolean, E: EmotePose | null = null, w = 0, knife = false, wL = w, freeL: THREE.Vector3 | null = null) {
   const g = P.gun;
   const toSpine = (v: THREE.Vector3) => _t.copy(v).applyEuler(g.rotation).add(g.position);
   const r = toSpine(HAND_R).clone(), l = toSpine(pistol ? HAND_LP : HAND_L).clone();
-  if (knife) l.copy(DOWN_L);
+  if (knife) l.copy(freeL ?? DOWN_L);
   _pr.copy(POLE_R); _pl.copy(pistol ? POLE_LP : POLE_L);
-  if (E && w > 0) {
-    r.lerp(E.hR, w); l.lerp(E.hL, w);
-    _pr.lerp(E.pR, w); _pl.lerp(E.pL, w);
-  }
+  if (E && w > 0) { r.lerp(E.hR, w); _pr.lerp(E.pR, w); }
+  if (E && wL > 0) { l.lerp(E.hL, wL); _pl.lerp(E.pL, wL); }
   solveArm(P.shR, P.elR, r, _pr);
   solveArm(P.shL, P.elL, l, _pl);
 }
 
-const DOWN_L = new THREE.Vector3(-0.27, 0.02, 0.02);
+const DOWN_L = new THREE.Vector3(-0.27, 0.02, 0.02), FREE_L = new THREE.Vector3();
 const FADE_IN = 0.2, FADE_OUT = 0.3, CANCEL_FADE = 0.22;
 /** 0..1 blend in/out of an emote (also when it is cut short). */
 function emoteWeight(em: { e: number; t: number; out: number }) {
@@ -307,9 +321,9 @@ export class PlayerViews {
    * `emote`: what the player is performing at the rendered moment (from the server's snapshots, or
    * predicted for the local player); `key` identifies one performance.
    */
-  sync(list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; emote?: { e: number; t: number; key: number }; skin?: string; blade?: string; fin?: Partial<Record<WeaponId, string>> }[], dt: number, camera: THREE.Camera) {
+  sync(list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; emote?: { e: number; t: number; key: number }; skin?: string; blade?: string; fin?: Partial<Record<WeaponId, string>>; wall?: number }[], dt: number, camera: THREE.Camera) {
     const seen = new Set<number>();
-    for (const { p, name, friendly, isLocal, emote, skin = 'runner', blade, fin } of list) {
+    for (const { p, name, friendly, isLocal, emote, skin = 'runner', blade, fin, wall = 0 } of list) {
       seen.add(p.id);
       const dummy = (p.flags & 32) !== 0;
       let a = this.avatars.get(p.id);
@@ -318,10 +332,17 @@ export class PlayerViews {
         this.release(a); this.avatars.delete(p.id); a = undefined;
       }
       if (!a) { a = this.create(p.id, dummy, skin); this.avatars.set(p.id, a); }
-      if (isLocal) { if (a.emote) this.endEmote(a); a.root.visible = false; continue; }
+      if (isLocal) {
+        if (a.emote) this.endEmote(a);
+        a.root.visible = false;
+        a.move = undefined; a.prevState = p.state; a.prevVy = p.vy; a.prevHs = Math.hypot(p.vx, p.vz);
+        continue;
+      }
       const alive = (p.flags & 1) !== 0;
       if (!alive) {
         if (a.emote) this.endEmote(a);
+        a.move = undefined; a.prevState = undefined;
+        if (a.posed) { a.lod.position.set(0, 0, 0); a.lod.quaternion.identity(); a.posed = false; }
         a.deadT += dt;
         a.root.visible = a.deadT < 0.6;
         if (a.root.visible) { a.root.rotation.x = -Math.min(1.4, a.deadT * 4); a.root.position.y -= dt * 0.5; }
@@ -347,7 +368,7 @@ export class PlayerViews {
         a.emote.out += dt; a.emote.t += dt;
         if (a.emote.out >= CANCEL_FADE) this.endEmote(a);
       }
-      const w = this.animate(a, p, dt);
+      const w = this.animate(a, p, dt, wall);
       if (a.emote && a.run) this.driveFx(a, w, dt, fin?.knife, blade);
       this.slashTrail(a);
       a.lod.update(camera);
@@ -422,7 +443,37 @@ export class PlayerViews {
    * The lower body turns toward the movement direction when strafing/backpedalling while the
    * upper body (which holds the gun) keeps facing the aim direction.
    */
-  private animate(a: Avatar, p: NetPlayer, dt: number) {
+  /** Spot parkour moves from how the movement state changed since last frame. */
+  private detectMove(a: Avatar, p: NetPlayer, state: MoveState, hs: number, crouched: boolean, right: number, fwd: number) {
+    const prev = a.prevState, prevVy = a.prevVy ?? 0;
+    a.prevState = state; a.prevVy = p.vy;
+    const prevHs = a.prevHs ?? 0; a.prevHs = hs;
+    if (prev === undefined || a.dummy || a.emote) return;
+    const start = (kind: Move, side = 1, amt = 1) => { a.move = { kind, t: 0, side, amt }; };
+    const launched = p.vy - prevVy > 2.5;
+    const grounded = state === MoveState.Ground || state === MoveState.Slide;
+    if (state === MoveState.Air && launched) {
+      if (prev === MoveState.WallRun) start(Move.WallKick, -(a.wallSide || (right > 0 ? -1 : 1)));
+      else if (prev === MoveState.Air && p.vy < 9) start(Move.Flip, fwd < -1.5 ? -1 : 1);
+      else { a.lead = -(a.lead || 1); start(Move.Jump, a.lead); }
+    } else if (grounded && (prev === MoveState.Air || prev === MoveState.WallRun)) {
+      const impact = -prevVy;
+      if (impact > 14 && (crouched || state === MoveState.Slide)) start(Move.Roll);
+      else if (impact > 5.5) start(Move.Land, 1, Math.min(1, (impact - 5.5) / 10));
+    } else if (state === MoveState.Mantle && prev !== MoveState.Mantle) {
+      if ((prev === MoveState.Ground || prev === MoveState.Slide) && prevHs > 4.5) start(Move.Vault, Math.random() < 0.5 ? 1 : -1);
+      else start(Move.Climb);
+    }
+  }
+
+  /**
+   * Procedural locomotion. Conventions (joint space): rotation.x > 0 swings a limb forward (-Z),
+   * so knees flex with NEGATIVE x (foot goes back) and a forward body lean is negative x.
+   * The lower body turns toward the movement direction when strafing/backpedalling while the
+   * upper body (which holds the gun) keeps facing the aim direction.
+   * Parkour moves (moves.ts) and emotes blend over it.
+   */
+  private animate(a: Avatar, p: NetPlayer, dt: number, wall = 0) {
     const P = a.parts;
     const hs = Math.hypot(p.vx, p.vz);
     const crouched = (p.flags & 2) !== 0;
@@ -432,6 +483,9 @@ export class PlayerViews {
     // movement direction relative to facing
     const fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw), rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
     const fwd = p.vx * fx + p.vz * fz, right = p.vx * rx + p.vz * rz;
+    if (state === MoveState.WallRun && wall) a.wallSide = wall;
+    this.detectMove(a, p, state, hs, crouched, right, fwd);
+    a.airT = state === MoveState.Air ? (a.airT ?? 0) + dt : 0;
     const moving = hs > 0.4;
     let moveAng = moving ? Math.atan2(right, fwd) : 0;
     let dir = 1;
@@ -440,10 +494,11 @@ export class PlayerViews {
     // cadence: ~1.5 Hz walking, ~2.3 Hz sprinting
     const cadence = 0.9 + Math.min(hs, 12) * 0.18;
     a.phase += dt * Math.PI * 2 * cadence * dir * (moving ? 1 : 0);
+    a.idleT = (a.idleT ?? 0) + dt;
     const ph = a.phase;
     const run = Math.min(1, hs / MOVE.sprintSpeed);
     if (P.scarf) {
-      ease(P.scarf, 'x', -.55 - .91 * run + .12 * Math.sin(ph) * run);
+      ease(P.scarf, 'x', -.55 - .91 * run + .12 * Math.sin(ph) * run - (state === MoveState.Air ? Math.max(0, -p.vy) * .03 : 0));
       ease(P.scarf, 'z', .1 - right * .05 + .15 * Math.cos(ph) * run);
     }
     const amp = moving ? 0.3 + 0.5 * run : 0;
@@ -458,15 +513,25 @@ export class PlayerViews {
       // sitting back on the leading leg, trailing leg tucked
       hipsY = 0.42; leanF = -0.35; thighL = 1.35; kneeL = -0.2; thighR = 0.75; kneeR = -1.35; roll = 0.08;
     } else if (state === MoveState.Air) {
-      const up = p.vy > 0;
-      thighL = up ? 0.9 : 0.35; kneeL = up ? -1.3 : -0.5;
-      thighR = up ? 0.2 : 0.55; kneeR = up ? -0.7 : -0.9;
+      // rising: knee driven up; falling: legs reach down for the landing (blended on vertical speed)
+      const u = Math.max(0, Math.min(1, (p.vy + 3) / 7));
+      thighL = mix(0.35, 0.9, u); kneeL = mix(-0.5, -1.3, u);
+      thighR = mix(0.55, 0.2, u); kneeR = mix(-0.9, -0.7, u);
       leanF = 0.12;
+      // a long drop: legs pedal and the body opens up
+      const fall = Math.max(0, Math.min(1, (-p.vy - 9) / 8)) * ss(a.airT, 0.45, 0.9);
+      if (fall > 0) {
+        const c = a.idleT * 9;
+        thighL = mix(thighL, 0.25 + 0.45 * Math.sin(c), fall); kneeL = mix(kneeL, -0.55 - 0.45 * Math.max(0, Math.cos(c)), fall);
+        thighR = mix(thighR, 0.25 - 0.45 * Math.sin(c), fall); kneeR = mix(kneeR, -0.55 - 0.45 * Math.max(0, -Math.cos(c)), fall);
+        leanF = mix(leanF, -0.08, fall);
+      }
     } else if (state === MoveState.WallRun) {
-      const w = ph * 1.15;
+      // feet on the wall, body leaning away from it
+      const w = ph * 1.15, side = a.wallSide || 1;
       thighL = 0.75 * Math.sin(w); thighR = 0.75 * Math.sin(w + Math.PI);
       kneeL = knee(w) * 1.1; kneeR = knee(w + Math.PI) * 1.1;
-      leanF = 0.2; roll = 0.22;
+      leanF = 0.2; roll = 0.3 * side;
     } else if (state === MoveState.Mantle) {
       thighL = 1.4; kneeL = -1.6; thighR = 0.4; kneeR = -0.9; leanF = 0.45;
     } else if (crouched) {
@@ -476,10 +541,21 @@ export class PlayerViews {
       kneeL = -1.75 + (kneeL + 0.12) * 0.3; kneeR = -1.75 + (kneeR + 0.12) * 0.3;
       leanF = 0.32;
     }
-    // emotes: blend the choreography over the locomotion pose (set directly while it plays)
-    let w = 0, E: EmotePose | null = null;
-    if (a.emote) { w = emoteWeight(a.emote); if (w > 0) E = emotePose(EMOTES[a.emote.e].id, Math.max(0, a.emote.t), POSE); }
-    const kd = (kk: number) => (E ? 1 : kk);
+    // standing still: a slow breath
+    const breath = state === MoveState.Ground && !moving ? 0.018 * Math.sin(a.idleT * 1.7) : 0;
+    // emotes, or else a parkour move: blend the choreography over the locomotion pose
+    let w = 0, wL = 0, E: EmotePose | null = null;
+    const emoting = !!a.emote;
+    if (a.emote) { a.move = undefined; w = emoteWeight(a.emote); if (w > 0) E = emotePose(EMOTES[a.emote.e].id, Math.max(0, a.emote.t), POSE); wL = w; }
+    else if (a.move) {
+      const m = a.move;
+      m.t += dt;
+      if (m.t >= MOVE_DUR[m.kind] || state === MoveState.Slide && m.kind === Move.Climb) a.move = undefined;
+      else { w = moveWeight(m); if (w > 0) { E = movePose(m, POSE); wL = MOVE_ARMS.l * w; } }
+    }
+    const armR = emoting ? w : MOVE_ARMS.r * w;
+    // emotes set joints directly; moves blend from eased to direct as they take over
+    const kd = (kk: number) => (!E ? kk : emoting ? 1 : mix(kk, 1, w));
     if (E) {
       thighL = mix(thighL, E.thighL, w); thighR = mix(thighR, E.thighR, w);
       kneeL = mix(kneeL, E.kneeL, w); kneeR = mix(kneeR, E.kneeR, w);
@@ -495,10 +571,10 @@ export class PlayerViews {
     ease(P.hips, 'z', E ? mix(hz, E.hipsZ, w) : hz, kd(k));
     const sy = -P.hips.rotation.y + (moving ? 0.05 * run * Math.sin(ph) : 0);
     P.spine.rotation.y = E ? mix(sy, E.spineY, w) : sy;
-    const sx = -leanF * 0.65 + (P.gun ? p.pitch * 0.45 : 0);
+    const sx = -leanF * 0.65 + (P.gun ? p.pitch * 0.45 : 0) + breath;
     ease(P.spine, 'x', E ? mix(sx, E.spineX, w) : sx, kd(k));
     P.spine.rotation.z = a.rest.spineZ + (E ? E.spineZ * w : 0);
-    const nx = p.pitch * 0.5 + leanF * 0.6;
+    const nx = p.pitch * 0.5 + leanF * 0.6 - breath;
     P.neck.rotation.x = E ? mix(nx, E.neckX, w) : nx;
     P.neck.rotation.y = a.rest.neckY + (E ? E.neckY * w : 0);
     P.neck.rotation.z = a.rest.neckZ + (E ? E.neckZ * w : 0);
@@ -509,6 +585,7 @@ export class PlayerViews {
       a.slash = Math.max(0, (a.slash ?? 0) - dt);
       P.gun.position.copy(GUN_POS);
       P.gun.rotation.y = 0; P.gun.rotation.z = 0;
+      let freeL: THREE.Vector3 | null = null;
       if (knife) {
         P.gun.position.x += .13;
         if (a.slash > 0 && a.slashV >= 0) {
@@ -518,24 +595,33 @@ export class PlayerViews {
           P.gun.rotation.x += KV[3]; P.gun.rotation.y += KV[4]; P.gun.rotation.z += KV[5];
           P.spine.rotation.y += KV[4] * 0.45;
         }
+        // the free hand pumps while running and reaches out for balance on slides and walls
+        if (state === MoveState.Ground && moving) freeL = FREE_L.set(-0.27, 0.06 + 0.1 * run * Math.max(0, Math.sin(ph)), 0.02 - 0.26 * run * Math.sin(ph));
+        else if (state === MoveState.Slide) freeL = FREE_L.set(-0.5, 0.05, 0.12);
+        else if (state === MoveState.WallRun) freeL = FREE_L.set(-0.42, 0.35, -0.1);
+        else if (state === MoveState.Air) freeL = FREE_L.set(-0.4, 0.25, 0.05);
+        if (freeL) a.freeL = (a.freeL ?? new THREE.Vector3().copy(DOWN_L)).lerp(freeL, Math.min(1, dt * 14));
+        else if (a.freeL) a.freeL.lerp(DOWN_L, Math.min(1, dt * 10));
+        freeL = a.freeL ?? null;
       }
-      poseArms(P, !!a.pistol, E, w, knife);
+      poseArms(P, !!a.pistol, E, armR, knife, wL, freeL);
     }
-    if (a.gunModel) a.gunModel.visible = !E || w < 0.35;
-    // whole-body motion (flips, spins, lifts) turns the model about its hips
+    if (a.gunModel) a.gunModel.visible = !emoting || w < 0.35;
+    // whole-body motion (flips, spins, rolls, lifts) turns the model about a pivot
     if (E) {
-      _e.set(wrapAngle(E.flip) * w, wrapAngle(E.turn) * w, 0, 'YXZ');
+      _e.set(wrapAngle(E.flip) * w, wrapAngle(E.turn) * w, wrapAngle(E.roll) * w, 'YXZ');
       a.lod.quaternion.setFromEuler(_e);
-      _pv.set(0, PIVOT, 0).applyQuaternion(a.lod.quaternion);
-      a.lod.position.set(-_pv.x, PIVOT + E.lift * w - _pv.y, -_pv.z);
-    } else if (a.emote) { a.lod.position.set(0, 0, 0); a.lod.quaternion.identity(); }
+      _pv.set(0, E.pivot, 0).applyQuaternion(a.lod.quaternion);
+      a.lod.position.set(-_pv.x, E.pivot + E.lift * w - _pv.y, -_pv.z);
+      a.posed = true;
+    } else if (a.posed) { a.lod.position.set(0, 0, 0); a.lod.quaternion.identity(); a.posed = false; }
     ease(P.hipL, 'x', thighL, kd(Math.min(1, dt * 20))); ease(P.hipR, 'x', thighR, kd(Math.min(1, dt * 20)));
     ease(P.kneeL, 'x', kneeL, kd(Math.min(1, dt * 20))); ease(P.kneeR, 'x', kneeR, kd(Math.min(1, dt * 20)));
     // with the thigh level, a knee turn about its z folds the shin sideways (left knee +z, right -z)
     P.kneeL.rotation.z = a.rest.kneeLZ + (E ? E.foldL * w : 0);
     P.kneeR.rotation.z = a.rest.kneeRZ - (E ? E.foldR * w : 0);
     if (a.dummy) { P.hips.rotation.set(0, 0, 0); P.spine.rotation.set(0, 0, 0); for (const j of [P.hipL, P.hipR, P.kneeL, P.kneeR]) j.rotation.x = 0; }
-    return w;
+    return emoting ? w : 0;
   }
 
   private release(a: Avatar) {

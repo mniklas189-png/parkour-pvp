@@ -455,6 +455,11 @@ export class GameSession {
   }
   private thirdPerson = false;
   private showingRunner = false;
+  /** Third-person: the runner was on screen last frame, and the eased distance the view converges at. */
+  private runnerShown = false;
+  private aimDist = 45;
+  private tpAim = new THREE.Vector3();
+  private wallTrace = newTrace();
   private boom = 1;
   private runnerMuzzle = new THREE.Vector3();
 
@@ -586,7 +591,10 @@ export class GameSession {
     if (this.paused && this.t.kind === 'local') {
       // Draw the spawn even when the browser is waiting for a click to grant pointer lock.
       if (this.latest?.tick === 0) {
+        this.showingRunner = false;
         this.updateCamera(0, this.curPos);
+        // third person: the runner has to be posed and placed too, or the view shows an empty spot
+        if (this.showingRunner) { this.renderPos.copy(this.curPos); this.updateRemote(1 / 60); }
         this.r.drawViewmodel = false;
         this.r.updateShadowCenter(this.curPos.x, this.curPos.y, this.curPos.z);
       }
@@ -868,23 +876,32 @@ export class GameSession {
       else { flip = ease * Math.PI * 2; cam.position.y -= Math.sin(k * Math.PI) * 0.45; }
     }
     cam.rotation.set(this.viewPitch - flip, this.viewYaw, this.roll, 'YXZ');
-    if (this.thirdPerson && !this.localEmote && !this.vm.inspecting && this.ws.ads < .01) {
+    let runner = false;
+    if (this.thirdPerson && !this.localEmote && !this.vm.inspecting) {
       // Converge on the original sight line, leaving simulated aim unchanged.
       const eye = cam.position;
-      const aim = v2.set(0, 0, -45).applyQuaternion(cam.quaternion).add(eye);
+      const look = v2.set(0, 0, -1).applyQuaternion(cam.quaternion);
+      const aim = this.tpAim.copy(look).multiplyScalar(45).add(eye);
       this.world.trace(this.camTrace, eye, aim, ZERO, ZERO, MASK_SHOT);
-      aim.copy(this.camTrace.end);
+      // ease the convergence distance: snapping it as the crosshair crosses a near edge jerks the view
+      const want = Math.max(2.5, 45 * this.camTrace.fraction);
+      this.aimDist += (want - this.aimDist) * (1 - Math.exp(-dt * (want < this.aimDist ? 14 : 8)));
+      aim.copy(look).multiplyScalar(this.aimDist).add(eye);
       const back = v3_.set(1.05, .44, 3.65).applyQuaternion(cam.quaternion).add(eye);
       this.world.trace(this.camTrace, eye, back, CAM_MIN, CAM_MAX, MASK_SHOT);
       const limit = this.camTrace.startSolid ? 0 : this.camTrace.fraction;
       this.boom = Math.min(limit, this.boom + dt * 4);
-      if (this.boom > .32) {
-        eye.lerp(back, this.boom);
+      // aiming down sights glides the camera in to the eye instead of cutting
+      const reach = this.boom * (1 - easeInOut(this.ws.ads));
+      // hysteresis: near walls the boom hovers around the cut-off, which made the view flicker
+      if (reach > (this.runnerShown ? .28 : .4)) {
+        eye.lerp(back, reach);
         cam.lookAt(aim);
         cam.rotateZ(this.roll);
-        this.showingRunner = true;
+        this.showingRunner = runner = true;
       }
     }
+    this.runnerShown = runner;
     // FOV: speed kick + ADS zoom
     const speedK = settings.speedFov ? clamp((hs - MOVE.sprintSpeed) / 10, 0, 1) : 0;
     this.fovK += (speedK - this.fovK) * Math.min(1, dt * 4);
@@ -898,7 +915,7 @@ export class GameSession {
 
   private updateRemote(dt: number) {
     const renderTick = this.clockTick - this.interpDelay();
-    const list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; emote?: { e: number; t: number; key: number }; skin?: string; blade?: string; fin?: Partial<Record<WeaponId, string>> }[] = [];
+    const list: { p: NetPlayer; name: string; friendly: boolean; isLocal: boolean; emote?: { e: number; t: number; key: number }; skin?: string; blade?: string; fin?: Partial<Record<WeaponId, string>>; wall?: number }[] = [];
     for (const [id, buf] of this.interp) {
       if (!buf.length) continue;
       let p: NetPlayer;
@@ -933,9 +950,22 @@ export class GameSession {
       let emote: { e: number; t: number; key: number } | undefined;
       if (self) emote = this.localEmote ?? undefined;
       else if (p.emote >= 0 && renderTick >= p.emoteStart) emote = { e: p.emote, t: (renderTick - p.emoteStart) * DT, key: p.emoteStart };
-      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: self && !this.localEmote && !this.showingRunner, emote, skin: re?.skin, blade: re?.blade, fin: re?.fin });
+      const wall = p.state !== MoveState.WallRun ? 0 : self && this.showingRunner ? this.wallSide() : this.wallSideOf(p);
+      list.push({ p, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: self && !this.localEmote && !this.showingRunner, emote, skin: re?.skin, blade: re?.blade, fin: re?.fin, wall });
     }
     this.players.sync(list, dt, this.r.camera);
+  }
+
+  /** Which side of a wall-running player the wall is on (1 right, -1 left), for their lean. */
+  private wallSideOf(p: NetPlayer): number {
+    const rx = Math.cos(p.yaw), rz = -Math.sin(p.yaw);
+    const from = { x: p.x, y: p.y + 1, z: p.z };
+    let best = 0, bestF = 1;
+    for (const side of [1, -1]) {
+      this.world.trace(this.wallTrace, from, { x: from.x + rx * side * 0.9, y: from.y, z: from.z + rz * side * 0.9 }, ZERO, ZERO, MASK_SHOT);
+      if (this.wallTrace.fraction < bestF) { bestF = this.wallTrace.fraction; best = side; }
+    }
+    return best;
   }
 
   private remoteFootsteps(p: NetPlayer, dt: number) {
