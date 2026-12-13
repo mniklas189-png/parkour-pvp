@@ -7,7 +7,7 @@ import { WEAPONS, WeaponId, MAX_HEALTH, REGEN_DELAY, REGEN_RATE } from '../weapo
 import { WeaponState, newWeaponState, tickWeapon, Shot, shotDamage, HitZone } from '../weapons/system';
 import { MapDef, SpawnDef } from '../maps/types';
 import { ROYALE_COUNTDOWN, ROYALE_SECONDS, stormAt } from './royale';
-import { nearbyChest, equipLoot, rollLoot, knifeOnly, KIT_LIMIT, KIT_HEALTH } from './loot';
+import { nearbyLoot, equipLoot, rollLoot, knifeOnly, KIT_LIMIT, KIT_HEALTH, MAX_SHIELD, CHEST_SHIELD, LOOT_TIERS, LootDrop, rollTier, gunSlot, dropAt, takeDrop } from './loot';
 import { rayVsPlayer } from './hitbox';
 import {
   MatchConfig, PlayerEntity, SimEvent, EvType, InputCmd, Snapshot, NetPlayer, RosterEntry, Phase,
@@ -120,6 +120,7 @@ export class GameSim {
   private shots: Shot[] = [];
 
   readonly opened: number[];
+  readonly drops: LootDrop[] = [];
   constructor(map: MapDef, cfg: MatchConfig) {
     this.map = map;
     this.opened = Array(cfg.mode === 'royale' ? map.royale?.chests.length ?? 0 : 0).fill(0);
@@ -192,7 +193,7 @@ export class GameSim {
     const p: PlayerEntity = {
       id, name, team, isBot: !!opts.isBot, isDummy: !!opts.isDummy,
       mv: newPlayerMove(), ws: newWeaponState(loadout[0], loadout[1]), loadout,
-      kits: 0, healReady: 0, hp: MAX_HEALTH, alive: false, respawnT: 0, lastHurtT: -99, protectT: 0,
+      tiers: [0,0], shield: 0, kits: 0, healReady: 0, hp: MAX_HEALTH, alive: false, respawnT: 0, lastHurtT: -99, protectT: 0,
       kills: 0, deaths: 0, score: 0, shots: 0, hits: 0, heads: 0, damage: 0, streak: 0,
       queue: [], lastCmd: { fwd: 0, right: 0, buttons: 0, yaw: 0, pitch: 0, seq: 0, viewTick: 0 },
       credits: 4, cmdsRun: 0, ack: 0, seed: (id * 2654435761) >>> 0, ping: 0,
@@ -383,10 +384,19 @@ export class GameSim {
     if (!frozen && this.cfg.mode === 'royale' && this.map.royale) {
       const pressed = cmd.buttons & ~p.mv.prevButtons;
       if (pressed & BTN.USE) {
-        const index = nearbyChest(this.world, p.mv.pos, this.map.royale.chests, this.opened);
-        if (index >= 0) {
-          this.opened[index] = p.id;
-          equipLoot(p.ws, rollLoot(p.ws));
+        const {chest, drop} = nearbyLoot(this.world, p.mv.pos, this.map.royale.chests, this.opened, this.drops, p.ws, p);
+        if (drop) {
+          takeDrop(p.ws, p, drop);
+          if (!drop.guns.length && !drop.kits && !drop.shield) this.drops.splice(this.drops.indexOf(drop), 1);
+          this.stopEmote(p);
+        } else if (chest >= 0) {
+          this.opened[chest] = p.id;
+          const id = rollLoot(p.ws), tier = rollTier(), slot = gunSlot(id);
+          if (tier >= p.tiers[slot]) {
+            equipLoot(p.ws, id);
+            p.tiers[slot] = tier;
+          }
+          p.shield = Math.min(MAX_SHIELD, p.shield + CHEST_SHIELD);
           p.kits = Math.min(KIT_LIMIT, p.kits+1);
           this.stopEmote(p);
         }
@@ -468,8 +478,14 @@ export class GameSim {
   damage(q: PlayerEntity, attacker: PlayerEntity, dmg: number, zone: HitZone, weapon: WeaponId, pt: Vec3) {
     if (!q.alive || q.protectT > 0 || this.phase === 'ended') return;
     if (this.isDuel && this.phase !== 'live' && this.duelists().length === 2) return;
+    if (this.cfg.mode === 'royale' && weapon !== 'knife') {
+      const slot = gunSlot(weapon);
+      if (attacker.ws.slots[slot] === weapon) dmg *= 1 + LOOT_TIERS[attacker.tiers[slot]].bonus / 100;
+    }
     dmg = Math.round(dmg);
-    q.hp -= dmg;
+    const absorbed = Math.min(q.shield, dmg);
+    q.shield -= absorbed;
+    q.hp -= dmg - absorbed;
     q.lastHurtT = this.time;
     q.lastAttacker = attacker.id;
     attacker.damage += dmg;
@@ -480,6 +496,7 @@ export class GameSim {
   }
 
   kill(victim: PlayerEntity, killer: PlayerEntity, weapon: WeaponId, head: boolean) {
+    if (!victim.alive) return;
     victim.alive = false;
     victim.hp = 0;
     this.stopEmote(victim);
@@ -489,6 +506,8 @@ export class GameSim {
     if (victim.isDummy) return;
     victim.deaths++;
     if (this.cfg.mode === 'royale') {
+      const drop = dropAt(this.world, victim.id, victim.mv.pos, victim.ws, victim);
+      if (drop) this.drops.push(drop);
       victim.respawnT = 0;
       victim.placement = 1 + [...this.players.values()].filter(p => p.alive).length;
     }
@@ -552,6 +571,7 @@ export class GameSim {
 
   restart() {
     this.opened.fill(0);
+    this.drops.length = 0;
     this.phase = this.cfg.mode === 'royale' ? 'warmup' : 'live';
     this.roundT = 0;
     this.timeLeft = this.cfg.timeLimit;
@@ -612,7 +632,8 @@ export class GameSim {
     mv.yaw = this.cfg.mode === 'trial' || this.cfg.mode === 'royale' || this.cfg.mode === 'duel' ? (s.yaw * Math.PI) / 180 : spawnYaw(this.world, s);
     // nudge out of solids / other players
     if (this.world.testBox(mv.pos, HULL_MINS, hullMax(mv))) mv.pos.y += 0.5;
-    p.kits = p.healReady = 0;
+    p.tiers = [0,0];
+    p.shield = p.kits = p.healReady = 0;
     p.ws = this.cfg.mode === 'royale' ? knifeOnly() : newWeaponState(p.loadout[0], p.loadout[1]);
     p.hp = MAX_HEALTH;
     p.alive = true;
@@ -690,7 +711,11 @@ export class GameSim {
     for (const p of this.players.values()) players.push(this.netPlayer(p));
     return {
       tick: this.tick, phase: this.phase, timeLeft: this.timeLeft, roundT: this.roundT, teamScores: [this.teamScores[0], this.teamScores[1]], players,
-      loot: this.opened.length ? {opened: this.opened.slice(), kits: me?.kits ?? 0, cooldown: Math.max(0,(me?.healReady ?? 0)-this.time)} : undefined,
+      loot: this.opened.length ? {
+        opened: this.opened.slice(), drops: this.drops.map(d => ({...d})),
+        tiers: me ? [...me.tiers] : [0,0], shield: me?.shield ?? 0,
+        kits: me?.kits ?? 0, cooldown: Math.max(0,(me?.healReady ?? 0)-this.time),
+      } : undefined,
       you: me ? { id: me.id, ack: me.ack, mv: me.mv, ws: me.ws, hp: me.hp, alive: me.alive, respawnT: me.respawnT } : undefined,
       events,
     };

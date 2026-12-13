@@ -1,7 +1,7 @@
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import type { Vec3 } from '@vr/shared';
+import { Vec3, LootDrop, dropTier, LOOT_TIERS, ROYALE_MAX } from '@vr/shared';
 
 // Three instanced draws for all the cases, including independently hinged lids.
 export function chestField(parent:T.Group, spots:Vec3[]) {
@@ -51,5 +51,47 @@ export function chestField(parent:T.Group, spots:Vec3[]) {
     lids.instanceMatrix.needsUpdate=signals.instanceMatrix.needsUpdate=true;
     const pulse=still?1:.86+.14*Math.sin(time*4);
     (signals.material as T.MeshBasicMaterial).color.setRGB(.22,pulse,pulse);
+  };
+}
+
+// A small illuminated pack and a matching marker, batched across all eliminations.
+export function dropField(parent: T.Group) {
+  const box = (w:number,h:number,d:number,x:number,y:number,z:number) =>
+    new RoundedBoxGeometry(w,h,d,2,.035).translate(x,y,z);
+  function batch(parts:T.BufferGeometry[], material:T.Material) {
+    const mesh = new T.InstancedMesh(mergeGeometries(parts), material, ROYALE_MAX);
+    mesh.frustumCulled = false;
+    mesh.count = 0;
+    parent.add(mesh);
+    return mesh;
+  }
+  const pack = batch([box(.84,.51,.56,0,.32,0), box(.31,.1,.18,0,.61,0),
+    ...[-1,1].map(s=>box(.15,.32,.5,s*.43,.24,0))],
+    new T.MeshStandardMaterial({color:'#29324f', metalness:.3, roughness:.48}));
+  const signal = batch([box(.87,.05,.6,0,.46,0),
+    ...[-1,1].map(s=>box(.08,.51,.59,s*.28,.32,0)),
+    box(.24,.056,.61,0,.28,0),box(.056,.24,.61,0,.28,0)],
+    new T.MeshBasicMaterial({toneMapped:false}));
+  const marker = batch([new T.OctahedronGeometry(.15).scale(1,1.42,1)],
+    new T.MeshBasicMaterial({toneMapped:false,wireframe:true}));
+  const beam = batch([new T.CylinderGeometry(.055,.16,2.4,8).translate(0,1.45,0)],
+    new T.MeshBasicMaterial({transparent:true,opacity:.23,depthWrite:false,blending:T.AdditiveBlending}));
+  const meshes = [pack,signal,marker,beam];
+  const matrix = new T.Matrix4(), color = new T.Color();
+  return (drops:LootDrop[], time:number, still:boolean) => {
+    drops.forEach((drop,i)=>{
+      const {x,y,z} = drop.pos;
+      matrix.makeRotationY(Math.atan2(x,z)).setPosition(x,y+.04,z);
+      color.set(drop.guns.length ? LOOT_TIERS[dropTier(drop)].color : '#55ffe0');
+      for (const mesh of [pack,signal,beam]) mesh.setMatrixAt(i,matrix);
+      for (const mesh of [signal,marker,beam]) mesh.setColorAt(i,color);
+      const t = still ? 0 : time*2+i;
+      marker.setMatrixAt(i,matrix.makeRotationY(t).setPosition(x,y+1.36+.08*Math.sin(t),z));
+    });
+    for (const mesh of meshes) {
+      mesh.count = drops.length;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
   };
 }

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoyaleHud } from './royale';
 import { emoteIcon } from './emoteIcons';
 import { wallet } from '../game/shop';
-import { bladeModel, EMOTES, MapDef, ModeId, RosterEntry, WEAPONS, WeaponId, MAX_HEALTH, MoveState } from '@vr/shared';
+import { LootState, LOOT_TIERS, MAX_SHIELD, bladeModel, EMOTES, MapDef, ModeId, RosterEntry, WEAPONS, WeaponId, MAX_HEALTH, MoveState } from '@vr/shared';
 import { h, clear, fmtTime } from './dom';
 import { settings } from '../engine/settings';
 
@@ -15,7 +15,7 @@ export interface HudState {
   ping: number; fps: number; drawCalls: number; tris: number; scale: number;
   trialTime: number; trialCp: number; trialTotal: number;
   dps: number; debug: string;
-  weaponSlots: WeaponId[]; active: number; emoting: boolean;
+  loot?: LootState; weaponSlots: WeaponId[]; active: number; emoting: boolean;
   wallrun: number; airJumps: number;
 }
 
@@ -80,6 +80,8 @@ export class Hud {
           r('chatInput', h('input', { type: 'text', maxLength: 120, placeholder: 'Say something…  (Enter to send, Esc to close)', 'aria-label': 'Chat message', autocomplete: 'off', spellcheck: false })))))),
       r('wheel', h('div', { class: 'emote-wheel hidden', role: 'menu', 'aria-label': 'Emotes' })),
       r('vitals', h('div', { class: 'hud-vitals' },
+        r('shield',h('div',{class:'shield-meter mono hidden'},r('shieldNum',h('b')),
+          h('div',null,r('shieldFill',h('i'))))),
         r('hpNum', h('div', { class: 'hp-num mono' }, '150')),
         h('div', { class: 'hp-bar' }, r('hpFill', h('div', { class: 'hp-fill' })), r('hpGhost', h('div', { class: 'hp-ghost' }))),
         h('div', { class: 'move-row' },
@@ -91,6 +93,7 @@ export class Hud {
       )),
       r('weapon', h('div', { class: 'hud-weapon' },
         h('div', { class: 'ammo' }, r('mag', h('span', { class: 'mag mono' }, '28')), r('magSize', h('span', { class: 'mag-size mono' }, '/28'))),
+        r('tier', h('div', {class:'weapon-tier mono'})),
         r('wname', h('div', { class: 'wname' }, 'KESTREL')),
         r('reload', h('div', { class: 'reload-bar' }, h('div'))),
       )),
@@ -434,6 +437,14 @@ export class Hud {
     // vitals
     const hp = Math.max(0, Math.round(s.hp));
     this.set('hpNum', String(hp));
+    this.els.shield.classList.toggle('hidden', !s.loot);
+    if (s.loot) {
+      this.set('shieldNum', 'SHIELD  '+s.loot.shield);
+      this.els.shieldFill.style.transform = 'scaleX(' + s.loot.shield / MAX_SHIELD + ')';
+    }
+    const tier = s.loot && s.active < 2 ? LOOT_TIERS[s.loot.tiers[s.active]] : undefined;
+    this.set('tier', tier ? tier.name + (tier.bonus ? '  +'+tier.bonus+'%' : '') : '');
+    this.els.tier.style.color = tier?.color ?? '';
     this.els.hpFill.style.transform = `scaleX(${hp / MAX_HEALTH})`;
     this.els.vitals.classList.toggle('low', hp < 50 && s.alive);
     this.els.vignette.style.opacity = String(s.alive ? Math.max(0, (70 - hp) / 70) * 0.9 : 0);
@@ -454,7 +465,7 @@ export class Hud {
     this.els.reload.classList.toggle('on', s.reload);
     if (s.reload) (this.els.reload.firstChild as HTMLElement).style.transform = `scaleX(${s.reloadK})`;
     const keys = [settings.keys.slot1, settings.keys.slot2, settings.keys.slot3];
-    const slotKey = s.weaponSlots.join(',') + keys.join(',') + wallet.blade;
+    const slotKey = s.weaponSlots.join(',') + keys.join(',') + wallet.blade + (s.loot?.tiers.join(',') ?? '');
     if (this.lastState.slots !== slotKey) {
       this.lastState.slots = slotKey;
       clear(this.els.wslots);
@@ -465,10 +476,13 @@ export class Hud {
           return;
         }
         const label = id === 'knife' ? bladeModel(wallet.blade).name.toUpperCase() + ' KNIFE' : WEAPONS[id].name;
-        const src = import.meta.env.BASE_URL + (id === 'knife' ? wallet.blade + '.svg' : 'models/thumbs/' + id + '.webp');
-        this.els.wslots.appendChild(h('button', { class: 'hot-slot', 'aria-label': label,
+        const src = import.meta.env.BASE_URL + (id === 'knife' ? 'models/blades/' + wallet.blade + '.webp' : 'models/thumbs/' + id + '.webp');
+        const rank = s.loot && i < 2 ? LOOT_TIERS[s.loot.tiers[i]] : undefined;
+        this.els.wslots.appendChild(h('button', { class: rank ? 'hot-slot ranked' : 'hot-slot',
+          'aria-label': rank ? rank.name+' '+label : label, style: rank ? '--rank:'+rank.color : '',
           onclick: () => this.onSlot?.(i) },
           h('kbd', null, keys[i].replace(/^(Digit|Key)/, '')),
+          rank && h('small',null,rank.name),
           h('img', { alt: '', src, draggable: 'false' }),
           h('span', null, label.replace(' SIDEARM', ''))));
       });

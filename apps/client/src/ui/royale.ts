@@ -1,5 +1,5 @@
 import { settings } from '../engine/settings';
-import { BF, MapDef, Snapshot, Vec3, MAX_HEALTH, stormAt } from '@vr/shared';
+import { LootState, LootTarget, WeaponState, LOOT_TIERS, KIT_LIMIT, MAX_SHIELD, WEAPONS, upgrades, dropTier, BF, MapDef, Snapshot, Vec3, MAX_HEALTH, stormAt } from '@vr/shared';
 import { h } from './dom';
 
 export class RoyaleHud {
@@ -10,6 +10,7 @@ export class RoyaleHud {
   private danger = h('div', { class:'br-danger' });
   private chests: Vec3[] = [];
   private opened: number[] = [];
+  private drops: LootState['drops'] = [];
   private action = h('div', { class: 'br-action mono' });
   private kits = h('div', { class: 'br-kits mono' });
   private watch = h('div', { class:'br-watch' });
@@ -21,6 +22,7 @@ export class RoyaleHud {
     if (!map.royale) return;
     this.chests = map.royale.chests;
     this.opened = [];
+    this.drops = [];
     this.action.textContent = this.kits.textContent = '';
     this.map.setAttribute('aria-label', map.name + ' safe zone');
     const c = this.terrain.getContext('2d')!;
@@ -44,13 +46,25 @@ export class RoyaleHud {
     }
   }
 
-  loot(state: NonNullable<Snapshot['loot']>, near: number, unarmed: boolean, enabled: boolean, device: string, hp: number) {
+  loot(state: NonNullable<Snapshot['loot']>, near: LootTarget, ws: WeaponState, enabled: boolean, device: string, hp: number) {
     this.opened = state.opened;
+    this.drops = state.drops;
     const label = (key: 'heal'|'use') => device === 'pad' ? (key === 'use' ? 'R3' : 'D-PAD ↓') :
-      device === 'touch' ? 'TAP' : settings.keys[key].replace(/^(Digit|Key)/,'');
-    this.action.classList.toggle('near', near >= 0);
-    this.action.textContent = !enabled ? '' : near >= 0 ? label('use')+'  ·  OPEN CHEST' :
-      unarmed ? '◆  FIND A GOLD CHEST' : '';
+      device === 'touch' ? 'TAP OPEN' : settings.keys[key].replace(/^(Digit|Key)/,'');
+    const {drop, chest} = near;
+    const unarmed = ws.slots[0] === 'knife' && ws.slots[1] === 'knife';
+    this.action.classList.toggle('near', chest >= 0 || !!drop);
+    this.action.style.backgroundColor = drop ? LOOT_TIERS[dropTier(drop)].color : '';
+    if (enabled && drop) {
+      const items = drop.guns.filter(g => upgrades(ws,state.tiers,g)).map(g => LOOT_TIERS[g.tier].name+' '+WEAPONS[g.id].name);
+      const kits = Math.min(drop.kits,KIT_LIMIT-state.kits);
+      if (kits) items.push('+'+kits+(kits===1 ? ' MEDKIT' : ' MEDKITS'));
+      if (drop.shield && state.shield < MAX_SHIELD) items.push('+'+Math.min(drop.shield,MAX_SHIELD-state.shield)+' SHIELD');
+      this.action.textContent = label('use')+'  ·  TAKE LOOT\n'+items.join('  ·  ');
+    } else {
+      this.action.textContent = !enabled ? '' : chest >= 0 ? (device==='touch' ? 'TAP OPEN CHEST' : label('use')+'  ·  OPEN CHEST') :
+        near.noUpgrade ? 'NO UPGRADES IN PACK' : unarmed ? '◆  FIND A GOLD CHEST' : '';
+    }
     this.kits.textContent = enabled ? '✚  '+state.kits+'  /  3   ·   '+ (state.cooldown > 0 ? Math.ceil(state.cooldown)+'s' :
       device === 'touch' ? 'MEDKITS' : label('heal')+' HEAL') : '';
     this.kits.classList.toggle('usable',hp<MAX_HEALTH && state.kits>0 && state.cooldown<=0);
@@ -80,6 +94,10 @@ export class RoyaleHud {
       c.save(); c.translate(p.x,p.z); c.rotate(.7854);
       c.fillRect(-2,-2,4,4); c.strokeRect(-2,-2,4,4); c.restore();
     });
+    for (const drop of this.drops) {
+      c.fillStyle = drop.guns.length ? LOOT_TIERS[dropTier(drop)].color : '#55ffe0';
+      c.beginPath(); c.arc(drop.pos.x,drop.pos.z,2.8,0,Math.PI*2); c.fill(); c.stroke();
+    }
     c.translate(x,z); c.rotate(-yaw);
     c.beginPath(); c.moveTo(0,-10); c.lineTo(7,7); c.lineTo(0,4); c.lineTo(-7,7); c.closePath();
     c.strokeStyle='#181427'; c.lineWidth=3; c.stroke(); c.fillStyle='#ffbc42'; c.fill();

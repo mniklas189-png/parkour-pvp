@@ -6,7 +6,7 @@ import { WEAPONS } from '../weapons/defs';
 import type { GameSim } from '../game/sim';
 import type { InputCmd, PlayerEntity, BotSkill } from '../game/types';
 import { nearestNode, findPath, linkKind, Link } from './nav';
-import { nearbyChest } from '../game/loot';
+import { nearbyLoot } from '../game/loot';
 import { stormAt } from '../game/royale';
 import { EMOTES } from '../social';
 
@@ -122,11 +122,12 @@ export class BotBrain {
     let lootGoal = -1;
     if (sim.map.royale && sim.cfg.mode === 'royale') {
       if (p.hp <= 90 && p.kits && p.healReady <= sim.time) cmd.buttons |= BTN.HEAL;
-      if (p.ws.slots[0] === 'knife' && p.ws.slots[1] === 'knife') {
-        const {chests} = sim.map.royale;
-        const near = nearbyChest(sim.world, mv.pos, chests, sim.opened);
-        if (near >= 0) cmd.buttons |= BTN.USE;
-        else if (!escape) {
+      const {chests} = sim.map.royale;
+      const unarmed = p.ws.slots[0] === 'knife' && p.ws.slots[1] === 'knife';
+      if (unarmed || (!engaged && !escape)) {
+        const near = nearbyLoot(sim.world, mv.pos, chests, sim.opened, sim.drops, p.ws, p);
+        if (near.drop || near.chest >= 0) cmd.buttons |= BTN.USE;
+        else if (unarmed && !escape) {
           let best = Infinity;
           for (let i=0;i<chests.length;i++) if (!sim.opened[i]) {
             const c=chests[i], d=Math.hypot(c.x-mv.pos.x, c.z-mv.pos.z, 2*(c.y-mv.pos.y));

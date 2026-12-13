@@ -8,7 +8,7 @@ import { Cosmetics } from '../cosmetics';
  * Wire protocol. Hot-path messages (inputs, snapshots) are compact binary;
  * rare control messages are JSON text frames.
  */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 export const MSG_INPUT = 1;
 export const MSG_SNAPSHOT = 2;
 
@@ -174,6 +174,13 @@ export function encodeSnapshot(w: Writer, s: Snapshot) {
   if (s.loot?.opened.length) {
     for (const id of s.loot.opened) w.u16(id);
     w.u8(s.loot.kits); w.f32(s.loot.cooldown);
+    w.u8(s.loot.shield); w.u8(s.loot.tiers[0]); w.u8(s.loot.tiers[1]);
+    w.u8(s.loot.drops.length);
+    for (const drop of s.loot.drops) {
+      w.u16(drop.owner); w.f32(drop.pos.x); w.f32(drop.pos.y); w.f32(drop.pos.z);
+      w.u8(drop.kits); w.u8(drop.shield); w.u8(drop.guns.length);
+      for (const gun of drop.guns) { w.u8(WEAPON_IDS.indexOf(gun.id)); w.u8(gun.tier); }
+    }
   }
   w.u8(s.players.length);
   for (const p of s.players) {
@@ -198,7 +205,14 @@ export function decodeSnapshot(r: Reader): Snapshot {
   const tick = r.u32(), phase = PHASES[r.u8()], timeLeft = r.f32(), roundT = r.f32();
   const teamScores: [number, number] = [r.u16(), r.u16()];
   const chestCount = r.u8();
-  const loot = chestCount ? { opened: Array.from({length:chestCount},()=>r.u16()), kits:r.u8(), cooldown:r.f32() } : undefined;
+  const loot: Snapshot['loot'] = chestCount ? {
+    opened: Array.from({length:chestCount},()=>r.u16()), kits:r.u8(), cooldown:r.f32(),
+    shield:r.u8(), tiers:[r.u8(),r.u8()],
+    drops: Array.from({length:r.u8()}, () => ({
+      owner:r.u16(), pos:{x:r.f32(),y:r.f32(),z:r.f32()}, kits:r.u8(), shield:r.u8(),
+      guns:Array.from({length:r.u8()}, () => ({id:WEAPON_IDS[r.u8()],tier:r.u8()})),
+    })),
+  } : undefined;
   const n = r.u8();
   const players: NetPlayer[] = [];
   for (let i = 0; i < n; i++) {

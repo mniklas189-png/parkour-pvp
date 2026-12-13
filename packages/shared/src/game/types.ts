@@ -1,6 +1,7 @@
 import { MoveInput, PlayerMove } from '../movement/types';
 import { WeaponId } from '../weapons/defs';
 import { WeaponState, HitZone } from '../weapons/system';
+import type { GunTiers, LootState } from './loot';
 import { Cosmetics } from '../cosmetics';
 
 export type ModeId = 'royale' | 'ffa' | 'tdm' | 'duel' | 'trial' | 'range';
@@ -48,6 +49,8 @@ export interface PlayerEntity {
   loadout: [WeaponId, WeaponId];
   hp: number;
   alive: boolean;
+  tiers: GunTiers;
+  shield: number;
   kits: number;
   healReady: number;
   placement?: number;
@@ -127,7 +130,7 @@ export interface Snapshot {
   roundT: number;
   teamScores: [number, number];
   players: NetPlayer[];
-  loot?: { opened: number[]; kits: number; cooldown: number };
+  loot?: LootState;
   /** Full private state for the receiving player (prediction & reconciliation). */
   you?: { id: number; ack: number; mv: PlayerMove; ws: WeaponState; hp: number; alive: boolean; respawnT: number };
   events: SimEvent[];

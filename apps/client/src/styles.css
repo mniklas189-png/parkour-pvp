@@ -729,13 +729,6 @@ input[type=text]:focus { border-color: var(--blue); }
 .earn-grid section div { display:flex; justify-content:space-between; border-top:1px solid var(--line); padding:10px 0; gap:8px; }
 .earn-grid b { font: bold 14px var(--mono); color:#ffb174; }
 
-.flux-swatch { display:grid; place-items:center; background:radial-gradient(ellipse at center,#282b45,#101425); }
-.flux-swatch::before { content:''; width:86%; height:36%; transform:rotate(-14deg); background:var(--flux);
-  clip-path:polygon(0 34%,26% 34%,26% 0,30% 0,30% 20%,72% 20%,100% 58%,73% 80%,30% 80%,30% 100%,26% 100%,26% 66%,0 66%); }
-.flux-swatch.crescent::before { height:60%; clip-path:polygon(0 41%,26% 41%,26% 21%,30% 21%,30% 33%,52% 7%,73% 10%,87% 35%,97% 69%,100% 100%,81% 58%,65% 48%,46% 52%,30% 65%,30% 82%,26% 82%,26% 59%,0 59%); }
-.flux-swatch.forklight::before { height:52%; clip-path:polygon(0 41%,26% 41%,26% 15%,30% 15%,30% 31%,50% 10%,100% 0,54% 37%,37% 50%,54% 63%,100% 100%,50% 90%,30% 69%,30% 85%,26% 85%,26% 59%,0 59%); }
-.flux-swatch.shard::before { height:50%; clip-path:polygon(0 40%,26% 40%,26% 14%,30% 14%,30% 36%,55% 0,75% 4%,100% 60%,62% 89%,79% 100%,30% 67%,30% 86%,26% 86%,26% 60%,0 60%); }
-
 .hud-timer.urgent { color:#ffcb98; background:#801d28ed; }
 .duel-clock {
   --dial:clamp(78px,17vh,158px); --signal:#92f7ff;
@@ -860,6 +853,35 @@ input[type=text]:focus { border-color: var(--blue); }
   .br-options { gap:5px; }
   .br-member i { height:16px; }
 }
-.flux-swatch.raven::before { height:60%; clip-path:polygon(0 50%,10% 42%,37% 23%,46% 24%,60% 7%,57% 19%,70% 15%,69% 3%,90% 34%,100% 100%,74% 52%,50% 54%,32% 50%,9% 80%,0 75%); }
-.flux-swatch.zenith::before { height:65%; clip-path:polygon(0 45%,30% 45%,32% 7%,40% 32%,56% 0,100% 50%,56% 100%,40% 68%,32% 93%,30% 55%,0 55%,0 45%,40% 50%,56% 78%,85% 50%,56% 22%,40% 50%); }
-.flux-swatch.razor::before { height:60%; clip-path:polygon(0 41%,60% 41%,52% 4%,78% 12%,100% 4%,80% 75%,57% 96%,63% 65%,0 59%); }
+.shield-meter { position:absolute; top:12px; right:28px; color:#67e1ff; width:42%; text-align:right; font-size:clamp(10px,1vw,14px); }
+.shield-meter b { white-space:pre; }
+.shield-meter div { background:#45617b90; margin-top:5px; transform:skewX(-14deg); }
+.shield-meter i { display:block; height:6px; background:currentColor; transform-origin:left; transition:transform .16s; }
+.weapon-tier { text-transform:uppercase; font-weight:bold; font-size:12px; letter-spacing:.08em; }
+.weapon-tier:empty {display:none}
+.hot-slot.ranked { border-bottom-color:var(--rank); background:linear-gradient(0deg,color-mix(in srgb,var(--rank) 30%,#061329),#091126ed); }
+.hot-slot.ranked[aria-pressed=true] { border-color:var(--rank); box-shadow:inset 0 0 18px color-mix(in srgb,var(--rank) 45%,transparent); }
+.hot-slot.ranked[aria-pressed=true] kbd { background:var(--rank); color:#081228; }
+.hot-slot small { font:700 10px/1 var(--mono); letter-spacing:.03em; text-transform:uppercase; color:var(--rank); position:absolute; right:5px; top:4px; }
+.hot-slot.ranked img { height:32px; }
+.br-action { line-height:1.55; max-width:76vw; white-space:pre-line; }
+@media (pointer:coarse),(max-width:900px) {
+  .shield-meter { right:15px; top:8px; width:39%; font-size:9px; }
+  .shield-meter div { margin-top:3px; }
+  .hot-slot small { font-size:8px; }
+  .hot-slot.ranked img { height:75%; }
+  .weapon-tier { font-size:9px; }
+}
+@media (pointer:coarse) {
+  .hud:has(.br-hud:not(.hidden)) .hud-vitals { left:calc(18px + clamp(78px,22vh,116px)); width:clamp(128px,20vw,180px); }
+  .br-action { top:55%; left:45%; max-width:36vw; padding:4px 8px; }
+  .hud:has(.br-hud:not(.hidden)) .hud-notices { max-width:30vw; bottom:20px; }
+}
+.blade-card img { background:radial-gradient(ellipse,#34415a,#0e172c); }
+.blade-card.sel { border-left:3px solid #ff733a; }
+.blade-finishes { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:5px; }
+.flux-swatch { display:grid; gap:5px; padding:4px; background:#0e192c; border:1px solid var(--line2); }
+.flux-swatch:hover { border-color:var(--blue); }
+.flux-swatch[aria-pressed=true] { border-color:white; background:#344563; }
+.flux-swatch i { display:block; height:22px; background:var(--flux); clip-path:polygon(5px 0,100% 0,calc(100% - 5px) 100%,0 100%); }
+.flux-swatch small { font:700 clamp(9px,.9vw,13px) var(--display); white-space:nowrap; color:#dae8ff; }

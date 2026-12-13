@@ -1,4 +1,4 @@
-import { chestField } from '../render/chests';
+import { chestField, dropField } from '../render/chests';
 import { stormWall } from '../render/worlds';
 import { runnerSilhouette } from '../render/runner';
 import { scenery, checkpointMarker } from '../render/scenery';
@@ -7,7 +7,7 @@ import {
   World, PlayerMove, WeaponState, InputCmd, Snapshot, NetPlayer, RosterEntry, EvType, SimEvent, Shot,
   newPlayerMove, newWeaponState, copyPlayerMove, copyWeaponState, simulateCmd, eyeHeight, WEAPONS, WEAPON_IDS,
   MoveState, MEV, BTN, DEG, clamp, lenXZ, MOVE, MAX_HEALTH, newTrace, MASK_SHOT, currentSpread, activeDef, HitZone, WeaponId,
-  nearbyChest, knifeOnly, nextSlot, stormAt, bladeModel, inputFrozen, EMOTES, EMOTE_COOLDOWN, emoteCancelled,
+  nearbyLoot, LOOT_TIERS, knifeOnly, nextSlot, stormAt, bladeModel, inputFrozen, EMOTES, EMOTE_COOLDOWN, emoteCancelled,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
@@ -74,6 +74,7 @@ export class GameSession {
   respawnT = 0;
   private killerId = -1;
   private storm?: ReturnType<typeof stormWall>;
+  private updateDrops?: ReturnType<typeof dropField>;
   private updateChests?: ReturnType<typeof chestField>;
   private nextRadar = 0;
   private spectator?: NetPlayer;
@@ -105,6 +106,7 @@ export class GameSession {
     this.mapGroup = buildMapMeshes(map, this.world, this.mats, shadows);
     this.decor = scenery(map);
     if (t.cfg.mode === 'royale') {
+      this.updateDrops = dropField(this.decor);
       if (map.royale) this.updateChests = chestField(this.decor, map.royale.chests);
       this.storm = stormWall();
       this.decor.add(this.storm);
@@ -161,11 +163,25 @@ export class GameSession {
     const previous = this.latest?.loot;
     this.latest = s;
     if (s.loot && previous && s.you && s.phase === 'live') {
-      if (s.loot.opened.some((id,i)=>id === this.t.localId && !previous.opened[i])) {
-        const ws = s.you.ws;
-        this.hud.notice(WEAPONS[ws.slots[ws.active]].name + (s.loot.kits > previous.kits ? '  ·  +1 MEDKIT' : '  ·  MEDKITS FULL'));
+      const loot = s.loot, ws = s.you.ws;
+      const opened = loot.opened.some((id,i)=>id === this.t.localId && !previous.opened[i]);
+      const gained: string[] = [];
+      for (const slot of [0,1] as const) {
+        const id = ws.slots[slot];
+        if (id !== 'knife' && (id !== this.ws.slots[slot] || loot.tiers[slot] > previous.tiers[slot])) {
+          gained.push(LOOT_TIERS[loot.tiers[slot]].name.toUpperCase()+' '+WEAPONS[id].name);
+        }
+      }
+      if (opened && !gained.length) gained.push('KEPT HIGHER TIER');
+      const kits = loot.kits-previous.kits;
+      if (kits > 0) gained.push('+'+kits+(kits===1 ? ' MEDKIT' : ' MEDKITS'));
+      if (loot.shield > previous.shield) gained.push('+'+(loot.shield-previous.shield)+' SHIELD');
+      if (gained.length) {
+        this.hud.notice(gained.join('  ·  '));
         audio.play('cp', .8, 1.2, 'ui');
-      } else if (s.loot.kits < previous.kits) {
+      } else if (previous.shield && !loot.shield && s.you.alive) {
+        this.hud.notice('SHIELD BROKEN');
+      } else if (loot.kits < previous.kits) {
         this.hud.notice('MEDKIT USED');
         audio.play('cp', .65, .9, 'ui');
       }
@@ -439,7 +455,10 @@ export class GameSession {
   private updateRoyale(dt: number) {
     const s = this.latest, wall = this.storm!;
     if (!s) return;
-    if (s.loot) this.updateChests?.(s.loot.opened,dt,this.time,settings.reduceMotion);
+    if (s.loot) {
+      this.updateChests?.(s.loot.opened,dt,this.time,settings.reduceMotion);
+      this.updateDrops?.(s.loot.drops,this.time,settings.reduceMotion);
+    }
     wall.visible = s.phase === 'live';
     this.hud.root.classList.toggle('spectating', !this.alive && wall.visible);
     if (!wall.visible) this.hud.royale.root.classList.add('hidden');
@@ -466,8 +485,8 @@ export class GameSession {
       const me = this.roster.get(this.t.localId);
       const target = this.alive ? undefined : this.spectator;
       if (s.loot && this.t.map.royale) {
-        const near = nearbyChest(this.world, this.mv.pos, this.t.map.royale.chests, s.loot.opened);
-        this.hud.royale.loot(s.loot, near, this.ws.slots[0] === 'knife' && this.ws.slots[1] === 'knife',
+        const near = nearbyLoot(this.world, this.mv.pos, this.t.map.royale.chests, s.loot.opened, s.loot.drops, this.ws, s.loot);
+        this.hud.royale.loot(s.loot, near, this.ws,
           this.alive && !this.wheelOpen, this.input.device, this.hp);
       }
       const watching = target ? (me?.placement ? '#' + me.placement + '  ·  ' : '') + 'SPECTATING ' + this.nameOf(target.id) : '';
@@ -904,7 +923,7 @@ export class GameSession {
       trialCp: this.trialSplits.length, trialTotal: this.t.map.trial?.checkpoints.length ?? 0,
       dps: this.dmgWindow.reduce((a, b) => a + b.d, 0) / 3,
       debug: this.debug ? `state ${['GROUND', 'AIR', 'SLIDE', 'WALLRUN', 'MANTLE'][this.mv.state]} | v ${lenXZ(this.mv.vel).toFixed(1)} m/s | y ${this.mv.pos.y.toFixed(2)} | pending ${this.pending.length} | tick ${this.latestTick} | mouse ${this.input.mouseMode.toUpperCase()} ev ${this.input.stats.events} min|d| ${Number.isFinite(this.input.stats.minAbs) ? this.input.stats.minAbs : '-'} zero ${this.input.stats.zero}` : '',
-      weaponSlots: this.ws.slots, active: this.ws.active, emoting: !!this.localEmote,
+      loot: s?.loot, weaponSlots: this.ws.slots, active: this.ws.active, emoting: !!this.localEmote,
       wallrun: this.mv.state === MoveState.WallRun ? 1 - this.mv.wallTime / MOVE.wallRunMaxTime : -1,
       airJumps: this.mv.airJumps,
     }, this.r.camera);

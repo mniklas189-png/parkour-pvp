@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   ROYALE_MAP, ROYALE_SECONDS, ROYALE_MAX, MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, MapDef, BotSkill,
-  FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS, EMOTES, FLUX_SKINS, BLADE_MODELS, bladeModel,
+  FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS, EMOTES, FLUX_SKINS, BLADE_MODELS, bladeModel, bladeFinish,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
@@ -467,7 +467,7 @@ export class App {
         h('div', { class: 'br-cover', style: this.mapCover(map.id) },
           h('span', { class: 'mono' }, '12 RUNNERS   /   1 LIFE   /   192 × 192 M'),
           h('b', null, map.name),
-          h('p', null, 'Start with your knife. Open gold chests for guns and medkits. Stay inside the circle and be the last runner standing.'),
+          h('p', null, 'Start with your knife. Chests give a gun, a medkit and 50 shield. Collect upgrades from fallen runners. Stay inside the circle.'),
           h('div',{class:'br-maps'},Object.values(MAPS).filter(m => m.royale).map(m =>
             h('button',{style:this.mapCover(m.id),'aria-pressed':String(m.id===map.id),onclick:()=>{
               this.brSetup.mapId=m.id;
@@ -718,7 +718,7 @@ export class App {
       : tab === 'finish'
         ? FINISHES.filter((f) => f.id !== 'factory').map((f) => ({ id: f.id, name: f.name, sub: f.full ? 'FULL FINISH' : 'WEAPON FINISH', rarity: f.rarity, blurb: f.full ? 'Covers the whole weapon, metal parts included. Buy once, apply to any weapon.' : 'Paints the furniture and receiver. Buy once, apply to any weapon.', swatch: finishSwatch(f) }))
         : tab === 'knife'
-          ? FLUX_SKINS.map(s => ({ ...s, sub: bladeModel(wallet.blade).name.toUpperCase() + ' KNIFE', swatch: s.id === 'prism'
+          ? FLUX_SKINS.map(s => bladeFinish(wallet.blade,s.id)).map(s => ({ ...s, sub: bladeModel(wallet.blade).name.toUpperCase() + ' KNIFE', swatch: s.id === 'prism'
             ? 'linear-gradient(90deg,#ffdf40,#ff337a,#8431ff,#45eaff)' : 'linear-gradient(90deg,' + s.colors.join(',') + ')' }))
         : tab === 'emote'
           ? [...EMOTES.filter(e => e.price), ...EMOTES.filter(e => !e.price)].map(e => ({
@@ -729,7 +729,7 @@ export class App {
     const update = (resetScroll = false) => {
       const tab = this.shopTab;
       const items = itemsFor(tab);
-      const sel = items.find((i) => i.id === this.shopSel) ?? items[0];
+      const sel = items.find((i) => i.id === (this.shopSel ?? (tab === 'knife' ? equippedFinish('knife') : ''))) ?? items[0];
       this.shopSel = sel.id;
       const ownedSel = owns(tab, sel.id);
       const st = resetScroll ? 0 : listEl.scrollTop, stx = resetScroll ? 0 : listEl.scrollLeft;
@@ -750,10 +750,29 @@ export class App {
         h('button', { class: 'shop-cr', 'aria-label': 'How to earn credits', onclick: () => this.openCredits() }, h('span', null, 'CREDITS'), h('b', { class: 'mono' }, wallet.credits.toLocaleString())));
       // list
       clear(listEl);
-      for (const it of items) listEl.appendChild(h('button', { class: `wcard shop-card${it.id === sel.id ? ' sel' : ''}${owns(tab, it.id) ? ' owned' : ''}`, 'data-id': it.id, style: `--rar:${RARITY_COLOR[it.rarity]}`, onclick: () => { if (this.shopSel === it.id) return; this.shopSel = it.id; this.shopConfirm = null; audio.play('ui_click', 1, 1, 'ui'); update(); } },
-        tab === 'knife' ? h('i', { class: 'shop-sw flux-swatch ' + wallet.blade, style: '--flux:' + it.swatch }) :
-        tab === 'emote' ? h('i', { class: 'shop-sw shop-gesture', innerHTML: emoteIcon(it.id) }) : it.thumb ? h('img', { src: it.thumb, alt: it.name, draggable: false }) : h('i', { class: 'shop-sw', style: `background:${it.swatch}` }),
-        h('div', null, h('div', { class: 'wc-cls', style: 'color:var(--rar)' }, `${it.rarity.toUpperCase()} · ${it.sub}`), h('div', { class: 'wc-name' }, it.name), h('div', { class: `wc-eq${owns(tab, it.id) ? '' : ' price'}` }, state(it)))));
+      if (tab === 'knife') {
+        for (const model of BLADE_MODELS) {
+          const equipped = model.id === wallet.blade;
+          listEl.appendChild(h('button', {
+            class:'wcard blade-card' + (equipped ? ' sel' : ''),
+            'data-id':'blade-' + model.id, 'aria-pressed':String(equipped),
+            onclick:()=>{
+              equipBlade(model.id);
+              this.shopConfirm = null;
+              audio.play('ui_click',1,1,'ui');
+              this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]);
+              update();
+            },
+          },h('img',{src:import.meta.env.BASE_URL+'models/blades/'+model.id+'.webp',alt:'',draggable:false}),
+            h('div',null,h('div',{class:'wc-cls'},model.style),
+              h('div',{class:'wc-name'},model.name),
+              h('div',{class:'wc-eq'},equipped ? 'EQUIPPED' : 'EQUIP · FREE'))));
+        }
+      } else {
+        for (const it of items) listEl.appendChild(h('button', { class: `wcard shop-card${it.id === sel.id ? ' sel' : ''}${owns(tab, it.id) ? ' owned' : ''}`, 'data-id': it.id, style: `--rar:${RARITY_COLOR[it.rarity]}`, onclick: () => { if (this.shopSel === it.id) return; this.shopSel = it.id; this.shopConfirm = null; audio.play('ui_click', 1, 1, 'ui'); update(); } },
+          tab === 'emote' ? h('i', { class: 'shop-sw shop-gesture', innerHTML: emoteIcon(it.id) }) : it.thumb ? h('img', { src: it.thumb, alt: it.name, draggable: false }) : h('i', { class: 'shop-sw', style: `background:${it.swatch}` }),
+          h('div', null, h('div', { class: 'wc-cls', style: 'color:var(--rar)' }, `${it.rarity.toUpperCase()} · ${it.sub}`), h('div', { class: 'wc-name' }, it.name), h('div', { class: `wc-eq${owns(tab, it.id) ? '' : ' price'}` }, state(it)))));
+      }
       listEl.scrollTop = st; listEl.scrollLeft = stx;
       // actions
       const p = price(tab, sel.id);
@@ -798,11 +817,15 @@ export class App {
         actions.push(settings.loadout[slotIx] === w ? h('span', { class: 'mono dim' }, 'EQUIPPED') : h('button', { class: 'btn primary', 'data-id': 'equip', onclick: () => { settings.loadout[slotIx] = w; saveSettings(); equipLoadout(); update(); } }, `Equip as ${slotIx === 0 ? 'primary' : 'sidearm'}`));
       }
       const bladeRow = tab === 'knife' ? h('div', { class: 'shop-wrow' },
-        h('label', null, 'KNIFE MODEL · ALL INCLUDED'),
-        h('div', { class: 'seg' }, ...BLADE_MODELS.map(m => h('button', {
-          class: m.id === wallet.blade ? 'on' : '', 'data-id': 'blade-' + m.id, 'aria-pressed': String(m.id === wallet.blade),
-          onclick: () => { equipBlade(m.id); equipLoadout(); update(); },
-        }, m.name)))) : null;
+        h('label', null, 'FINISH  /  '+bladeModel(wallet.blade).name.toUpperCase()),
+        h('div',{class:'blade-finishes'},...items.map(it=>h('button',{
+          class:'flux-swatch', 'data-id':it.id,'aria-label':it.name+' · '+state(it),
+          'aria-pressed':String(it.id===sel.id),title:it.name+' · '+state(it),
+          style:'--flux:'+it.swatch, onclick:()=>{
+            this.shopSel=it.id; this.shopConfirm=null;
+            audio.play('ui_click',1,1,'ui'); update();
+          }
+        },h('i'), h('small',null,owns(tab,it.id) ? (equippedFinish('knife')===it.id ? 'EQUIPPED' : it.name.split(' ')[0]) : price(tab,it.id)+' CR'))))) : null;
       const weaponRow = tab === 'finish' ? h('div', { class: 'shop-wrow' }, h('label', null, 'PREVIEW ON'),
         h('div', { class: 'seg' }, ...WEAPON_IDS.filter(w => w !== 'knife' && weaponUnlocked(w)).map((w) => h('button', { class: w === this.shopWeapon ? 'on' : '', 'data-id': 'w-' + w, onclick: () => { if (this.shopWeapon === w) return; this.shopWeapon = w; update(); } }, WEAPONS[w].name.replace(' SIDEARM', ''))))) : null;
       clear(detailEl);

@@ -1,7 +1,7 @@
 import { runnerSilhouette } from './runner';
 import * as THREE from 'three';
 import { applyBlade } from './flux';
-import { bladeModel, NetPlayer, MoveState, MOVE, WEAPON_IDS, WEAPONS, SKIN_BY_ID, EMOTES, fluxSkin } from '@vr/shared';
+import { bladeModel, NetPlayer, MoveState, MOVE, WEAPON_IDS, WEAPONS, SKIN_BY_ID, EMOTES, bladeFinish } from '@vr/shared';
 import { settings } from '../engine/settings';
 import { tpWeaponIfReady, runnerIfReady } from './models';
 import { applyCharacterSkin, applyWeaponFinish } from './finish';
@@ -379,7 +379,7 @@ export class PlayerViews {
     if (!a.slash || a.gunId !== 'knife' || !a.gunModel || !a.root.visible) return;
     const k = 1 - a.slash / KNIFE_SWING_TIME, [h0, h1] = KNIFE_SWINGS[a.slashV].hit;
     if (k < h0 || k > h1) return;
-    const color = fluxSkin(a.gunFin).colors[2];
+    const color = bladeFinish(a.blade,a.gunFin).colors[2];
     if (!a.slashTrail) a.slashTrail = this.fx.trail(0.16, color, 24);
     else a.slashTrail.color.set(color);
     a.root.updateMatrixWorld(true);

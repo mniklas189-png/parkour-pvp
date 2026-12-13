@@ -100,15 +100,30 @@ export const FINISH_BY_ID: Record<string, FinishDef> = Object.fromEntries(FINISH
 export const SKIN_BY_ID: Record<string, SkinDef> = Object.fromEntries(SKINS.map((s) => [s.id, s]));
 
 export const BLADE_MODELS = [
-  { id: 'flux', name: 'Flux', tip: [-.027, .377] },
-  { id: 'crescent', name: 'Crescent', tip: [-.135, .32] },
-  { id: 'forklight', name: 'Forklight', tip: [-.059, .374] },
-  { id: 'raven', name: 'Raven', tip: [-.168, .301] },
-  { id: 'zenith', name: 'Zenith', tip: [0, .395] },
-  { id: 'razor', name: 'Razor', tip: [-.135, .331] },
-  { id: 'shard', name: 'Shard', tip: [.034, .362] },
+  { id: 'flux', name: 'Flux', style: 'LIGHT EDGE', tip: [-.027, .377] },
+  { id: 'crescent', name: 'Crescent', style: 'HALO GUARD', tip: [-.135, .32] },
+  { id: 'forklight', name: 'Forklight', style: 'TWIN FANGS', tip: [-.059, .374] },
+  { id: 'raven', name: 'Raven', style: 'TALON RING', tip: [-.168, .301] },
+  { id: 'zenith', name: 'Zenith', style: 'STAR GLASS', tip: [0, .395] },
+  { id: 'razor', name: 'Razor', style: 'AXE FIN', tip: [-.135, .331] },
+  { id: 'shard', name: 'Shard', style: 'CRYSTAL CLUSTER', tip: [.034, .362] },
 ] as const;
 export const bladeModel = (id?: string) => BLADE_MODELS.find(m => m.id === id) ?? BLADE_MODELS[0];
+
+const modelFinishes: Record<string, [string,FluxSkin['colors']]> = {
+  raven:['Night Talon',['#0a0c1a','#191d33','#8960ff','#bc97ff']],
+  crescent:['Moonrise',['#13265e','#2872ca','#a0eaff','#f8ffff']],
+  forklight:['Twin Surge',['#072039','#126361','#19f0b9','#d2fff9']],
+  shard:['Amethyst',['#28105a','#8245cd','#ff84ed','#fff0ff']],
+  zenith:['Sun Crown',['#ab5206','#ffab36','#ffde75','#fffce5']],
+  razor:['Red Shift',['#46041f','#c32246','#ff5262','#fff0da']],
+};
+export function bladeFinish(model?:string, finish?:string): FluxSkin {
+  const skin=fluxSkin(finish);
+  const preset=modelFinishes[bladeModel(model).id];
+  return skin.id !== 'factory' || !preset ? skin :
+    {...skin,name:preset[0],colors:preset[1],blurb:bladeModel(model).name+' signature finish. Included with this model.'};
+}
 
 export interface Cosmetics {
   blade?: string;

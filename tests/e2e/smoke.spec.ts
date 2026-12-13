@@ -548,9 +548,27 @@ test('Battle Royale opens a chest and heals on Azure Keys', async ({page},info) 
   else await page.keyboard.press('f');
   await expect(page.locator('.empty-slot')).toHaveCount(1,{timeout:15000});
   await expect(page.locator('.br-kits')).toContainText('1 / 3');
+  await expect(page.locator('.shield-meter')).toContainText('SHIELD 50');
+  await expect(page.locator('.weapon-tier')).toContainText(/Common|Uncommon|Rare|Epic|Legendary/);
   if (info.project.name==='mobile') await page.getByText('HEAL',{exact:true}).tap();
   else await page.keyboard.press('h');
   await page.waitForFunction(() => (window as any).__vr.session.hp===130,null,{timeout:15000});
   await expect(page.locator('.br-kits')).toContainText('0 / 3');
+  await page.evaluate(()=>{
+    const s=(window as any).__vr.session, sim=s.t.sim;
+    const me=sim.players.get(s.t.localId);
+    const bot=[...sim.players.values()].find((p:any)=>p.isBot) as any;
+    bot.kits=2;
+    bot.ws.slots[0]='kestrel';
+    bot.tiers[0]=4;
+    Object.assign(bot.mv.pos,me.mv.pos);
+    sim.kill(bot,me,'knife',false);
+  });
+  await expect(page.locator('.br-action')).toContainText('TAKE LOOT');
+  if (info.project.name==='mobile') await page.getByRole('button',{name:'open',exact:true}).tap();
+  else await page.keyboard.press('f');
+  await expect(page.locator('.br-kits')).toContainText('2 / 3');
+  await expect(page.locator('.hot-slot.ranked').first()).toContainText('Legendary');
+  await expect(page.locator('.br-action')).not.toContainText('TAKE LOOT');
   expect(errors).toEqual([]);
 });

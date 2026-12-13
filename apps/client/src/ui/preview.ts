@@ -155,7 +155,8 @@ export class WeaponPreview {
     m.getObjectByName('arm_l')?.removeFromParent();
     if (id === 'knife') {
       // Present the broad face across the turntable, clear of the zoom limits.
-      m.getObjectByName('body')!.rotation.set(0, 0, -1.02);
+      const hook = wallet.blade === 'raven' || wallet.blade === 'crescent';
+      m.getObjectByName('body')!.rotation.set(0, hook ? Math.PI : 0, hook ? 1.66 : -1.2, 'YXZ');
       this.yaw = -.32; this.vel = 0;
     }
     // centre & fit the weapon

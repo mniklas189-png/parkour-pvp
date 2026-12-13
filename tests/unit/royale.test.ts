@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { World, newTrace, v3, MASK_SHOT, nearbyChest, nextSlot, BTN, Reader, Writer, encodeSnapshot, decodeSnapshot, GameSim, MAPS, ROYALE_SECONDS, stormAt, EvType } from '@vr/shared';
+import { rollTier, HitZone, equipLoot, World, newTrace, v3, MASK_SHOT, nearbyChest, nextSlot, BTN, Reader, Writer, encodeSnapshot, decodeSnapshot, GameSim, MAPS, ROYALE_SECONDS, stormAt, EvType } from '@vr/shared';
 import { Room, sanitizeCfg, type Client } from '../../apps/server/src/room';
 
 const config = sanitizeCfg({mode:'royale', mapId:'arena', scoreLimit:99, bots:0});
@@ -127,6 +127,7 @@ describe('Battle Royale loot', () => {
     input(BTN.USE,true);
     expect(sim.opened[0]).toBe(a.id);
     expect(b.kits).toBe(0);
+    expect(a.shield).toBe(50);
     expect(a.kits).toBe(1);
     expect(a.ws.active).not.toBe(2);
     expect(nextSlot(a.ws,a.ws.active,1)).toBe(2);
@@ -143,12 +144,81 @@ describe('Battle Royale loot', () => {
     const reader=new Reader(encodeSnapshot(new Writer(),sim.snapshotFor(a.id,[])).slice());
     reader.u8();
     const decoded=decodeSnapshot(reader);
-    expect(decoded.loot).toMatchObject({kits:1,opened:sim.opened});
+    expect(decoded.loot).toMatchObject({kits:1,opened:sim.opened,shield:100,tiers:a.tiers});
     expect(decoded.loot!.cooldown).toBeGreaterThan(3);
     expect(decoded.you!.ws.slots).toEqual(a.ws.slots);
     sim.restart();
     expect(sim.opened.every(id=>!id)).toBe(true);
     expect(a.kits).toBe(0);
+    expect(a.shield).toBe(0);
+    expect(a.tiers).toEqual([0,0]);
     expect(a.ws.slots).toEqual(['knife','knife','knife']);
+  });
+});
+
+describe('Battle Royale elimination packs', () => {
+  it('awards five tiers and resolves shields before health while storm damage bypasses shields', () => {
+    expect([0,.4,.7,.88,.97].map(rollTier)).toEqual([0,1,2,3,4]);
+    const {sim,runners:[a,b]}=game();
+    equipLoot(a.ws,'kestrel');
+    a.tiers[0]=4;
+    b.shield=100;
+    sim.damage(b,a,50,HitZone.Body,'kestrel',b.mv.pos);
+    expect([b.hp,b.shield]).toEqual([150,42]);
+    sim.damage(b,a,50,HitZone.Body,'knife',b.mv.pos);
+    expect([b.hp,b.shield]).toEqual([142,0]);
+    b.shield=100;
+    sim.timeLeft=20; sim.step();
+    expect(b.hp).toBeLessThan(142);
+    expect(b.shield).toBe(100);
+  });
+
+  it('grounds an airborne pack, synchronizes its contents, and prevents duplicate claims', () => {
+    const {sim,runners:[a,b,c]}=game();
+    equipLoot(b.ws,'kestrel'); equipLoot(b.ws,'p9');
+    b.tiers=[4,2]; b.kits=2;
+    const spot=sim.map.royale!.chests[0];
+    sim.opened[0]=b.id;
+    Object.assign(b.mv.pos,spot,{y:spot.y+6});
+    sim.kill(b,a,'knife',false);
+    sim.kill(b,a,'knife',false);
+    expect(sim.drops).toHaveLength(1);
+    expect(sim.drops[0].pos.y).toBeCloseTo(spot.y,1);
+    const before=sim.snapshotFor(c.id,[]);
+    const r=new Reader(encodeSnapshot(new Writer(),before).slice());
+    r.u8();
+    const loot=decodeSnapshot(r).loot!;
+    expect(loot.drops[0]).toMatchObject({owner:b.id,kits:2,guns:[{id:'kestrel',tier:4},{id:'p9',tier:2}]});
+    for(const p of [a,c]) {
+      Object.assign(p.mv.pos,spot);
+      sim.pushInput(p.id,{seq:p.ack+1,viewTick:sim.tick,fwd:0,right:0,buttons:BTN.USE,yaw:0,pitch:0});
+    }
+    sim.step();
+    expect(a.ws.slots).toEqual(['kestrel','p9','knife']);
+    expect(a.tiers).toEqual([4,2]);
+    expect(a.kits).toBe(2);
+    expect(c.kits).toBe(0);
+    expect(c.ws.active).toBe(2);
+    expect(sim.drops).toHaveLength(0);
+    expect(before.loot!.drops[0].guns).toHaveLength(2);
+  });
+
+  it('leaves spare items, refuses downgrades and clears the pack on restart', () => {
+    const {sim,runners:[a,b,c]}=game();
+    equipLoot(a.ws,'kestrel'); a.tiers[0]=4; a.kits=2; a.shield=80;
+    equipLoot(b.ws,'wisp'); b.tiers[0]=2; b.kits=3; b.shield=50;
+    sim.kill(b,b,'knife',false);
+    const claim=(p:typeof a)=>{
+      sim.pushInput(p.id,{seq:p.ack+1,viewTick:sim.tick,fwd:0,right:0,buttons:BTN.USE,yaw:0,pitch:0});
+      sim.step();
+    };
+    claim(c);
+    expect(c.kits).toBe(0);
+    Object.assign(a.mv.pos,b.mv.pos);
+    claim(a);
+    expect([a.ws.slots[0],a.shield,a.kits]).toEqual(['kestrel',100,3]);
+    expect(sim.drops[0]).toMatchObject({kits:2,shield:30,guns:[{id:'wisp',tier:2}]});
+    sim.restart();
+    expect(sim.drops).toHaveLength(0);
   });
 });

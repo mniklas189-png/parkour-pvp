@@ -4,7 +4,7 @@ import { Trail } from './trail';
 import { audio } from '../audio/audio';
 import { ss, bell } from './anim';
 import { EmotePose, ROBOT_BEATS, JUGGLE_THROWS, JUGGLE_CATCHES } from './emotes';
-import { fluxSkin } from '@vr/shared';
+import { bladeFinish } from '@vr/shared';
 import { applyBlade, applyFluxSkin } from './flux';
 import { tpWeaponIfReady } from './models';
 
@@ -413,7 +413,7 @@ export class EmoteFx {
             c.spine.add(k);
             run.knife = k; run.props.push(k);
           }
-          run.trails.push(this.trail(0.22, fluxSkin(c.knifeSkin).colors[2], 40));
+          run.trails.push(this.trail(0.22, bladeFinish(c.blade,c.knifeSkin).colors[2], 40));
         }
         const p = c.pose.knife;
         if (run.knife) {

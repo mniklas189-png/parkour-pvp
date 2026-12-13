@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { settings } from '../engine/settings';
 import { applyBlade } from './flux';
-import { bladeModel, fluxSkin, WeaponId, WEAPONS, MoveState, PlayerMove, WeaponState, lenXZ, MOVE } from '@vr/shared';
+import { bladeModel, bladeFinish, WeaponId, WEAPONS, MoveState, PlayerMove, WeaponState, lenXZ, MOVE } from '@vr/shared';
 import { loadWeapon } from './models';
 import { applyCharacterSkin, applyWeaponFinish } from './finish';
 import { wallet, equippedFinish } from '../game/shop';
@@ -457,7 +457,7 @@ export class ViewModel {
         MID.x = TIP.x * .4;
         this.knifeSkin = finish;
         applyWeaponFinish(rig.model, id, finish);
-        this.trail.color.set(fluxSkin(finish).colors[2]).multiplyScalar(.64);
+        this.trail.color.set(bladeFinish(this.bladeId,finish).colors[2]).multiplyScalar(.64);
       }
       if (this.knifeT >= 0 || it >= 0) this.drawTime = .5;
       if (this.drawTime < .5 && P.body) {
