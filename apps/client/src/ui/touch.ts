@@ -94,8 +94,8 @@ export class TouchControls {
   setModeButtons(mode: string) {
     this.bag.hidden = mode !== 'royale';
     const action = this.btnEls.get('use')!;
-    action.style.display = mode === 'range' || mode === 'trial' || mode === 'royale' ? '' : 'none';
-    action.textContent = mode === 'range' ? 'GUIDE' : mode === 'royale' ? 'OPEN' : 'RESET';
+    action.style.display = mode === 'range' || mode === 'trial' || mode === 'royale' || mode === 'breach' ? '' : 'none';
+    action.textContent = mode === 'range' ? 'GUIDE' : mode === 'royale' ? 'OPEN' : mode === 'breach' ? 'ARM' : 'RESET';
     action.setAttribute('aria-label',action.textContent.toLowerCase());
     this.btnEls.get('heal')!.style.display = mode === 'royale' ? '' : 'none';
   }

@@ -1,9 +1,11 @@
 import { WebSocket } from 'ws';
 import {
-  ROYALE_MAX, ROYALE_MAP, ROYALE_SECONDS, EvType, GameSim, getMap, MatchConfig, DEFAULT_MATCH, Writer, encodeSnapshot, SimEvent, ServerMsg, RoomInfo, WeaponId, MAPS, BotSkill, Cosmetics,
+  ROYALE_MAX, ROYALE_MAP, BREACH_ROUNDS, zoneOf, EvType, GameSim, getMap, MatchConfig, DEFAULT_MATCH, Writer, encodeSnapshot, SimEvent, ServerMsg, RoomInfo, WeaponId, MAPS, BotSkill, Cosmetics,
 } from '@vr/shared';
 
 export const MAX_PLAYERS = 12;
+/** Breach is 5v5. */
+export const BREACH_MAX = 10;
 const SNAPSHOT_EVERY = 2; // 30 Hz snapshots at 60 Hz simulation
 
 export interface Client {
@@ -20,13 +22,25 @@ export interface Client {
   chatAt: number;
 }
 
+const royaleMap = (id?: string) => id && Object.hasOwn(MAPS, id) && MAPS[id].royale ? id : ROYALE_MAP;
+
 export function sanitizeCfg(c: Partial<MatchConfig>): MatchConfig {
   if (c.mode === 'royale') return {
-    mode: 'royale', mapId: c.mapId && Object.hasOwn(MAPS,c.mapId) && MAPS[c.mapId].royale ? c.mapId : ROYALE_MAP, scoreLimit: 0, timeLimit: ROYALE_SECONDS, intermission: 12,
+    mode: 'royale', mapId: royaleMap(c.mapId), scoreLimit: 0, timeLimit: zoneOf(MAPS[royaleMap(c.mapId)].royale).seconds, intermission: 12,
     bots: Math.min(ROYALE_MAX, Math.max(0, Math.round(Number(c.bots) || 0))),
     botSkill: c.botSkill === 0 || c.botSkill === 2 ? c.botSkill : 1,
   };
   const mapId = typeof c.mapId === 'string' && MAPS[c.mapId] && MAPS[c.mapId].modes.includes((c.mode as any) ?? 'ffa') ? c.mapId : DEFAULT_MATCH.mapId;
+  if (c.mode === 'breach') {
+    // experimental 5v5 attack/defend: bots fill both sides
+    const id = typeof c.mapId === 'string' && MAPS[c.mapId]?.breach ? c.mapId : Object.values(MAPS).find((m) => m.breach)!.id;
+    return {
+      mode: 'breach', mapId: id, scoreLimit: Math.max(2, Math.min(7, Math.round(Number(c.scoreLimit) || BREACH_ROUNDS))), timeLimit: 0, intermission: 12,
+      // online, `bots` fills the room up to this many players
+      bots: Math.max(0, Math.min(BREACH_MAX, Math.round(Number(c.bots) || 0))),
+      botSkill: (Math.max(0, Math.min(2, Math.round(Number(c.botSkill) || 1))) as BotSkill),
+    };
+  }
   const mode = c.mode === 'tdm' ? 'tdm' : c.mode === 'duel' ? 'duel' : 'ffa';
   const duel = mode === 'duel';
   return {
@@ -63,7 +77,7 @@ export class Room {
   }
 
   /** Player capacity (a 1v1 room holds exactly two). */
-  get max() { return this.cfg.mode === 'royale' ? ROYALE_MAX : this.cfg.mode === 'duel' ? 2 : MAX_PLAYERS; }
+  get max() { return this.cfg.mode === 'royale' ? ROYALE_MAX : this.cfg.mode === 'duel' ? 2 : this.cfg.mode === 'breach' ? BREACH_MAX : MAX_PLAYERS; }
   get humanCount() { return this.clients.size; }
 
   join(c: Client, loadout: [WeaponId, WeaponId], cos?: Cosmetics): boolean {

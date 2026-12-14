@@ -3,8 +3,9 @@ import { WeaponId } from '../weapons/defs';
 import { WeaponState, HitZone } from '../weapons/system';
 import type { GunTiers, LootState } from './loot';
 import { Cosmetics } from '../cosmetics';
+import type { BreachState, CoreKind } from './breach';
 
-export type ModeId = 'royale' | 'ffa' | 'tdm' | 'duel' | 'trial' | 'range';
+export type ModeId = 'royale' | 'ffa' | 'tdm' | 'duel' | 'trial' | 'range' | 'breach';
 export type Phase = 'warmup' | 'live' | 'ended';
 export type BotSkill = 0 | 1 | 2;
 
@@ -90,9 +91,11 @@ export interface PlayerEntity {
   emoteFrom: number;
   /** Sim time of the request (a request that never starts expires). */
   emoteAt: number;
+  /** Breach: seconds USE has been held toward arming / neutralising the Core. */
+  objT: number;
 }
 
-export const enum EvType { Kill = 1, Hit = 2, Shot = 3, Spawn = 4, Trial = 5, Phase = 6, Join = 7, Leave = 8 }
+export const enum EvType { Kill = 1, Hit = 2, Shot = 3, Spawn = 4, Trial = 5, Phase = 6, Join = 7, Leave = 8, Core = 9 }
 
 export type SimEvent =
   | { t: EvType.Kill; killer: number; victim: number; weapon: WeaponId; head: boolean }
@@ -102,7 +105,8 @@ export type SimEvent =
   | { t: EvType.Trial; id: number; kind: 'start' | 'cp' | 'finish' | 'reset'; index: number; time: number }
   | { t: EvType.Phase; phase: Phase; winner: number; winnerTeam: number }
   | { t: EvType.Join; id: number; name: string }
-  | { t: EvType.Leave; id: number; name: string };
+  | { t: EvType.Leave; id: number; name: string }
+  | { t: EvType.Core; kind: CoreKind; id: number; site: number; x: number; y: number; z: number };
 
 /** Compact per-player state broadcast to everyone. */
 export interface NetPlayer {
@@ -131,6 +135,7 @@ export interface Snapshot {
   teamScores: [number, number];
   players: NetPlayer[];
   loot?: LootState;
+  breach?: BreachState;
   /** Full private state for the receiving player (prediction & reconciliation). */
   you?: { id: number; ack: number; mv: PlayerMove; ws: WeaponState; hp: number; alive: boolean; respawnT: number };
   events: SimEvent[];

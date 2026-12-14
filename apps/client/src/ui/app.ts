@@ -36,11 +36,12 @@ const MODE_INFO: Record<string, { name: string; desc: string; icon: string }> = 
   ffa: { name: 'Free for All', desc: 'Everyone for themselves. First to the score limit wins.', icon: ICONS.target },
   tdm: { name: 'Team Deathmatch', desc: 'Two squads of runners. Pool kills with your team.', icon: ICONS.user },
   duel: { name: '1v1 Duel', desc: 'Rounds, one life each. First to the round limit wins.', icon: ICONS.duel },
+  breach: { name: 'Overload', desc: 'Experimental 5v5 attack and defence. Arm the Core at a site or stop it. One life per round, first to 5.', icon: ICONS.lock },
   trial: { name: 'Time Trials', desc: 'Checkpoint runs. Chase your ghost and personal records.', icon: ICONS.timer },
   range: { name: 'Practice Range', desc: 'Targets at marked distances and a full movement course.', icon: ICONS.gun },
 };
 
-const MAP_KIND: Record<string, string> = { canyon: 'DESERT TRESTLES', haven: 'TROPICAL ISLANDS', caldera: 'ALPINE VALLEY', urban: 'URBAN DISTRICT', industrial: 'INDUSTRIAL COMPLEX', arena: 'FUTURISTIC ARENA', range: 'TRAINING', crucible: 'DUEL ARENA', afterglow: 'SKY STATION', sunfall: 'HILLTOP GARDENS', orbit: 'LOW GRAVITY', riptide: 'SHIPWRECK LAGOON' };
+const MAP_KIND: Record<string, string> = { sunscar: 'DESERT EXPANSE', timberfall: 'FOREST VALLEY', caldera: 'ALPINE VALLEY', urban: 'URBAN DISTRICT', industrial: 'INDUSTRIAL COMPLEX', arena: 'FUTURISTIC ARENA', range: 'TRAINING', crucible: 'DUEL ARENA', afterglow: 'SKY STATION', sunfall: 'HILLTOP GARDENS', orbit: 'LOW GRAVITY', riptide: 'SHIPWRECK LAGOON' };
 const RARITY_COLOR: Record<string, string> = { common: '#9aa0a8', rare: '#7a9cc0', epic: '#b48ad6', legendary: '#e0a84a' };
 
 
@@ -393,16 +394,17 @@ export class App {
         tile('01', 'Free for All', 'Offline match against adaptive bots.', ICONS.bot, 'VS BOTS', () => this.selectMode('ffa')),
         tile('02', 'Team Deathmatch', 'Lead a bot squad against another.', ICONS.user, 'VS BOTS', () => this.selectMode('tdm')),
         tile('03', '1v1 Duel', 'Round-based duel against one bot.', ICONS.duel, 'VS BOT', () => this.selectMode('duel')),
-        tile('04', 'Time Trials', 'Race checkpoint routes. Beat your ghost.', ICONS.timer, 'PERSONAL RECORDS', () => this.go(this.trialMenu)),
-        tile('05', 'Practice Range', 'Learn the controls in a guided parkour course.', ICONS.gun, 'TRAINING', () => this.startLocal({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true })),
+        tile('04', 'Overload', '5v5 attack and defence. Arm the Core at site A or B, or stop it. One life per round, first to 5, sides swap at halftime.', ICONS.lock, 'EXPERIMENTAL · VS BOTS', () => this.selectMode('breach')),
+        tile('05', 'Time Trials', 'Race checkpoint routes. Beat your ghost.', ICONS.timer, 'PERSONAL RECORDS', () => this.go(this.trialMenu)),
+        tile('06', 'Practice Range', 'Learn the controls in a guided parkour course.', ICONS.gun, 'TRAINING', () => this.startLocal({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true })),
       ),
       h('div', { class: 'h2' }, 'Online'),
       h('div', { class: 'tiles modes' },
-        tile('06', 'Quick Match', 'Jump into the busiest public lobby.', ICONS.play, 'PUBLIC', () => this.startOnline({ kind: 'quick' })),
-        tile('07', 'Quick 1v1', 'Find a real opponent. Explore the arena while you wait. First to five rounds wins.', ICONS.duel, 'UNRANKED', () => this.startOnline({ kind: 'quick', mode: 'duel' })),
-        tile('08', 'Server Browser', 'Pick a public room by mode and map.', ICONS.globe, 'BROWSE', () => this.go(this.browserMenu)),
-        tile('09', 'Battle Royale', 'Crack brown and gold chests across a 392 m map and outrun the storm. Solo, online or by code.', ICONS.target, 'UP TO 12 · ONE LIFE', () => this.go(this.royaleMenu)),
-        tile('10', 'Private Match', 'Create a room and share the code with friends.', ICONS.copy, 'ROOM CODES', () => this.go(this.privateMenu)),
+        tile('07', 'Quick Match', 'Jump into the busiest public lobby.', ICONS.play, 'PUBLIC', () => this.startOnline({ kind: 'quick' })),
+        tile('08', 'Quick 1v1', 'Find a real opponent. Explore the arena while you wait. First to five rounds wins.', ICONS.duel, 'UNRANKED', () => this.startOnline({ kind: 'quick', mode: 'duel' })),
+        tile('09', 'Server Browser', 'Pick a public room by mode and map.', ICONS.globe, 'BROWSE', () => this.go(this.browserMenu)),
+        tile('10', 'Battle Royale', 'Crack brown and gold chests on maps up to 588 m across and outrun the storm. Solo with up to 24 bots, online or by code.', ICONS.target, 'UP TO 25 · ONE LIFE', () => this.go(this.royaleMenu)),
+        tile('11', 'Private Match', 'Create a room and share the code with friends.', ICONS.copy, 'ROOM CODES', () => this.go(this.privateMenu)),
       ),
     );
   }
@@ -427,7 +429,7 @@ export class App {
   private savedSetup<T extends { mode: ModeId; mapId: string }>(key: string, defaults: T): T {
     try {
       const saved = JSON.parse(localStorage.getItem('vr.setup.' + key) ?? 'null');
-      if (saved && ['ffa', 'tdm', 'duel', 'royale'].includes(saved.mode) && MAPS[saved.mapId]?.modes.includes(saved.mode)) {
+      if (saved && ['ffa', 'tdm', 'duel', 'royale', 'breach'].includes(saved.mode) && MAPS[saved.mapId]?.modes.includes(saved.mode)) {
         for (const k of Object.keys(defaults) as (keyof T)[]) {
           if (typeof saved[k] === typeof defaults[k]) defaults[k] = saved[k];
         }
@@ -440,31 +442,35 @@ export class App {
     try { localStorage.setItem('vr.setup.' + key, JSON.stringify(setup)); } catch { /* storage disabled */ }
   }
 
-  private selectMode(mode: 'ffa' | 'tdm' | 'duel') {
-    this.pendingOffline = this.savedSetup(mode, { ...this.pendingOffline, mode, mapId: mode === 'duel' ? 'crucible' : 'urban' });
+  private selectMode(mode: 'ffa' | 'tdm' | 'duel' | 'breach') {
+    this.pendingOffline = this.savedSetup(mode, { ...this.pendingOffline, mode, mapId: mode === 'duel' ? 'crucible' : 'urban', ...(mode === 'breach' ? { bots: 9, scoreLimit: 5, timeLimit: 0 } : {}) });
     this.go(this.offlineSetup);
   }
 
   private offlineSetup(): HTMLElement {
     const c = this.pendingOffline;
     if (!getMap(c.mapId).modes.includes(c.mode)) c.mapId = Object.values(MAPS).find((m) => m.modes.includes(c.mode))!.id;
-    const duel = c.mode === 'duel';
-    if (duel) { c.bots = 1; if (c.scoreLimit > 9) c.scoreLimit = 5; }
-    else { if (c.bots < 3) c.bots = 5; }
+    const duel = c.mode === 'duel', breach = c.mode === 'breach';
+    if (duel) { c.bots = 1; if (c.scoreLimit > 9) c.scoreLimit = 5; if (!c.timeLimit) c.timeLimit = 480; }
+    else if (breach) { if (![5, 7, 9].includes(c.bots)) c.bots = 9; if (![3, 5].includes(c.scoreLimit)) c.scoreLimit = 5; c.timeLimit = 0; }
+    else { if (c.bots < 3) c.bots = 5; if (!c.timeLimit) c.timeLimit = 480; }
     if (c.mode === 'tdm' && c.bots % 2 === 0) c.bots += 1;
     if (c.mode === 'tdm' && c.scoreLimit < 30) c.scoreLimit = 50;
     if (c.mode === 'ffa' && (c.scoreLimit > 40 || c.scoreLimit < 15)) c.scoreLimit = 25;
     this.saveSetup(c.mode, c);
-    return this.sub(MODE_INFO[c.mode].name, duel ? 'Play / 1v1' : 'Play / Versus bots',
+    return this.sub(MODE_INFO[c.mode].name, duel ? 'Play / 1v1' : breach ? 'Play / Experimental' : 'Play / Versus bots',
+      breach ? h('div', { class: 'lede' }, `Experimental. Attackers arm the Core by holding ${IS_TOUCH ? 'ARM' : keyLabel(settings.keys.use)} inside site A or B; defenders stop them or neutralise it before it detonates. One life per round, your saved loadout every round, sides swap at halftime.`) : null,
       h('div', { class: 'h2' }, 'Map'),
       this.mapTiles(c.mode, c.mapId, (id) => { c.mapId = id; this.render(); }),
       h('div', { class: 'h2' }, 'Match'),
       h('div', { style: 'max-width:860px' },
         duel ? h('div', { class: 'field' }, h('label', null, 'Rounds to win'), this.seg([[3, '3'], [5, '5'], [7, '7']], c.scoreLimit, (v) => (c.scoreLimit = v)), h('span'))
+          : breach ? h('div', { class: 'field' }, h('label', null, 'Team size'), this.seg([[5, '3 v 3'], [7, '4 v 4'], [9, '5 v 5']], c.bots, (v) => (c.bots = v)), h('span'))
           : h('div', { class: 'field' }, h('label', null, 'Bots'), this.seg([[3, '3'], [5, '5'], [7, '7'], [9, '9'], [11, '11']], c.bots, (v) => (c.bots = v)), h('span')),
         h('div', { class: 'field' }, h('label', null, 'Bot difficulty'), this.seg([[0, 'Recruit'], [1, 'Veteran'], [2, 'Elite']], c.botSkill, (v) => (c.botSkill = v as BotSkill)), h('span')),
-        duel ? null : h('div', { class: 'field' }, h('label', null, 'Score limit'), this.seg(c.mode === 'tdm' ? [[30, '30'], [50, '50'], [75, '75']] : [[15, '15'], [25, '25'], [40, '40']], c.scoreLimit, (v) => (c.scoreLimit = v)), h('span')),
-        h('div', { class: 'field' }, h('label', null, 'Time limit'), this.seg([[300, '5 MIN'], [480, '8 MIN'], [720, '12 MIN']], c.timeLimit, (v) => (c.timeLimit = v)), h('span')),
+        breach ? h('div', { class: 'field' }, h('label', null, 'Rounds to win'), this.seg([[3, '3'], [5, '5']], c.scoreLimit, (v) => (c.scoreLimit = v)), h('span')) : null,
+        duel || breach ? null : h('div', { class: 'field' }, h('label', null, 'Score limit'), this.seg(c.mode === 'tdm' ? [[30, '30'], [50, '50'], [75, '75']] : [[15, '15'], [25, '25'], [40, '40']], c.scoreLimit, (v) => (c.scoreLimit = v)), h('span')),
+        breach ? null : h('div', { class: 'field' }, h('label', null, 'Time limit'), this.seg([[300, '5 MIN'], [480, '8 MIN'], [720, '12 MIN']], c.timeLimit, (v) => (c.timeLimit = v)), h('span')),
       ),
       h('div', { class: 'row', style: 'margin-top:26px' },
         h('button', { class: 'btn primary', onclick: () => this.startLocal({ ...c }), innerHTML: ICONS.play + '<span>Start match</span>' }),
@@ -510,7 +516,6 @@ export class App {
     );
   }
 
-  private royaleFill = 12;
   private lobbyKey = '';
 
   private joinCode() {
@@ -524,35 +529,58 @@ export class App {
     return h('div', { class: 'row' }, code, h('button', { class: 'btn primary', onclick: join }, 'Join'));
   }
 
-  private brSetup = this.savedSetup('royale', { mode: 'royale', mapId: ROYALE_MAP as string });
+  private brSetup = this.savedSetup('royale', { mode: 'royale', mapId: ROYALE_MAP as string, bots: 11, botSkill: 1 as BotSkill });
 
   private mapCover(id: string) {
     return '--cover:url("' + import.meta.env.BASE_URL + 'maps/' + id + '.webp")';
   }
 
+  /** Bot count for Battle Royale: a stepper plus quick picks, 0 (rooms only) to 24. */
+  private botPicker() {
+    const b = this.brSetup, max = ROYALE_MAX - 1;
+    const set = (n: number) => {
+      b.bots = Math.max(0, Math.min(max, n));
+      this.saveSetup('royale', b);
+      audio.play('ui_click', 1, 1, 'ui');
+      this.render();
+    };
+    return h('div', { class: 'br-bots' },
+      h('div', { class: 'br-stepper', role: 'group', 'aria-label': 'Number of bots' },
+        h('button', { class: 'btn small', 'aria-label': 'Fewer bots', disabled: b.bots <= 0, onclick: () => set(b.bots - 1) }, '−'),
+        h('b', { class: 'mono', 'aria-live': 'polite' }, String(b.bots)),
+        h('button', { class: 'btn small', 'aria-label': 'More bots', disabled: b.bots >= max, onclick: () => set(b.bots + 1) }, '+')),
+      h('div', { class: 'seg' }, ...[0, 4, 8, 12, 16, 24].map(n =>
+        h('button', { class: n === b.bots ? 'on' : '', onclick: () => set(n) }, n ? String(n) : 'Off'))));
+  }
+
   private royaleMenu(): HTMLElement {
-    const map = getMap(this.brSetup.mapId);
-    const cfg: MatchConfig = { mode: 'royale', mapId: map.id, bots: this.royaleFill,
-      botSkill: 1, timeLimit: ROYALE_SECONDS, scoreLimit: 0 };
+    const map = getMap(this.brSetup.mapId), b = this.brSetup;
+    if (!map.royale) b.mapId = ROYALE_MAP;
+    const zone = getMap(b.mapId).royale!, size = zone.half * 2;
+    const solo: MatchConfig = { mode: 'royale', mapId: b.mapId, bots: b.bots, botSkill: b.botSkill, timeLimit: zone.seconds ?? ROYALE_SECONDS, scoreLimit: 0 };
+    // A private room fills to the bot count plus the host; friends take bot slots as they join.
+    const room: MatchConfig = { ...solo, bots: b.bots + 1 };
     return this.sub('Battle Royale', 'Play / Battle Royale',
       h('div', { class: 'br-setup' },
-        h('div', { class: 'br-cover', style: this.mapCover(map.id) },
-          h('span', { class: 'mono' }, `12 RUNNERS   /   1 LIFE   /   ${map.royale!.half * 2} × ${map.royale!.half * 2} M`),
-          h('b', null, map.name),
+        h('div', { class: 'br-cover', style: this.mapCover(b.mapId) },
+          h('span', { class: 'mono' }, `UP TO ${ROYALE_MAX} RUNNERS   /   1 LIFE   /   ${size} × ${size} M`),
+          h('b', null, getMap(b.mapId).name),
           h('p', null, 'Brown chests hold a gun, a medkit and 50 shield. Rare gold chests hold two guns that are Rare or better, two medkits and a full shield. Choose guns from chests and fallen runners in your inventory. Found gear lasts one match.'),
           h('div',{class:'br-maps'},Object.values(MAPS).filter(m => m.royale).map(m =>
-            h('button',{style:this.mapCover(m.id),'aria-pressed':String(m.id===map.id),onclick:()=>{
-              this.brSetup.mapId=m.id;
-              this.saveSetup('royale',this.brSetup);
+            h('button',{style:this.mapCover(m.id),'aria-pressed':String(m.id===b.mapId),onclick:()=>{
+              b.mapId=m.id;
+              this.saveSetup('royale',b);
               this.render();
-            }},m.name)))),
+            }},m.name, h('small', {class:'mono'}, m.royale!.half * 2 + ' M'))))),
         h('div', { class: 'br-options' },
-          h('button', { class: 'btn primary', onclick: () => this.startOnline({ kind: 'quick', mode:'royale', mapId:map.id }) }, 'Find public lobby'),
-          h('button', { class: 'btn', onclick: () => this.startLocal({ ...cfg, bots: ROYALE_MAX - 1 }) }, 'Play solo · 11 bots'),
-          h('div', { class: 'h2' }, 'Host a private room'),
-          h('div', { class: 'br-fill' }, 'Fill with bots up to',
-            this.seg([[0,'Off'],[4,'4'],[8,'8'],[12,'12']], this.royaleFill, n => this.royaleFill = n)),
-          h('button', { class: 'btn', onclick: () => this.startOnline({ kind: 'create', cfg, public: false }) }, 'Create room'),
+          h('button', { class: 'btn primary', onclick: () => this.startOnline({ kind: 'quick', mode:'royale', mapId:b.mapId }) }, 'Find public lobby'),
+          h('div', { class: 'h2' }, 'Bots'),
+          this.botPicker(),
+          h('div', { class: 'h2' }, 'Bot difficulty'),
+          this.seg([[0, 'Recruit'], [1, 'Veteran'], [2, 'Elite']], b.botSkill, (v) => { b.botSkill = v as BotSkill; this.saveSetup('royale', b); }),
+          h('div', { class: 'row', style: 'margin-top:22px' },
+            h('button', { class: 'btn', disabled: !b.bots, onclick: () => this.startLocal(solo) }, b.bots ? `Play solo · ${b.bots} bot${b.bots === 1 ? '' : 's'}` : 'Play solo · add a bot'),
+            h('button', { class: 'btn', onclick: () => this.startOnline({ kind: 'create', cfg: room, public: false }) }, 'Create private room')),
           h('div', { class: 'h2' }, 'Join with a code'), this.joinCode())));
   }
 
@@ -626,9 +654,9 @@ export class App {
       this.joinCode(),
       h('div', { class: 'h2' }, 'Create a room'),
       h('div', { style: 'max-width:860px' },
-        h('div', { class: 'field' }, h('label', null, 'Mode'), this.seg([['ffa', 'Free for All'], ['tdm', 'Team DM'], ['duel', '1v1 Duel'], ['royale','Battle Royale']], o.mode, (v) => (o.mode = v as ModeId)), h('span')),
+        h('div', { class: 'field' }, h('label', null, 'Mode'), this.seg([['ffa', 'Free for All'], ['tdm', 'Team DM'], ['duel', '1v1 Duel'], ['royale','Battle Royale'], ['breach', 'Overload (exp.)']], o.mode, (v) => (o.mode = v as ModeId)), h('span')),
         o.mode === 'duel' ? h('div', { class: 'field' }, h('label', null, 'Bots'), h('span', { class: 'dim', style: 'font-size:14px' }, 'A bot spars with you until your friend joins.'), h('span'))
-          : h('div', { class: 'field' }, h('label', null, 'Fill with bots up to'), this.seg([[0, 'None'], [4, '4'], [6, '6'], [8, '8']], o.bots, (v) => (o.bots = v)), h('span')),
+          : h('div', { class: 'field' }, h('label', null, 'Fill with bots up to'), this.seg(o.mode === 'breach' ? [[0, 'None'], [6, '6'], [10, '10 (5v5)']] : [[0, 'None'], [4, '4'], [6, '6'], [8, '8']], o.bots, (v) => (o.bots = v)), h('span')),
         h('div', { class: 'field' }, h('label', null, 'Visibility'), this.seg([[0, 'Private'], [1, 'Public']], o.public ? 1 : 0, (v) => (o.public = v === 1)), h('span')),
       ),
       h('div', { class: 'h2' }, 'Map'),
@@ -1182,7 +1210,7 @@ export class App {
 
   private endMenu(): HTMLElement {
     const r = this.lastResult!;
-    const tdm = r.mode === 'tdm' || r.mode === 'duel';
+    const tdm = r.mode === 'tdm' || r.mode === 'duel' || r.mode === 'breach';
     const title = r.mode === 'royale' ? (r.won ? 'LAST RUNNER STANDING' : '#' + r.placement + ' FINISH') : r.won ? 'VICTORY' : tdm && r.teamScores[0] === r.teamScores[1] ? 'DRAW' : 'DEFEAT';
     return h('div', { class: 'screen scrim-full results-screen' }, h('div', { class: 'end' },
       h('div', { class: `end-res${r.won ? ' win' : ''}` }, title),

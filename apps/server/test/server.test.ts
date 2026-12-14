@@ -49,6 +49,7 @@ describe('server', () => {
     const roster = a.json.filter((m) => m.t === 'roster').at(-1);
     expect(roster.list.map((e: any) => e.name).sort()).toEqual(['Alphascript', 'Bravo']);
     // B walks forward: server moves B authoritatively
+    await b.until(() => !!b.snaps.at(-1)?.you);
     const start = b.snaps.at(-1)!.you!.mv.pos;
     for (let i = 0; i < 60; i++) { b.input({ fwd: 1, buttons: 4 }); a.input({}); await new Promise((r) => setTimeout(r, 16)); }
     await b.until(() => b.snaps.at(-1)!.you!.ack >= 50);
@@ -97,9 +98,9 @@ describe('server', () => {
     };
     try {
       await Promise.all([host.open(),guest.open(),other.open()]);
-      await join(host,'haven');
-      await join(other,'canyon');
-      await join(guest,'haven');
+      await join(host,'sunscar');
+      await join(other,'timberfall');
+      await join(guest,'sunscar');
       expect(guest.code).toBe(host.code);
       expect(other.code).not.toBe(host.code);
       guest.send({t:'ready',value:true});
@@ -107,8 +108,8 @@ describe('server', () => {
       host.send({t:'startRoyale'});
       await guest.until(()=>guest.snaps.some(s=>s.roundT>0));
       const {rooms}=await (await fetch(`http://localhost:${PORT}/rooms`)).json();
-      expect(rooms.find((r:any)=>r.code===host.code)).toMatchObject({mapId:'haven',joinable:false,humans:2});
-      expect(rooms.find((r:any)=>r.code===other.code)).toMatchObject({mapId:'canyon',joinable:true,humans:1});
+      expect(rooms.find((r:any)=>r.code===host.code)).toMatchObject({mapId:'sunscar',joinable:false,humans:2});
+      expect(rooms.find((r:any)=>r.code===other.code)).toMatchObject({mapId:'timberfall',joinable:true,humans:1});
     } finally { for (const c of [host,guest,other]) c.ws.close(); }
   },15000);
 

@@ -40,9 +40,9 @@ function landscape(group: T.Group) {
   return {add,line,finish};
 }
 
-export function lagoonScenery(islands = false) {
+export function lagoonScenery() {
   const group = new T.Group(), rand = randomStream(133), land = landscape(group);
-  const reach = islands ? 2*(HALF+260) : 460;
+  const reach = 460;
   const water = new T.Mesh(new T.PlaneGeometry(reach,reach).rotateX(-Math.PI/2),new T.ShaderMaterial({
     uniforms:{time:{value:0}},
     vertexShader:`varying vec3 p;
@@ -80,31 +80,11 @@ export function lagoonScenery(islands = false) {
     for(let i=0;i<4;i++) land.add(new T.IcosahedronGeometry(.28).translate(x+Math.sin(i*1.6)*.3,y+h-.2,z+Math.cos(i*1.6)*.3),'#774120');
   }
   // Volcanic stacks offshore, with a clear view out over the bay.
-  for(let i=0;i<(islands ? 90 : 33);i++){
-    // Beyond the arena fence the stacks ring the square instead of a circle.
-    const a=rand()*tau, d=islands ? (HALF+50+rand()*110)/Math.max(Math.abs(Math.cos(a)),Math.abs(Math.sin(a))) : 57+rand()*49,
+  for(let i=0;i<33;i++){
+    const a=rand()*tau, d=57+rand()*49,
       x=d*Math.cos(a), z=d*Math.sin(a), h=3+rand()**2*27;
     land.add(new T.DodecahedronGeometry(1).rotateY(a).scale(6+h*.3,h,7+h*.27).translate(x,-.3,z),'#ba7860');
     land.add(new T.DodecahedronGeometry(1).rotateY(a).scale(5+h*.2,h*.33,5+h*.2).translate(x,h*.69,z),'#348367');
-  }
-  if (islands) {
-    for (const s of [-1,1]) for (const t of [-1,1]) {
-      for (const [x,y,z] of [[48,1.8,53],[51,1.8,61],[26,1.8,64],[65,1.8,33],[62,1.8,8],[39,2.6,22],[37,2.6,35],[66,2,63],[76,2,72]]) {
-        const h = 6+rand()*6;
-        land.line(v(s*x,y,t*z),v(s*x,y+h,t*z),.38,'#864630');
-        palm(x*s,y,z*t,h);
-      }
-      for (let j=0;j<6;j++) {
-        const q=12+j*6;
-        land.line(v(q*s,0,2.4*t),v(q*s,4.2,2.4*t),.17,'#7b4026');
-        land.line(v(2.4*s,0,q*t),v(2.4*s,4.2,q*t),.17,'#7b4026');
-      }
-    }
-    for (const y of [10,14]) land.add(new T.BoxGeometry(4.1,1.6,4.1).translate(0,y,0),'#fff7dd');
-    land.add(new T.ConeGeometry(4.3,3.8,8).translate(0,23.9,0),'#d33117');
-    land.finish();
-    group.userData.animate=(t:number)=>{water.material.uniforms.time.value=t;};
-    return group;
   }
   for(const s of [-1,1]) {
     for(const i of [7,19]) {
@@ -257,14 +237,17 @@ export function stormWall() {
   return wall;
 }
 
-export function canyonScenery() {
+type Prop = [number, number, number];
+
+/** Flat-topped mesas ringing the square arena, hot-air balloons over the corners, cacti on the sand. */
+export function desertScenery(half: number, cacti: Prop[]) {
   const group = new T.Group(), land=landscape(group), rand=randomStream(771);
-  for (let i=0;i<96;i++) {
-    const a=i/96*tau, x=Math.cos(a), z=Math.sin(a);
-    const radius=(HALF+28+rand()*44)/Math.max(Math.abs(x),Math.abs(z));
+  for (let i=0;i<150;i++) {
+    const a=i/150*tau, x=Math.cos(a), z=Math.sin(a);
+    const radius=(half+30+rand()*60)/Math.max(Math.abs(x),Math.abs(z));
     let y=-4;
-    const r=13+rand()*13, h=20+rand()*52;
-    for(const [j,color] of ['#75312b','#b64521','#8b3830','#cd5b34','#ff9852'].entries()) {
+    const r=15+rand()*16, h=24+rand()*58;
+    for(const [j,color] of ['#8d4a2c','#c56a34','#a3553a','#dc8a4c','#f4b575'].entries()) {
       const height=h*[.44,.2,.08,.23,.05][j];
       const width=r*(1-j*.11);
       land.add(new T.CylinderGeometry(width*.89,width,height,7).rotateY(a)
@@ -272,28 +255,50 @@ export function canyonScenery() {
       y+=height;
     }
   }
-  for(const s of [-1,1]) {
-    for (let i=0;i<17;i++) land.add(new T.BoxGeometry(6,.12,.45).translate(0,.01,s*(i*5+2)),'#724133');
-    for (const t of [-1,1]) {
-      for(const z of [-2,2]) {
-        land.line(v(14*s,1,14*t+z),v(22*s,6.8,14*t+z),.19,'#55262a');
-        land.line(v(22*s,1,14*t+z),v(14*s,6.8,14*t+z),.19,'#55262a');
-      }
-      // Striped hot-air balloons float beyond the mesas.
-      const x=(HALF-48)*s, z=(HALF-20)*t, y=60+rand()*30;
-      for(let j=0;j<12;j++) land.add(new T.SphereGeometry(10,4,12,j*tau/12,tau/12)
-        .scale(1,1.32,1).translate(x,y,z),j%2 ? '#ffdec1' : s*t>0?'#d7273f':'#087390');
-      land.add(new T.BoxGeometry(3.4,2.6,3.4).translate(x,y-18,z),'#593032');
-      for (const k of [-1,1]) land.line(v(x+k,y-18,z),v(x+k*4,y-11,z),.17,'#462124');
-      for(const [cx,cz] of [[24,44],[70,16],[11,77],[82,61],[48,76],[58,39],[35,54]]) {
-        const h=3+rand()*3;
-        land.line(v(cx*s,0,cz*t),v(cx*s,h,cz*t),.41,'#277364');
-        for(const k of [-1,1]) {
-          const y=h*(.28+rand()*.32);
-          land.line(v(cx*s,y,cz*t),v(cx*s+k,y+.26,cz*t),.26,'#2d8d62');
-          land.line(v(cx*s+k,y+.18,cz*t),v(cx*s+k,y+1.4,cz*t),.27,'#2d8d62');
-        }
-      }
+  for (const s of [-1,1]) for (const t of [-1,1]) {
+    const x=(half-60)*s, z=(half-30)*t, y=75+rand()*30;
+    for(let j=0;j<12;j++) land.add(new T.SphereGeometry(10,4,12,j*tau/12,tau/12)
+      .scale(1,1.32,1).translate(x,y,z),j%2 ? '#fff1d8' : s*t>0?'#e0472f':'#1a7f9c');
+    land.add(new T.BoxGeometry(3.4,2.6,3.4).translate(x,y-18,z),'#593032');
+    for (const k of [-1,1]) land.line(v(x+k,y-18,z),v(x+k*4,y-11,z),.17,'#462124');
+  }
+  for (const [x,z,h] of cacti) {
+    land.line(v(x,0,z),v(x,h,z),.36,'#3f7f4a');
+    for (const k of [-1,1]) {
+      if (rand() < .3) continue;
+      const y=h*(.3+rand()*.3), d=rand()<.5;
+      const ax=d?k:0, az=d?0:k;
+      land.line(v(x,y,z),v(x+ax*.9,y+.2,z+az*.9),.22,'#4a9154');
+      land.line(v(x+ax*.9,y+.1,z+az*.9),v(x+ax*.9,y+1.3,z+az*.9),.23,'#4a9154');
+    }
+  }
+  land.finish();
+  return group;
+}
+
+/** Green mountains beyond the fence and a pine and birch forest inside it. */
+export function forestScenery(half: number, trees: Prop[]) {
+  const group = new T.Group(), land = landscape(group), rand = randomStream(4410);
+  for (let i=0; i<160; i++) {
+    const a=i/160*tau, x=Math.cos(a), z=Math.sin(a);
+    const d=(half+40+rand()*60)/Math.max(Math.abs(x),Math.abs(z));
+    const h=50+rand()*110, width=34+rand()*40;
+    land.add(new T.ConeGeometry(1,1,7).rotateY(a).scale(width,h,width).translate(x*d,h/2-3,z*d),'#55705a');
+    land.add(new T.ConeGeometry(1,1,7).rotateY(a).scale(width*.9,h*.5,width*.9).translate(x*d,h*.25-3,z*d),'#3e6a3b');
+    if (h > 120) land.add(new T.ConeGeometry(1,1,7).rotateY(a).scale(width*.4,h*.32,width*.4).translate(x*d,h*.84-3,z*d),'#eef6f6');
+  }
+  for (const [n,[x,z,height]] of trees.entries()) {
+    if (n % 5 === 4) {
+      // Birch: pale trunk, round canopy.
+      land.line(v(x,0,z),v(x,height*.75,z),.32,'#e8e2d6');
+      land.add(new T.IcosahedronGeometry(height*.24,0).scale(1,1.25,1).translate(x,height*.78,z),'#7fae45');
+      land.add(new T.IcosahedronGeometry(height*.16,0).translate(x+height*.1,height*.62,z-height*.06),'#93bf52');
+      continue;
+    }
+    land.line(v(x,0,z),v(x,height,z),.45,'#5a3b2a');
+    for(let i=0;i<4;i++) {
+      const r=height*(.27-.045*i), h=height*.36, y=height*(.36+.17*i);
+      land.add(new T.ConeGeometry(r,h,7).translate(x,y,z),i%2 ? '#2f6b3a' : '#24583a');
     }
   }
   land.finish();

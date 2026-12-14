@@ -10,6 +10,7 @@ export * from './game/types';
 export * from './game/hitbox';
 export * from './game/sim';
 export * from './game/royale';
+export * from './game/breach';
 export * from './game/loot';
 export * from './maps/types';
 export * from './maps/kit';

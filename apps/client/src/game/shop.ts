@@ -225,5 +225,6 @@ export function award(amount: number): number {
 /** Match payout: kills, headshots, finishing and winning. */
 export function matchReward(r: { mode: string; kills: number; headshots: number; won: boolean; rounds?: number }): number {
   if (r.mode === 'duel') return 40 + (r.rounds ?? 0) * 25 + r.kills * 5 + (r.won ? 150 : 0);
+  if (r.mode === 'breach') return 40 + (r.rounds ?? 0) * 20 + r.kills * 8 + (r.won ? 150 : 0);
   return 40 + r.kills * 12 + r.headshots * 4 + (r.won ? 120 : 0);
 }

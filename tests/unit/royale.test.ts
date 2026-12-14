@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { WEAPONS, rollTier, HitZone, equipLoot, World, newTrace, v3, MASK_SHOT, nearbyChest, nextSlot, BTN, Reader, Writer, encodeSnapshot, decodeSnapshot, GameSim, MAPS, ROYALE_SECONDS, ROYALE_HALF, stormAt, EvType, rollGoldTier, GOLD_KITS, GOLD_SHIELD, LOOT_TIERS } from '@vr/shared';
+import { WEAPONS, rollTier, HitZone, equipLoot, World, newTrace, v3, MASK_SHOT, nearbyChest, nextSlot, BTN, Reader, Writer, encodeSnapshot, decodeSnapshot, GameSim, MAPS, ROYALE_SECONDS, ROYALE_HALF, ROYALE_MAX, stormAt, EvType, rollGoldTier, GOLD_KITS, GOLD_SHIELD, LOOT_TIERS } from '@vr/shared';
 import { Room, sanitizeCfg, type Client } from '../../apps/server/src/room';
 
 const config = sanitizeCfg({mode:'royale', mapId:'arena', scoreLimit:99, bots:0});
@@ -84,25 +84,37 @@ describe('Battle Royale', () => {
 
 describe('Battle Royale arenas and chest tiers', () => {
   const arenas = Object.values(MAPS).filter(m => m.royale);
-  it('starts the storm outside every corner of the larger arena', () => {
+  it('starts the storm outside every corner of each arena and scales it with the arena', () => {
     expect(stormAt(ROYALE_SECONDS).radius).toBeGreaterThanOrEqual(ROYALE_HALF * Math.SQRT2);
     expect(ROYALE_HALF).toBe(196);
+    const big = {half:294, seconds:420};
+    expect(stormAt(420, big).radius).toBeGreaterThanOrEqual(294 * Math.SQRT2);
+    expect(stormAt(420, big).target).toBeCloseTo(160 * 1.5);
+    expect(stormAt(0, big).stage).toBe(5);
+    // The same moment in a proportionally longer match is the same stage.
+    expect(stormAt(420 - 100 * 420 / 285, big).stage).toBe(stormAt(285 - 100).stage);
+  });
+  it('fits a full lobby: you plus 24 bots', () => expect(ROYALE_MAX).toBe(25));
+  it('replaces Redline Canyon and Azure Keys with two arenas much larger than Caldera', () => {
+    expect(arenas.map(m => m.id).sort()).toEqual(['caldera','sunscar','timberfall']);
+    for (const id of ['sunscar','timberfall']) expect(MAPS[id].royale!.half).toBeGreaterThanOrEqual(MAPS.caldera.royale!.half * 1.5);
   });
   for (const map of arenas) {
-    it(map.name + ' is 392 m across with twelve spawns, many brown chests and a few gold ones', () => {
+    it(map.name + ' has a spawn for every runner, many brown chests and a few gold ones', () => {
       const {chests,half} = map.royale!;
-      expect(half).toBe(ROYALE_HALF);
-      expect(map.spawns).toHaveLength(12);
+      expect(map.spawns.length).toBeGreaterThanOrEqual(ROYALE_MAX);
       expect(chests.length).toBeLessThanOrEqual(255);
       const gold = chests.filter(c => c.gold), brown = chests.filter(c => !c.gold);
       expect(gold.length).toBeGreaterThanOrEqual(8);
       expect(brown.length).toBeGreaterThan(gold.length * 3);
       // Every spawn is beside a brown chest.
-      expect(chests.slice(0,12).every(c => !c.gold)).toBe(true);
+      expect(chests.slice(0,map.spawns.length).every(c => !c.gold)).toBe(true);
       for (const c of chests) expect(Math.max(Math.abs(c.x),Math.abs(c.z))).toBeLessThan(half);
       for (const {p:[x,,z]} of map.spawns) expect(Math.max(Math.abs(x),Math.abs(z))).toBeLessThan(half);
-      // Spawns are spread around the edge, not stacked in one corner.
-      expect(new Set(map.spawns.map(s => Math.floor(Math.atan2(s.p[0],s.p[2]) / (Math.PI / 6)))).size).toBeGreaterThanOrEqual(9);
+      // Spawns are spread around the edge, at least 30 m apart.
+      expect(new Set(map.spawns.map(s => Math.floor(Math.atan2(s.p[0],s.p[2]) / (Math.PI / 6)))).size).toBeGreaterThanOrEqual(12);
+      for (const [i,a] of map.spawns.entries()) for (const b of map.spawns.slice(i+1))
+        expect(Math.hypot(a.p[0]-b.p[0],a.p[2]-b.p[2])).toBeGreaterThan(30);
     });
   }
   it('rolls gold tiers at Rare or better', () => {

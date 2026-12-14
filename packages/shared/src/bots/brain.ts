@@ -8,6 +8,7 @@ import type { InputCmd, PlayerEntity, BotSkill } from '../game/types';
 import { nearestNode, findPath, linkKind, Link } from './nav';
 import { nearbyLoot } from '../game/loot';
 import { stormAt } from '../game/royale';
+import { siteAt, BREACH_DEFUSE_RANGE } from '../game/breach';
 import { EMOTES } from '../social';
 
 interface SkillProfile { reaction: number; turnRate: number; noise: number; fov: number; headChance: number; strafe: number; sight: number }
@@ -57,6 +58,8 @@ export class BotBrain {
   private tauntRand: () => number;
   private tauntBy = 0;
   private tauntUntil = 0;
+  /** Breach: last objective state, so a plant triggers an immediate replan. */
+  private objKey = '';
 
   constructor(readonly id: number, skill: BotSkill) {
     this.skill = SKILLS[skill] ?? SKILLS[1];
@@ -96,7 +99,7 @@ export class BotBrain {
       let best: PlayerEntity | undefined, bestD = Infinity;
       for (const q of sim.players.values()) {
         if (q === p || !q.alive || q.isDummy) continue;
-        if (sim.cfg.mode === 'tdm' && q.team === p.team) continue;
+        if (sim.teamMode && q.team === p.team) continue;
         const dx = q.mv.pos.x - mv.pos.x, dy = q.mv.pos.y - mv.pos.y, dz = q.mv.pos.z - mv.pos.z;
         const d = Math.hypot(dx, dy, dz);
         if (d > S.sight) continue;
@@ -120,7 +123,7 @@ export class BotBrain {
     if (tgt && !tgt.alive) { tgt = undefined; this.target = -1; }
     let engaged = !!tgt && sim.time - this.seenT < 0.5;
 
-    const escape = sim.cfg.mode === 'royale' && Math.hypot(mv.pos.x, mv.pos.z) > Math.max(2, stormAt(sim.timeLeft).radius - 14);
+    const escape = sim.cfg.mode === 'royale' && Math.hypot(mv.pos.x, mv.pos.z) > Math.max(2, stormAt(sim.timeLeft, sim.map.royale).radius - 14);
     let lootGoal = -1, goldGoal = -1;
     if (sim.map.royale && sim.cfg.mode === 'royale') {
       if (p.hp <= 90 && p.kits && p.healReady <= sim.time) cmd.buttons |= BTN.HEAL;
@@ -156,27 +159,63 @@ export class BotBrain {
       if (sim.emote(p.id, e, cmd.seq)) { this.tauntUntil = sim.time + EMOTES[e].dur; return cmd; }
     }
 
+    // ---- breach objective: arm the Core in a site / neutralise it / guard ----
+    let objGoal: { x: number; y: number; z: number } | null = null, urgent = false, atGoal = false;
+    const br = sim.isBreach && sim.phase === 'live' ? sim.map.breach : undefined;
+    if (br && br.sites.length) {
+      const attacker = p.team === sim.atk, core = sim.core;
+      const round = sim.teamScores[0] + sim.teamScores[1];
+      // attackers commit to one site per round; defenders split across both
+      const pick = attacker ? (Math.imul(round + 1, 2654435761) >>> 9) % br.sites.length : this.id % br.sites.length;
+      const site = br.sites[pick];
+      if (core.planted) { objGoal = core; urgent = !attacker; }
+      else { objGoal = { x: site.p[0], y: site.p[1], z: site.p[2] }; urgent = attacker; }
+      const key = String(core.planted);
+      if (key !== this.objKey) { this.objKey = key; this.replanT = 0; }
+      const d = Math.hypot(objGoal.x - mv.pos.x, objGoal.z - mv.pos.z);
+      if (attacker && !core.planted) atGoal = siteAt(sim.map, mv.pos.x, mv.pos.y, mv.pos.z) >= 0 && d < 3.5;
+      else if (!attacker && core.planted) atGoal = Math.hypot(d, objGoal.y - mv.pos.y) < BREACH_DEFUSE_RANGE * 0.7;
+      else atGoal = d < 4;
+      // arm / neutralise: stand still and hold USE unless an enemy is in sight
+      if (atGoal && !engaged && ((attacker && !core.planted) || (!attacker && core.planted))) {
+        this.path = []; this.pathIdx = 0;
+        cmd.buttons |= BTN.USE;
+        cmd.yaw = this.aimYaw; cmd.pitch = this.aimPitch;
+        return cmd;
+      }
+    }
+
     // ---- navigation ----
     const nav = sim.navGraph;
     this.replanT -= dt;
-    if (this.replanT <= 0 || this.pathIdx >= this.path.length) {
+    if (atGoal && !engaged) { this.path = []; this.pathIdx = 0; }
+    else if (this.replanT <= 0 || this.pathIdx >= this.path.length) {
       this.replanT = 2.5 + this.rand() * 1.5;
       const from = nearestNode(nav, mv.pos);
       let goal = -1;
       if (escape) goal = nearestNode(nav, v3(0,0,0));
       else if (lootGoal >= 0) goal = nearestNode(nav, sim.map.royale!.chests[lootGoal]);
       else if (goldGoal >= 0) goal = nearestNode(nav, sim.map.royale!.chests[goldGoal]);
+      else if (objGoal && urgent) goal = nearestNode(nav, v3(objGoal.x, objGoal.y, objGoal.z));
       else if (this.target >= 0 && !engaged) goal = nearestNode(nav, this.lastSeenPos);
+      else if (objGoal) goal = nearestNode(nav, v3(objGoal.x, objGoal.y, objGoal.z));
       if (goal < 0) {
         // hunt the nearest enemy loosely, or roam
         let hunt: PlayerEntity | undefined, hd = Infinity;
         for (const q of sim.players.values()) {
-          if (q === p || !q.alive || q.isDummy || (sim.cfg.mode === 'tdm' && q.team === p.team)) continue;
+          if (q === p || !q.alive || q.isDummy || (sim.teamMode && q.team === p.team)) continue;
           const d = Math.hypot(q.mv.pos.x - mv.pos.x, q.mv.pos.z - mv.pos.z);
           if (d < hd) { hd = d; hunt = q; }
         }
         if (hunt && this.rand() < 0.55) goal = nearestNode(nav, hunt.mv.pos);
-        else if (nav.count) goal = Math.floor(this.rand() * nav.count);
+        else if (nav.count) {
+          goal = Math.floor(this.rand() * nav.count);
+          // In Battle Royale, roam inside the next safe circle instead of across the whole arena.
+          if (sim.cfg.mode === 'royale') {
+            const r = stormAt(sim.timeLeft, sim.map.royale).target + 10;
+            for (let k = 0; k < 12 && Math.hypot(nav.x[goal], nav.z[goal]) > r; k++) goal = Math.floor(this.rand() * nav.count);
+          }
+        }
       }
       // Battle Royale arenas are several times larger, so let A* search the whole graph.
       const path = from >= 0 && goal >= 0 ? findPath(nav, from, goal, Math.max(6000, nav.count), nav.count > 12000 ? 1.8 : 1) : null;

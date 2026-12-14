@@ -561,9 +561,9 @@ test('Battle Royale hosts share a room code and launch both clients together', a
       await client.getByRole('button',{name:/Play/}).first().click();
       await client.getByRole('button',{name:/Battle Royale/}).click();
     }
-    await page.getByRole('button',{name:/Redline Canyon/}).click();
+    await page.getByRole('button',{name:/Timberfall/}).click();
     await page.getByRole('button',{name:'Off',exact:true}).click();
-    await page.getByRole('button',{name:'Create room'}).click();
+    await page.getByRole('button',{name:'Create private room'}).click();
     await expect(page.locator('.br-code')).toBeVisible({timeout:30000});
     const code = await page.locator('.br-code').innerText();
     expect(code).toMatch(/^[A-Z0-9]{5}$/);
@@ -584,7 +584,7 @@ test('Battle Royale hosts share a room code and launch both clients together', a
       expect(await client.evaluate(() => {
         const s=(window as any).__vr.session;
         return [s.t.map.id,s.ws.active,...s.ws.slots];
-      })).toEqual(['canyon',2,'knife','knife','knife']);
+      })).toEqual(['timberfall',2,'knife','knife','knife']);
     }
     await guest.close();
     await expect(page.locator('.end-res')).toContainText('LAST RUNNER STANDING',{timeout:15000});
@@ -618,17 +618,17 @@ test('Battle Royale solo starts on Caldera and eliminated players can spectate',
   expect(errors).toEqual([]);
 });
 
-test('Battle Royale opens a chest and heals on Azure Keys', async ({page},info) => {
+test('Battle Royale opens a chest and heals on Sunscar Expanse', async ({page},info) => {
   const errors = await boot(page);
   await page.getByRole('button',{name:/Play/}).first().click();
   await page.getByRole('button',{name:/Battle Royale/}).click();
-  await page.getByRole('button',{name:/Azure Keys/}).click();
+  await page.getByRole('button',{name:/Sunscar Expanse/}).click();
   await page.getByRole('button',{name:/Play solo/}).click();
   await page.evaluate(() => {
     const app = (window as any).__vr;
     app.resumeNow();
     const s=app.session, sim=s.t.sim;
-    if (sim.map.id!=='haven') throw new Error('Bad map selection');
+    if (sim.map.id!=='sunscar') throw new Error('Bad map selection');
     sim.bots.clear();
     sim.roundT=.1;
     const me=sim.players.get(s.t.localId);

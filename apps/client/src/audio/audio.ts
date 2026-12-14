@@ -87,6 +87,7 @@ export class AudioEngine {
     this.applyVolumes();
     onSettings(() => this.applyVolumes());
     this.build();
+    void this.loadFiles();
     this.ready = true;
     const context = this.ctx;
     setTimeout(() => soundtrack(context, this.music), 0);
@@ -99,6 +100,17 @@ export class AudioEngine {
     this.ui.gain.value = settings.hitSoundVolume;
     const mix = document.hidden ? 0 : this.playing ? .18 : .68;
     this.music.gain.setTargetAtTime(settings.musicVolume * mix, this.ctx.currentTime, .12);
+  }
+
+  /** Recorded sound effects shipped in public/sfx (see public/sfx/CREDITS.md). Missing files just stay silent. */
+  private async loadFiles() {
+    const files = ['core_tick', 'core_armed', 'core_defused', 'core_boom'];
+    await Promise.all(files.map(async (id) => {
+      try {
+        const res = await fetch(import.meta.env.BASE_URL + 'sfx/' + id + '.mp3');
+        if (res.ok && this.ctx) this.bufs.set(id, await this.ctx.decodeAudioData(await res.arrayBuffer()));
+      } catch { /* offline or unsupported: skip */ }
+    }));
   }
 
   private build() {

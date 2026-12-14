@@ -28,6 +28,9 @@ export class Hud {
   private feed: HTMLElement;
   private board: HTMLElement;
   private mode: ModeId = 'ffa';
+  /** Breach: which side the local player is on, and whether the Core is armed (timer turns red). */
+  breachSide: 'ATTACK' | 'DEFEND' = 'ATTACK';
+  corePlanted = false;
   private localId = -1;
   private roster: RosterEntry[] = [];
   private hitT = 0;
@@ -115,6 +118,9 @@ export class Hud {
           r('duelRival', h('div', { class: 'duel-name' }))),
         r('goal', h('div', { class: 'duel-goal mono' })))),
       r('banner', h('div', { class: 'hud-banner hidden' })),
+      r('marks', h('div', { class: 'breach-marks' })),
+      r('watch', h('div', { class: 'breach-watch mono hidden' })),
+      r('obj', h('div', { class: 'breach-obj hidden', role: 'status' }, r('objText', h('b')), h('div', { class: 'breach-bar' }, r('objFill', h('i'))))),
       this.board,
     );
     parent.appendChild(this.root);
@@ -252,7 +258,9 @@ export class Hud {
     this.localId = -1;
     this.els.lastHit.textContent = this.els.lastDist.textContent = '—';
     this.els.trialSub.textContent = 'Move to start';
-    for (const key of ['lesson','waypoint','death','banner','wheel','duel']) this.els[key].classList.add('hidden');
+    for (const key of ['lesson','waypoint','death','banner','wheel','duel','obj','watch']) this.els[key].classList.add('hidden');
+    clear(this.els.marks);
+    this.corePlanted = false;
     for (const key of ['hit','kill']) this.els[key].classList.remove('on');
     for (const list of [this.cues, this.indicators, this.dmgNums]) {
       list.forEach(item => item.el.remove());
@@ -283,16 +291,19 @@ export class Hud {
 
   private renderBoard() {
     clear(this.board);
-    const row = (e: RosterEntry, i: number) => h('div', { class: `sb-row${e.id === this.localId ? ' me' : ''}${this.mode === 'tdm' ? ' t' + e.team : ''}` },
+    const teams = this.mode === 'tdm' || this.mode === 'breach';
+    const row = (e: RosterEntry, i: number) => h('div', { class: `sb-row${e.id === this.localId ? ' me' : ''}${teams ? ' t' + e.team : ''}` },
       h('span', { class: 'mono rank' }, this.mode === 'royale' ? (e.placement ? String(e.placement) : '•') : String(i + 1)), h('span', { class: 'sb-name' }, e.name, e.bot ? h('em', null, 'BOT') : null),
       h('span', { class: 'mono' }, String(e.kills)), h('span', { class: 'mono' }, String(e.deaths)), h('span', { class: 'mono' }, String(e.score)), h('span', { class: 'mono dim' }, e.bot ? '—' : String(e.ping)));
     const head = h('div', { class: 'sb-row head' }, h('span', null, '#'), h('span', null, 'PLAYER'), h('span', null, 'K'), h('span', null, 'D'), h('span', null, 'SCORE'), h('span', null, 'PING'));
-    if (this.mode === 'tdm') {
+    if (teams) {
+      const myTeam = this.roster.find((e) => e.id === this.localId)?.team ?? 0;
       for (const t of [0, 1]) {
         const ls = this.roster.filter((e) => e.team === t);
-        this.board.appendChild(h('div', { class: `sb-team t${t}` }, h('div', { class: 'sb-title' }, t === 0 ? 'TEAM VOLT' : 'TEAM EMBER'), head.cloneNode(true), ...ls.map(row)));
+        const side = this.mode !== 'breach' ? '' : (t === myTeam) === (this.breachSide === 'ATTACK') ? ' · ATTACKERS' : ' · DEFENDERS';
+        this.board.appendChild(h('div', { class: `sb-team t${t}` }, h('div', { class: 'sb-title' }, (t === 0 ? 'TEAM VOLT' : 'TEAM EMBER') + side), head.cloneNode(true), ...ls.map(row)));
       }
-    } else this.board.appendChild(h('div', { class: 'sb-team' }, h('div', { class: 'sb-title' }, { royale: 'BATTLE ROYALE', ffa: 'FREE FOR ALL', trial: 'TIME TRIALS', duel: '1V1 DUEL', range: 'PRACTICE RANGE' }[this.mode]), head, ...this.roster.map(row)));
+    } else this.board.appendChild(h('div', { class: 'sb-team' }, h('div', { class: 'sb-title' }, ({ royale: 'BATTLE ROYALE', ffa: 'FREE FOR ALL', trial: 'TIME TRIALS', duel: '1V1 DUEL', range: 'PRACTICE RANGE' } as Record<string, string>)[this.mode]), head, ...this.roster.map(row)));
   }
 
   hitmarker(head: boolean, killed: boolean) {
@@ -328,7 +339,7 @@ export class Hud {
     setTimeout(() => n.remove(), 3500);
   }
 
-  duelClock(seconds: number, round = 0, me = '', rival = '', goal = '', royale = false) {
+  duelClock(seconds: number, round = 0, me = '', rival = '', goal = '', royale = false, total = royale ? 5 : 3) {
     const clock = this.els.duel;
     clock.classList.toggle('hidden', seconds < 0);
     if (seconds < 0) return;
@@ -337,7 +348,7 @@ export class Hud {
     clock.classList.toggle('go', !digit);
     clock.classList.toggle('still', settings.reduceMotion);
     clock.classList.toggle('point', goal === 'MATCH POINT');
-    clock.style.setProperty('--arc', (seconds / (royale ? 5 : 3) * 360) + 'deg');
+    clock.style.setProperty('--arc', (seconds / total * 360) + 'deg');
     this.set('roundLabel', royale ? 'BATTLE ROYALE' : 'ROUND ' + String(round).padStart(2, '0'));
     this.set('duelMe', me);
     this.set('duelRival', rival);
@@ -412,6 +423,42 @@ export class Hud {
       this.els.trialSub.textContent = isPR ? 'NEW PERSONAL RECORD' : pr !== undefined ? `PR ${fmtTime(pr)}` : 'FINISHED';
       this.banner(isPR ? `NEW RECORD  ${fmtTime(time)}` : `FINISH  ${fmtTime(time)}`, 3000);
     }
+  }
+
+  /** Breach: who you are watching after going down ('' hides it). */
+  watch(text: string) {
+    this.els.watch.classList.toggle('hidden', !text);
+    if (text) this.set('watch', text);
+  }
+
+  /** Breach: arm / neutralise progress (k < 0 hides it). */
+  objective(text: string, k: number) {
+    this.els.obj.classList.toggle('hidden', k < 0);
+    if (k < 0) return;
+    this.set('objText', text);
+    this.els.objFill.style.transform = `scaleX(${Math.max(0, Math.min(1, k))})`;
+  }
+
+  /** Breach: labelled screen markers for the sites and the armed Core. */
+  marks(list: { pos: THREE.Vector3; label: string; cls: string }[], cam: THREE.Camera) {
+    const box = this.els.marks;
+    while (box.children.length < list.length) box.appendChild(h('div', { class: 'bmark' }, h('b'), h('span', { class: 'mono' })));
+    const w = window.innerWidth / settings.uiScale, hgt = window.innerHeight / settings.uiScale;
+    Array.from(box.children).forEach((node, i) => {
+      const el = node as HTMLElement, m = list[i];
+      // (the class sets display, which would override the hidden attribute)
+      el.style.display = m ? '' : 'none';
+      if (!m) return;
+      proj.copy(m.pos).project(cam);
+      const behind = proj.z > 1 || proj.z < -1;
+      let x = (proj.x * 0.5 + 0.5) * w, y = (-proj.y * 0.5 + 0.5) * hgt;
+      if (behind) { x = w - x; y = hgt - 70; }
+      x = Math.max(30, Math.min(w - 30, x)); y = Math.max(70, Math.min(hgt - 90, y));
+      el.className = 'bmark ' + m.cls;
+      el.style.transform = `translate(${x}px, ${y}px)`;
+      (el.children[0] as HTMLElement).textContent = m.label;
+      (el.children[1] as HTMLElement).textContent = `${Math.round(m.pos.distanceTo(cam.position))}m`;
+    });
   }
 
   waypoint(pos: THREE.Vector3 | null, cam: THREE.Camera, label: string, dist: number) {
@@ -511,11 +558,14 @@ export class Hud {
     this.els.scope.classList.toggle('hidden', !s.scope);
     this.els.scope.classList.toggle('prism', s.scopeKind === 'prism');
     // top: timer & scores
-    if (this.mode === 'ffa' || this.mode === 'tdm' || this.mode === 'duel') {
+    const breach = this.mode === 'breach';
+    if (this.mode === 'ffa' || this.mode === 'tdm' || this.mode === 'duel' || breach) {
       this.els.timer.classList.toggle('urgent', s.timeLeft > 0 && s.timeLeft <= 10);
-      this.set('timer', fmtTime(s.timeLeft, false));
+      this.els.timer.classList.toggle('core', breach && this.corePlanted);
+      this.set('timer', breach && s.phase !== 'live' ? '—' : fmtTime(s.timeLeft, false));
       let sc = '';
-      if (this.mode === 'tdm' || this.mode === 'duel') sc = `${s.teamScores[0]}|${s.teamScores[1]}`;
+      if (breach) sc = `${s.teamScores[0]}|${s.teamScores[1]}|${this.breachSide}`;
+      else if (this.mode === 'tdm' || this.mode === 'duel') sc = `${s.teamScores[0]}|${s.teamScores[1]}`;
       else {
         const me = this.roster.find((e) => e.id === this.localId);
         const lead = this.roster[0];
@@ -525,10 +575,11 @@ export class Hud {
         this.lastState.scores = sc;
         const [a, b] = sc.split('|');
         clear(this.els.scores);
-        if (this.mode === 'tdm' || this.mode === 'duel') {
+        if (this.mode === 'tdm' || this.mode === 'duel' || breach) {
           const myTeam = this.roster.find((e) => e.id === this.localId)?.team ?? 0;
           const mine = myTeam === 0 ? a : b, theirs = myTeam === 0 ? b : a;
-          if (this.mode === 'duel') {
+          if (breach) this.els.scores.append(h('span', { class: 'sc f mono' }, mine), h('span', { class: 'sc-l' }, `ROUNDS · ${this.breachSide === 'ATTACK' ? 'ATTACKING' : 'DEFENDING'}`), h('span', { class: 'sc e mono' }, theirs));
+          else if (this.mode === 'duel') {
             const opp = this.roster.find((e) => e.id !== this.localId);
             this.els.scores.append(h('span', { class: 'sc f mono' }, mine), h('span', { class: 'sc-l' }, `ROUNDS · ${(opp?.name ?? '—').toUpperCase()}`), h('span', { class: 'sc e mono' }, theirs));
           } else this.els.scores.append(h('span', { class: 'sc f mono' }, mine), h('span', { class: 'sc e mono' }, theirs));
@@ -537,7 +588,7 @@ export class Hud {
     }
     if (this.mode === 'trial') this.set('trialTime', s.trialTime >= 0 ? fmtTime(s.trialTime) : '0:00.000');
     if (this.mode === 'range') this.set('dps', String(Math.round(s.dps)));
-    if (!s.alive) this.set('deathT', s.respawnT > 0 ? `RESPAWN ${s.respawnT.toFixed(1)}` : '');
+    if (!s.alive) this.set('deathT', s.respawnT > 1e6 ? 'BACK NEXT ROUND' : s.respawnT > 0 ? `RESPAWN ${s.respawnT.toFixed(1)}` : '');
     // transient effects
     if (this.hitT > 0) { this.hitT -= dt; if (this.hitT <= 0) this.els.hit.classList.remove('on'); }
     if (this.killT > 0) { this.killT -= dt; if (this.killT <= 0) this.els.kill.classList.remove('on'); }

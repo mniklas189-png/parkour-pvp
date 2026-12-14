@@ -1,8 +1,7 @@
-import { caches } from './basins';
 import { BF } from '../physics/brush';
 import { ROYALE_MAP, ROYALE_HALF as H } from '../game/royale';
 import { B, box, clip, container, crate, pad, ramp, strip, tower, wall } from './kit';
-import { buildRing, Palette, RingPlan } from './districts';
+import { buildRing, caches, Palette, RingPlan } from './districts';
 import { MapDef } from './types';
 
 // A snow valley, 392 m across. The clock tower in the middle spans the last safe zone, and twelve

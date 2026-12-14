@@ -2,23 +2,23 @@ import { BF, BrushDef } from '../physics/brush';
 import { World } from '../physics/world';
 import { HULL_MINS, HULL_STAND } from '../movement/controller';
 import { v3 } from '../math/vec3';
-import { ROYALE_HALF } from '../game/royale';
-import { B, box, container, crate, pad, ramp, tower, wall, waterTank } from './kit';
+import { ROYALE_HALF, ROYALE_MAX } from '../game/royale';
+import { B, box, clip, container, crate, pad, ramp, tower, wall, waterTank } from './kit';
 import { ChestDef, SpawnDef } from './types';
 
 /**
- * Battle Royale arenas are a hand-built 196 m core wrapped in a ring of districts. The ring is
- * assembled from the templates below, themed with a palette, so every map grows to ROYALE_HALF * 2
- * without stretching its existing layout. Everything here is deterministic: server and clients
- * must derive the same brushes.
+ * Battle Royale arenas are a hand-built core wrapped in districts. Districts are assembled from the
+ * templates below, themed with a palette, on a grid of 98 m cells, so an arena of any size keeps
+ * the same density. Everything here is deterministic: server and clients must derive the same
+ * brushes.
  */
 export interface Palette {
   wall: string; wall2: string; trim: string; roof: string; windows: string;
   rock: string; deck: string; accent: string; containers: string[];
 }
 
-type V3 = [number, number, number];
-interface Poi { b: B; chests: V3[]; gold: V3[] }
+export type V3 = [number, number, number];
+export interface Poi { b: B; chests: V3[]; gold: V3[] }
 type Template = (p: Palette) => Poi;
 
 /**
@@ -40,7 +40,7 @@ const rot = (x: number, z: number, deg: number): [number, number] => {
 };
 
 /** Move and turn a template into place. Rotations must be multiples of 90 degrees. */
-function place(poi: Poi, cx: number, cz: number, deg: number) {
+export function place(poi: Poi, cx: number, cz: number, deg: number) {
   const at = ([x, y, z]: V3): V3 => { const [rx, rz] = rot(x, z, deg); return [cx + rx, y, cz + rz]; };
   const b = poi.b.map((d): BrushDef => {
     const [x, y, z] = d.p, [rx, rz] = rot(x, z, deg);
@@ -126,16 +126,64 @@ const outpost: Template = (P) => ({
   chests: [[0, 0, -4], [-14, 7.1, -10], [0, 5.1, 18]], gold: [[12, 11.1, 0]],
 });
 
-export const TEMPLATES = { fort, depot, terrace, span, ruins, outpost } satisfies Record<string, Template>;
+
+/** A market square: four halls (two reached by ramps, two by jump pads) around a fountain. */
+const plaza: Template = (P) => ({
+  b: [
+    ...tower(-20, -20, 14, 14, 6, P.wall, { parapet: 0, windows: P.windows, roof: P.roof }), ...rails(P, -20, 6.1, -20, 14, 14, 'swe'),
+    ramp(-20, 0, -7, 5, 6, 12, 180, P.deck),
+    ...tower(20, 20, 14, 14, 6, P.wall, { parapet: 0, windows: P.windows, roof: P.roof }), ...rails(P, 20, 6.1, 20, 14, 14, 'nwe'),
+    ramp(20, 0, 7, 5, 6, 12, 0, P.deck),
+    ...tower(20, -20, 14, 14, 9, P.wall2, { windows: P.windows, roof: P.roof }), ...pad(8, 0, -20, 18, [5, 0]),
+    ...tower(-20, 20, 14, 14, 9, P.wall2, { windows: P.windows, roof: P.roof }), ...pad(-8, 0, 20, 18, [-5, 0]),
+    box(0, 0, 0, 11, .8, 11, P.trim), box(0, .8, 0, 2.6, 6, 2.6, P.accent), box(0, 6.8, 0, 4, .6, 4, P.trim),
+    box(-6, 0, -30, 5, 1.2, 2, P.deck), box(7, 0, 30, 5, 1.2, 2, P.deck), box(30, 0, 4, 2, 1.2, 5, P.deck), box(-30, 0, -5, 2, 1.2, 5, P.deck),
+    crate(10, 0, -8, 1.8), crate(-11, 0, 9, 1.8), crate(-9, 0, -12, 1.4), crate(12, 0, 11, 1.4),
+  ],
+  chests: [[0, 0, -9], [9, 0, 6], [-20, 6.1, -20]], gold: [[20, 9.1, -20]],
+});
+
+/** Rock pillars that climb in steps to a high bridge, with jump pads for a quick way up. */
+const pylons: Template = (P) => {
+  const b: B = [];
+  [-24, -15, -6, 3].forEach((x, i) => b.push(box(x, 0, -16, 7, 2.2 * (i + 1), 7, P.rock, BF.NO_WALLRUN)));
+  b.push(box(14, 0, -16, 10, 11, 10, P.rock),
+    box(14, 10.6, 0, 3, .4, 22, P.deck, BF.HANGING),
+    ...tower(14, 16, 10, 10, 11, P.wall2, { parapet: 0, windows: P.windows, roof: P.roof }), ...rails(P, 14, 11.1, 16, 10, 10, 'nwe'),
+    box(-18, 0, 16, 4, 14, 4, P.accent), box(-18, 14, 16, 6, .5, 6, P.trim),
+    ...pad(-24, 0, 16, 22, [5, 0]), ...pad(-4, 0, 4, 20, [12, -12]),
+    box(-8, 0, 14, 6, 2, 4, P.rock, BF.NO_WALLRUN), box(2, 0, 22, 4, 1.4, 8, P.rock, BF.NO_WALLRUN, 45),
+    crate(28, 0, 0, 2), crate(-28, 0, 0, 1.8), crate(0, 0, -30, 1.6));
+  return { b, chests: [[-15, 4.4, -16], [-2, 0, 14], [26, 0, 4]], gold: [[14, 11.1, 16], [-18, 14.5, 16]] };
+};
+
+export const TEMPLATES = { fort, depot, terrace, span, ruins, outpost, plaza, pylons } satisfies Record<string, Template>;
 export type TemplateId = keyof typeof TEMPLATES;
 
-/** Ring cells, clockwise from the north-west corner. Each is 98 m across. */
-const CELL = ROYALE_HALF / 2, NEAR = CELL / 2, FAR = CELL * 1.5;
+/** Width of one district cell in metres. */
+export const CELL = ROYALE_HALF / 2;
+
+/** Ring cells of the standard arena, clockwise from the north-west corner. Each is 98 m across. */
+const NEAR = CELL / 2, FAR = CELL * 1.5;
 export const RING_CELLS: [number, number][] = [
   [-FAR, -FAR], [-NEAR, -FAR], [NEAR, -FAR], [FAR, -FAR], [FAR, -NEAR], [FAR, NEAR],
   [FAR, FAR], [NEAR, FAR], [-NEAR, FAR], [-FAR, FAR], [-FAR, NEAR], [-FAR, -NEAR],
 ];
 
+/**
+ * Cells of an n by n grid (n even), row by row from the north-west, leaving out the middle two by two
+ * for the hand-built core. With n = 6 that is 32 cells on a 588 m arena.
+ */
+export function gridCells(n: number): [number, number][] {
+  const out: [number, number][] = [], mid = n / 2;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    if (Math.abs(i + .5 - mid) < 1 && Math.abs(j + .5 - mid) < 1) continue;
+    out.push([(i + .5 - mid) * CELL, (j + .5 - mid) * CELL]);
+  }
+  return out;
+}
+
+/** One district: which template, how it is turned and its minimap label. */
 export interface RingPlan { template: TemplateId; turn: 0 | 90 | 180 | 270; name: string }
 
 /** Small deterministic generator (a different stream for each map). */
@@ -152,62 +200,73 @@ export interface Ring {
   /** Circles (x, z, radius) kept free of scattered cover. */
   keepOut: V3[];
   rand: () => number;
-  /** True if a circle of radius r at (x, z) is clear of districts, spawns, chests and scattered cover. */
+  /** True if a circle of radius r at (x, z) is clear of the core, districts, spawns, chests and scattered cover. */
   free: (x: number, z: number, r: number) => boolean;
 }
 
+/** Spawns around the arena edge: enough for a full lobby, with a few spare. */
+export const ROYALE_SPAWNS = ROYALE_MAX + 3;
+
+export interface DistrictOpts {
+  /** Half the width of the arena. */
+  half: number;
+  /** Half the width of the hand-built core, which gets no districts or scattered cover. */
+  core: number;
+  /** Rocks and crate stacks to scatter between the districts. */
+  scatter: number;
+}
+
 /**
- * Build the twelve outer districts, one spawn per district at the arena edge, and scattered rock
- * and crate cover in the gaps between them.
+ * Place the districts, spawns evenly spaced around the arena edge facing the middle, and scattered
+ * rock and crate cover in the gaps. Cells with a null plan stay open ground.
  */
-export function buildRing(palette: Palette, plan: RingPlan[], seed: number, scatter = 90): Ring {
+export function buildDistricts(palette: Palette, cells: [number, number][], plan: (RingPlan | null)[], seed: number, opts: DistrictOpts): Ring {
+  const { half, core, scatter } = opts;
   const rand = stream(seed);
   const out: Ring = { brushes: [], chests: [], gold: [], spawns: [], landmarks: [], keepOut: [], rand, free: () => true };
-  RING_CELLS.forEach(([cx, cz], i) => {
-    const { template, turn, name } = plan[i];
-    const poi = place(TEMPLATES[template](palette), cx, cz, turn);
+  if (plan.length !== cells.length) throw new Error(`Expected ${cells.length} districts, got ${plan.length}`);
+  cells.forEach(([cx, cz], i) => {
+    const district = plan[i];
+    if (!district) return;
+    const poi = place(TEMPLATES[district.template](palette), cx, cz, district.turn);
     out.brushes.push(...poi.b);
     out.chests.push(...poi.chests);
     out.gold.push(...poi.gold);
-    out.landmarks.push([name, cx, cz]);
+    out.landmarks.push([district.name, cx, cz]);
     out.keepOut.push([cx, cz, 40]);
   });
-  // Each district gets one spawn at the arena edge, facing the middle. Slide it along the edge until
-  // neither the runner nor the chest four metres ahead touches a district.
+  // Slide each spawn along the edge until neither the runner nor the chest four metres ahead touches
+  // a district.
   const world = new World(out.brushes), chestMin = v3(-.5, 0, -.5), chestMax = v3(.5, .94, .5);
   const clear = (x: number, z: number, yaw: number) => {
     const a = yaw * Math.PI / 180, ahead = v3(x - 4 * Math.sin(a), .1, z - 4 * Math.cos(a));
     return !world.testBox(v3(x, .05, z), HULL_MINS, HULL_STAND) && !world.testBox(ahead, chestMin, chestMax) &&
       !world.testBox(v3(x - 2 * Math.sin(a), .05, z - 2 * Math.cos(a)), HULL_MINS, HULL_STAND);
   };
-  RING_CELLS.forEach(([cx, cz]) => {
-    const corner = Math.abs(cx) > CELL * 1.2 && Math.abs(cz) > CELL * 1.2;
-    const edge = ROYALE_HALF - (corner ? 14 : 12), alongX = Math.abs(cz) > CELL;
-    const base: [number, number] = corner ? [Math.sign(cx) * edge, Math.sign(cz) * edge] : alongX ? [cx, Math.sign(cz) * edge] : [Math.sign(cx) * edge, cz];
-    const shifts = corner ? [0, 22, 34, 46] : [0, 28, -28, 38, -38, 20, -20];
+  const edge = half - 13, side = 2 * edge;
+  for (let i = 0; i < ROYALE_SPAWNS; i++) {
+    // Walk the perimeter clockwise from the north-west corner, half a step in so no spawn sits in a corner.
     let spawn: SpawnDef | undefined;
-    for (const shift of shifts) {
-      // Corners slide toward the middle of the edge; sides slide along the edge.
-      const x = corner ? base[0] - Math.sign(cx) * shift : alongX ? base[0] + shift : base[0];
-      const z = corner ? base[1] : alongX ? base[1] : base[1] + shift;
+    for (const shift of [0, 6, -6, 12, -12, 18, -18, 24, -24]) {
+      const t = (((i + .5) / ROYALE_SPAWNS) * 4 * side + shift + 4 * side) % (4 * side), k = Math.floor(t / side), u = t - k * side - edge;
+      const [x, z] = [[u, -edge], [edge, u], [-u, edge], [-edge, -u]][k];
       const yaw = Math.round(Math.atan2(x, z) * 180 / Math.PI);
       if (clear(x, z, yaw)) { spawn = { p: [x, 0, z], yaw }; break; }
     }
-    if (!spawn) throw new Error(`No clear spawn for the district at ${cx}, ${cz}`);
+    if (!spawn) throw new Error(`No clear spawn near perimeter slot ${i}`);
     out.spawns.push(spawn);
     out.keepOut.push([spawn.p[0], spawn.p[2], 12]);
-  });
-  // Rocks and crate stacks break up the open ground between districts.
+  }
   const free = (x: number, z: number, r: number) => {
-    if (Math.abs(x) < ROYALE_HALF * .5 + 4 && Math.abs(z) < ROYALE_HALF * .5 + 4) return false;
-    if (Math.abs(x) > ROYALE_HALF - 6 || Math.abs(z) > ROYALE_HALF - 6) return false;
+    if (Math.abs(x) < core + 4 && Math.abs(z) < core + 4) return false;
+    if (Math.abs(x) > half - 6 || Math.abs(z) > half - 6) return false;
     for (const [kx, kz, kr] of out.keepOut) if (Math.hypot(x - kx, z - kz) < kr + r) return false;
     for (const c of [...out.chests, ...out.gold]) if (Math.hypot(x - c[0], z - c[2]) < r + 4) return false;
     return true;
   };
   out.free = free;
   for (let n = 0, tries = 0; n < scatter && tries < scatter * 20; tries++) {
-    const x = (rand() * 2 - 1) * (ROYALE_HALF - 8), z = (rand() * 2 - 1) * (ROYALE_HALF - 8);
+    const x = (rand() * 2 - 1) * (half - 8), z = (rand() * 2 - 1) * (half - 8);
     const kind = rand();
     const r = kind < .65 ? 4 : 3;
     if (!free(x, z, r)) continue;
@@ -223,4 +282,25 @@ export function buildRing(palette: Palette, plan: RingPlan[], seed: number, scat
   return out;
 }
 
+/** The twelve districts around the 196 m core of the standard 392 m arena. */
+export function buildRing(palette: Palette, plan: RingPlan[], seed: number, scatter = 90): Ring {
+  return buildDistricts(palette, RING_CELLS, plan, seed, { half: ROYALE_HALF, core: ROYALE_HALF / 2, scatter });
+}
+
 export const gold = (spots: V3[]): ChestDef[] => spots.map(([x, y, z]) => ({ x, y, z, gold: true }));
+
+/** Chests: one beside each spawn first, then the rest, then the gold ones last. */
+export function caches(spawns: SpawnDef[], extra: V3[], rare: V3[] = []): ChestDef[] {
+  return [
+    ...spawns.map(({ p: [x, y, z], yaw }): ChestDef => ({ x: x - 4 * Math.sin(yaw * Math.PI / 180), y, z: z - 4 * Math.cos(yaw * Math.PI / 180) })),
+    ...extra.map(([x, y, z]): ChestDef => ({ x, y, z })),
+    ...gold(rare),
+  ];
+}
+
+/** Floor and invisible boundary walls for an arena of the given half width. */
+export function field(half: number, floor: string, y = -1, depth = 1): B {
+  const b: B = [box(0, y, 0, 2 * half + 4, depth, 2 * half + 4, floor)];
+  for (const s of [-1, 1]) b.push(clip((half + 1) * s, 0, 0, 2, 70, 2 * half + 4), clip(0, 0, (half + 1) * s, 2 * half + 4, 70, 2));
+  return b;
+}
