@@ -2,6 +2,9 @@ import { BrushDef } from '../physics/brush';
 
 export interface SpawnDef { p: [number, number, number]; yaw: number; team?: 0 | 1 }
 
+/** A Battle Royale chest. Gold chests are rarer and hold better loot. */
+export interface ChestDef { x: number; y: number; z: number; gold?: boolean }
+
 export interface CheckpointDef { p: [number, number, number]; s: [number, number, number] }
 
 export interface TrialDef {
@@ -54,8 +57,10 @@ export interface MapDef {
   brushes: BrushDef[];
   spawns: SpawnDef[];
   royale?: {
-    chests: { x:number; y:number; z:number }[];
+    chests: ChestDef[];
     landmarks: [string,number,number][];
+    /** Half the width of the square arena in metres (the storm and minimap are scaled to it). */
+    half: number;
   };
   /** 1v1: one fixed spawn per side (otherwise team spawns are used). */
   duelSpawns?: [SpawnDef, SpawnDef];

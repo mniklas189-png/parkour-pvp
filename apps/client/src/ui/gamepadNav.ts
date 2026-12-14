@@ -24,7 +24,9 @@ export class MenuNavigator {
   }
 
   private focusables(): HTMLElement[] {
-    return Array.from(this.root.querySelectorAll<HTMLElement>('button, input, [data-nav]')).filter((el) => {
+    // An open crate sits on top of the shop: only its controls can take focus.
+    const scope = this.root.querySelector<HTMLElement>('.crate-overlay') ?? this.root;
+    return Array.from(scope.querySelectorAll<HTMLElement>('button, input, [data-nav]')).filter((el) => {
       const r = el.getBoundingClientRect();
       return r.width > 0 && r.height > 0 && !(el as HTMLButtonElement).disabled;
     });

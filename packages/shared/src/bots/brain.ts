@@ -31,6 +31,8 @@ export class BotBrain {
   private path: number[] = [];
   private pathIdx = 0;
   private replanT = 0;
+  /** Chests this bot could not find a route to. */
+  private skipChest = new Set<number>();
   private target = -1;
   private seenT = 0;
   private lastSeenPos = v3();
@@ -66,7 +68,7 @@ export class BotBrain {
   onKill(sim: GameSim) { if (this.tauntRand() < 0.4) this.tauntBy = sim.time + 3; }
 
   reset() {
-    this.path = []; this.pathIdx = 0; this.replanT = 0; this.target = -1; this.reactT = 0; this.stuckT = 0; this.jumpPhase = 0;
+    this.path = []; this.pathIdx = 0; this.replanT = 0; this.skipChest.clear(); this.target = -1; this.reactT = 0; this.stuckT = 0; this.jumpPhase = 0;
     this.aimYaw = NaN;
     this.tauntBy = this.tauntUntil = 0;
   }
@@ -119,7 +121,7 @@ export class BotBrain {
     let engaged = !!tgt && sim.time - this.seenT < 0.5;
 
     const escape = sim.cfg.mode === 'royale' && Math.hypot(mv.pos.x, mv.pos.z) > Math.max(2, stormAt(sim.timeLeft).radius - 14);
-    let lootGoal = -1;
+    let lootGoal = -1, goldGoal = -1;
     if (sim.map.royale && sim.cfg.mode === 'royale') {
       if (p.hp <= 90 && p.kits && p.healReady <= sim.time) cmd.buttons |= BTN.HEAL;
       const {chests} = sim.map.royale;
@@ -129,9 +131,17 @@ export class BotBrain {
         if (near.drop || near.chest >= 0) cmd.buttons |= BTN.USE;
         else if (unarmed && !escape) {
           let best = Infinity;
-          for (let i=0;i<chests.length;i++) if (!sim.opened[i]) {
+          for (let i=0;i<chests.length;i++) if (!sim.opened[i] && !this.skipChest.has(i)) {
             const c=chests[i], d=Math.hypot(c.x-mv.pos.x, c.z-mv.pos.z, 2*(c.y-mv.pos.y));
             if (d < best) { best=d; lootGoal=i; }
+          }
+        }
+        // Armed bots still make a run for a gold chest when one is within a minute's sprint.
+        if (lootGoal < 0 && !escape && !engaged) {
+          let best = 110;
+          for (let i=0;i<chests.length;i++) if (chests[i].gold && !sim.opened[i] && !this.skipChest.has(i)) {
+            const c=chests[i], d=Math.hypot(c.x-mv.pos.x, c.z-mv.pos.z, 2*(c.y-mv.pos.y));
+            if (d < best) { best=d; goldGoal=i; }
           }
         }
       }
@@ -155,6 +165,7 @@ export class BotBrain {
       let goal = -1;
       if (escape) goal = nearestNode(nav, v3(0,0,0));
       else if (lootGoal >= 0) goal = nearestNode(nav, sim.map.royale!.chests[lootGoal]);
+      else if (goldGoal >= 0) goal = nearestNode(nav, sim.map.royale!.chests[goldGoal]);
       else if (this.target >= 0 && !engaged) goal = nearestNode(nav, this.lastSeenPos);
       if (goal < 0) {
         // hunt the nearest enemy loosely, or roam
@@ -167,7 +178,10 @@ export class BotBrain {
         if (hunt && this.rand() < 0.55) goal = nearestNode(nav, hunt.mv.pos);
         else if (nav.count) goal = Math.floor(this.rand() * nav.count);
       }
-      const path = from >= 0 && goal >= 0 ? findPath(nav, from, goal) : null;
+      // Battle Royale arenas are several times larger, so let A* search the whole graph.
+      const path = from >= 0 && goal >= 0 ? findPath(nav, from, goal, Math.max(6000, nav.count), nav.count > 12000 ? 1.8 : 1) : null;
+      // A chest with no route is skipped from now on instead of leaving the bot stuck.
+      if (!path) { const bad = lootGoal >= 0 ? lootGoal : goldGoal; if (bad >= 0) this.skipChest.add(bad); }
       this.path = path ?? []; this.pathIdx = path && path.length > 1 ? 1 : 0;
     }
 

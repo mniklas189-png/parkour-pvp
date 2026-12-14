@@ -1,16 +1,17 @@
 import { caches } from './basins';
 import { BF } from '../physics/brush';
-import { ROYALE_MAP } from '../game/royale';
+import { ROYALE_MAP, ROYALE_HALF as H } from '../game/royale';
 import { B, box, clip, container, crate, pad, ramp, strip, tower, wall } from './kit';
-import { MapDef, SpawnDef } from './types';
+import { buildRing, Palette, RingPlan } from './districts';
+import { MapDef } from './types';
 
-// A snow bowl, 192 m across. The clock tower spans the last safe zone.
-const b: B = [box(0,-2,0,196,2,196,'snow')];
-const spawns: SpawnDef[] = [];
+// A snow valley, 392 m across. The clock tower in the middle spans the last safe zone, and twelve
+// districts wrap around the original 196 m core.
+const b: B = [box(0,-2,0,2*H+4,2,2*H+4,'snow')];
 for (const s of [-1,1]) {
-  b.push(clip(97*s,0,0,2,64,196),clip(0,0,97*s,196,64,2),
-    box(95*s,0,0,2,1.3,192,'concrete_dark'),box(0,0,95*s,188,1.3,2,'concrete_dark'),
-    strip(95*s,1.3,0,2,.07,192,'metal_yellow'),strip(0,1.3,95*s,188,.07,2,'metal_yellow'));
+  b.push(clip((H+1)*s,0,0,2,64,2*H+4),clip(0,0,(H+1)*s,2*H+4,64,2),
+    box((H-1)*s,0,0,2,1.3,2*H,'concrete_dark'),box(0,0,(H-1)*s,2*H-4,1.3,2,'concrete_dark'),
+    strip((H-1)*s,1.3,0,2,.07,2*H,'metal_yellow'),strip(0,1.3,(H-1)*s,2*H-4,.07,2,'metal_yellow'));
   // Cross-country tracks and a suspended concourse, with routes both over and under it.
   b.push(strip(0,.01,53*s,9,.01,82,'asphalt'),strip(52*s,.01,0,84,.01,8,'asphalt'),
     strip(0,.025,53*s,.22,.01,82,'paint_white'),strip(52*s,.025,0,84,.01,.22,'paint_white'),
@@ -25,8 +26,6 @@ for (const s of [-1,1]) {
       ...container(20*s,0,32*t,0,'container_blue'),crate(24*s,0,31*t,1.6),
       box(12*s,0,52*t,4,3,13,'reef'),box(42*s,0,8*t,10,2.1,3,'reef'),
       ...pad(29*s,0,34*t,18,[-9*s,-9*t]));
-    spawns.push({p:[84*s,0,18*t],yaw:90*s},{p:[18*s,0,84*t],yaw:t>0?0:180},
-      {p:[83*s,0,81*t],yaw:t>0?45*s:135*s});
   }
 }
 b.push(box(0,5.3,0,17,.7,17,'panel_white',BF.HANGING),box(0,6,0,5,7,5,'metal_dark'),
@@ -71,6 +70,20 @@ for (const s of [-1,1]) {
 }
 b.push(box(55,4.4,45,13,.6,6,'grate',BF.HANGING),box(55,4.4,62,13,.6,6,'grate',BF.HANGING));
 
+// Outer districts. Rotations differ so neighbours never look alike.
+const PALETTE: Palette = {
+  wall:'plaster_rust',wall2:'plaster_teal',trim:'trim',roof:'snow',windows:'window_warm',rock:'reef',deck:'metal_dark',accent:'metal_yellow',
+  containers:['container_red','container_blue','container_yellow','container_white'],
+};
+const PLAN: RingPlan[] = [
+  {template:'terrace',turn:0,name:'QUARRY'},{template:'ruins',turn:0,name:'CHAPEL'},{template:'depot',turn:0,name:'DEPOT'},
+  {template:'outpost',turn:90,name:'RANGER POST'},{template:'span',turn:0,name:'SKY SPAN'},{template:'fort',turn:0,name:'BASTION'},
+  {template:'terrace',turn:180,name:'SUMMIT'},{template:'outpost',turn:180,name:'WATCH'},{template:'depot',turn:90,name:'YARD'},
+  {template:'ruins',turn:90,name:'MONASTERY'},{template:'fort',turn:90,name:'CITADEL'},{template:'span',turn:90,name:'ICE BRIDGE'},
+];
+const ring = buildRing(PALETTE,PLAN,2087);
+b.push(...ring.brushes);
+
 // The same trunk positions drive collision and scenery.
 export const PINES: [number,number,number][] = [];
 for (const s of [-1,1]) for (const t of [-1,1]) {
@@ -80,10 +93,22 @@ for (const s of [-1,1]) for (const t of [-1,1]) {
     b.push(box(x*s,0,z*t,.85,height,.85,'wood',BF.INVISIBLE));
   }
 }
+// Forest between the districts.
+for (let n=0,tries=0;n<170 && tries<4000;tries++) {
+  const x=(ring.rand()*2-1)*(H-6), z=(ring.rand()*2-1)*(H-6);
+  if (Math.abs(x)<100 && Math.abs(z)<100 || !ring.free(x,z,2)) continue;
+  n++;
+  const height=7+Math.floor(ring.rand()*7);
+  PINES.push([x,z,height]);
+  ring.keepOut.push([x,z,2]);
+  b.push(box(x,0,z,.85,height,.85,'wood',BF.INVISIBLE));
+}
 export const CALDERA: MapDef = {
   id: ROYALE_MAP, name:'Caldera', tagline:'A frozen valley. Four districts. One survivor.',
-  spawns, brushes:b, modes:['royale'], killY:-20,
-  royale:{chests:caches(spawns, [[-53,0,-54],[-34,0,-34],[-50,0,-26],[25,0,-50],[60,0,-42],[51,0,-51],[-39,4.25,44],[-52,4.25,69],[-65,10.35,57],[55,0,55],[69,5,47],[41,5,72],[-30,0,-9],[30,0,9],[0,0,0],[0,6,13],[15,0,-34],[51,0,27],[-24,0,24],[-14,0,69],[44,0,-11],[-61,0,13],[5,0,-77],[-77,0,-12]]),landmarks:[["LODGE",-52,-53],["YARD",53,-53],["DOME",-54,56],["ICE",53,56]]},
+  spawns:ring.spawns, brushes:b, modes:['royale'], killY:-20,
+  royale:{half:H,chests:caches(ring.spawns, [[-53,0,-54],[-34,0,-34],[-50,0,-26],[25,0,-50],[51,0,-51],[-39,4.25,44],[-52,4.25,69],[55,0,55],[41,5,72],[-30,0,-9],[30,0,9],[15,0,-34],[51,0,27],[-24,0,24],[-14,0,69],[44,0,-11],[-61,0,13],[5,0,-77],[-77,0,-12],[0,6,13],...ring.chests],
+    [[0,0,0],[-65,10.35,57],[69,5,47],[60,0,-42],...ring.gold]),
+    landmarks:[["LODGE",-52,-53],["YARD",53,-53],["DOME",-54,56],["ICE",53,56],...ring.landmarks]},
   theme:{
     skyTop:'#2557aa',skyHorizon:'#ffdfbc',skyBottom:'#c0d3e2',fog:'#c0d4f4',fogNear:58,fogFar:315,
     sun:'#ffddb2',sunIntensity:2.55,sunDir:[.52,.68,-.46],hemiSky:'#c9deff',hemiGround:'#b2c7ee',hemiIntensity:1.2,

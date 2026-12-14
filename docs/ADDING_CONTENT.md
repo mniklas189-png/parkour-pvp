@@ -10,9 +10,13 @@
 4. Run `npm test`. The weapons suite sanity-checks the data and prints the TTK table, so check balance there.
 5. Bump `PROTOCOL_VERSION` (the weapon index is part of the wire format).
 
-## A weapon finish or character skin
+## A weapon finish, character skin or knife
 
-Add an entry to `FINISHES` or `SKINS` in `packages/shared/src/cosmetics.ts` (id, name, price, rarity, pattern, colours). Patterns (`solid`, `camo`, `digital`, `tiger`, `carbon`, `hex`, `fade`, `damascus`) are procedural GLSL in `apps/client/src/render/finish.ts`, so a new finish needs no textures. The server validates ids against these lists, so deploy the server too.
+Add an entry to `FINISHES`, `SKINS`, `FLUX_SKINS` (knife finishes) or `BLADE_MODELS` in `packages/shared/src/cosmetics.ts` (id, name, price, rarity, pattern, colours). Patterns (`solid`, `camo`, `digital`, `tiger`, `carbon`, `hex`, `fade`, `damascus`) are procedural GLSL in `apps/client/src/render/finish.ts`, so a new finish needs no textures. The server validates ids against these lists, so deploy the server too.
+
+To make an item **crate exclusive**, set `crate: 'supply' | 'prime' | 'apex'` (the lowest crate that can drop it). It is then never sold: `price()` in `apps/client/src/game/shop.ts` returns `Infinity` and the Catalog shows a "Win it" button instead of Buy. Keep a nominal `price` anyway, because a missing `crate` flag would otherwise make it free. Apex crates drop only exclusives. Odds, costs and duplicate refunds live in `packages/shared/src/crates.ts`, and `tests/unit/shop.test.ts` checks that every exclusive can be won and none can be bought.
+
+Wallet saves carry a `ver`. When a change must rewrite existing players' saves once (as the crate release did to loadouts), bump `WALLET_VERSION` and extend the migration in `load()`.
 
 ## The player character
 
@@ -31,6 +35,7 @@ The client adds the helmet, scarf and racing armour to the cached rig in `apps/c
 ## A new map
 1. Create `packages/shared/src/maps/<name>.ts` exporting a `MapDef`. Build it with the kit in `maps/kit.ts` (`box`, `ramp`, `wall` with openings, `stairs`, `tower`, `catwalk`, `container`, `pad`, `lamp`, `car`, `tree`, …). Positions are the footprint centre with `y` = bottom of the brush.
 2. Register it in `maps/index.ts`.
+   Battle Royale arenas are `ROYALE_HALF * 2` (392 m) wide. Build a hand-made core, then call `buildRing()` in `maps/districts.ts` with a palette and twelve district plans. It places the outer districts, chooses clear spawns and scatters cover. Gold chests are marked with `gold: true` (`caches(spawns, brown, gold)` in `maps/basins.ts`); the chest next to each spawn must stay brown.
 3. Provide `spawns` (with `team: 0 | 1` for TDM), an optional `trial` (ordered checkpoint volumes and medal times), `theme` (sky, fog, lighting and palette overrides), and `menuCam` (camera path for benchmarks and screenshots). For maps in the match picker, save a landscape preview to `apps/client/public/maps/<id>.webp`.
 4. Run `npm run validate:maps`. It flags floating brushes (mark intentional ones `BF.HANGING`), spawns inside geometry or without ground, too few team spawns, and areas bots can't reach.
 5. Brush flags: `DECOR` (render only), `NO_WALLRUN`, `JUMPPAD` (+`pad`, `padDir`), `BULLET_PASS`, `PLAYER_CLIP` + `INVISIBLE` (boundaries).

@@ -92,7 +92,8 @@ export function buildNavGraph(world: World, map: MapDef): NavGraph {
             continue;
           }
         }
-        if (dy > 0.5 && dy <= 3.2 && hd <= 3.2) {
+        // Short climbs may span a little more ground, so the top of a ramp links to the roof it serves.
+        if (dy > 0.5 && dy <= 3.2 && hd <= (dy <= 2.2 ? 3.7 : 3.2)) {
           // climb: rise above the ledge then move across
           // climb straight up then across; if a low parapet is in the way, try hopping over it
           for (const lift of [0.15, 1.15]) {
@@ -149,7 +150,8 @@ export function nearestNode(g: NavGraph, p: Vec3, maxDy = 2.5): number {
 }
 
 /** A* over the nav graph. Returns node indices from start to goal (inclusive) or null. */
-export function findPath(g: NavGraph, from: number, goal: number, maxIter = 6000): number[] | null {
+/** `weight` above 1 trades a little path length for far fewer expanded nodes (long routes on big maps). */
+export function findPath(g: NavGraph, from: number, goal: number, maxIter = 6000, weight = 1): number[] | null {
   if (from < 0 || goal < 0) return null;
   const n = g.count;
   const gScore = new Float32Array(n).fill(Infinity);
@@ -177,7 +179,7 @@ export function findPath(g: NavGraph, from: number, goal: number, maxIter = 6000
     }
     return top;
   };
-  const h = (i: number) => Math.hypot(g.x[i] - g.x[goal], g.y[i] - g.y[goal], g.z[i] - g.z[goal]);
+  const h = (i: number) => weight * Math.hypot(g.x[i] - g.x[goal], g.y[i] - g.y[goal], g.z[i] - g.z[goal]);
   gScore[from] = 0; push(from, h(from));
   let iter = 0;
   while (heap.length && iter++ < maxIter) {

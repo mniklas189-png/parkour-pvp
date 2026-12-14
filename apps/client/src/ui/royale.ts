@@ -1,5 +1,5 @@
 import { settings } from '../engine/settings';
-import { LootState, LootTarget, WeaponState, LOOT_TIERS, dropTier, BF, MapDef, Snapshot, Vec3, MAX_HEALTH, stormAt } from '@vr/shared';
+import { LootState, LootTarget, WeaponState, LOOT_TIERS, dropTier, BF, MapDef, Snapshot, ChestDef, MAX_HEALTH, stormAt } from '@vr/shared';
 import { h } from './dom';
 
 export class RoyaleHud {
@@ -8,7 +8,9 @@ export class RoyaleHud {
   private counter = h('b');
   private clock = h('span');
   private danger = h('div', { class:'br-danger' });
-  private chests: Vec3[] = [];
+  private chests: ChestDef[] = [];
+  /** Minimap pixels per metre. */
+  private k = 1;
   private opened: number[] = [];
   private drops: LootState['drops'] = [];
   private action = h('div', { class: 'br-action mono' });
@@ -21,15 +23,17 @@ export class RoyaleHud {
     this.root.className = 'br-hud hidden';
     if (!map.royale) return;
     this.chests = map.royale.chests;
+    const half = map.royale.half, k = this.k = 200 / half;
     this.opened = [];
     this.drops = [];
     this.action.textContent = this.kits.textContent = '';
     this.map.setAttribute('aria-label', map.name + ' safe zone');
     const c = this.terrain.getContext('2d')!;
-    c.setTransform(2,0,0,2,200,200);
+    c.setTransform(k,0,0,k,200,200);
     c.fillStyle='#192e43';
-    c.fillRect(-100,-100,200,200);
+    c.fillRect(-half,-half,2*half,2*half);
     c.fillStyle='#41596e';
+    // the hand-built core keeps its tracks
     if (map.id === 'caldera') { c.fillRect(-4,-96,8,192); c.fillRect(-96,-4,192,8); }
     for (const b of map.brushes) {
       if (b.p[1]<0 || (b.flags ?? 0) & (BF.DECOR | BF.INVISIBLE)) continue;
@@ -39,7 +43,7 @@ export class RoyaleHud {
       c.fillRect(-b.s[0]/2,-b.s[2]/2,b.s[0],b.s[2]);
       c.restore();
     }
-    c.font='bold 10px sans-serif'; c.textAlign='center'; c.lineWidth=2;
+    c.font=`bold ${10/k}px sans-serif`; c.textAlign='center'; c.lineWidth=2/k;
     for (const [label,x,z] of map.royale.landmarks) {
       c.strokeStyle='#0c243d'; c.fillStyle='#fff';
       c.strokeText(label,x,z); c.fillText(label,x,z);
@@ -52,14 +56,16 @@ export class RoyaleHud {
     const label = (key: 'heal'|'use') => device === 'pad' ? (key === 'use' ? 'R3' : 'D-PAD ↓') :
       device === 'touch' ? 'TAP OPEN' : settings.keys[key].replace(/^(Digit|Key)/,'');
     const {drop, chest} = near;
+    const gold = chest >= 0 && !!this.chests[chest]?.gold;
     const unarmed = ws.slots[0] === 'knife' && ws.slots[1] === 'knife';
     this.action.classList.toggle('near', chest >= 0 || !!drop);
     this.action.style.backgroundColor = drop ? LOOT_TIERS[dropTier(drop)].color : '';
     if (enabled && drop) {
       this.action.textContent = label('use')+'  ·  VIEW LOOT';
     } else {
-      this.action.textContent = !enabled ? '' : chest >= 0 ? (device==='touch' ? 'TAP OPEN CHEST' : label('use')+'  ·  OPEN CHEST') :
-        unarmed ? '◆  FIND A GOLD CHEST' : '';
+      const noun = gold ? 'GOLD CHEST' : 'CHEST';
+      this.action.textContent = !enabled ? '' : chest >= 0 ? (device==='touch' ? 'TAP OPEN '+noun : label('use')+'  ·  OPEN '+noun) :
+        unarmed ? '◆  FIND A CHEST' : '';
     }
     const bag = device==='touch' ? '' : '   ·   '+(device==='pad'?'D-PAD ←':settings.keys.inventory.replace(/^(Digit|Key)/,''))+' BAG';
     this.kits.textContent = enabled ? '✚  '+state.kits+'  /  3   ·   '+ (state.cooldown > 0 ? Math.ceil(state.cooldown)+'s' :
@@ -78,24 +84,28 @@ export class RoyaleHud {
     const c = this.map.getContext('2d')!;
     c.setTransform(1,0,0,1,0,0);
     c.drawImage(this.terrain,0,0);
-    c.setTransform(2,0,0,2,200,200);
-    c.beginPath(); c.rect(-100,-100,200,200); c.arc(0,0,zone.radius,0,Math.PI*2);
+    const k = this.k, half = 200/k;
+    c.setTransform(k,0,0,k,200,200);
+    c.beginPath(); c.rect(-half,-half,2*half,2*half); c.arc(0,0,zone.radius,0,Math.PI*2);
     c.fillStyle='#895bfa94'; c.fill('evenodd');
-    c.strokeStyle='#85ecff'; c.lineWidth=2;
+    c.strokeStyle='#85ecff'; c.lineWidth=2/k;
     c.beginPath(); c.arc(0,0,zone.radius,0,Math.PI*2); c.stroke();
-    c.strokeStyle='#fff'; c.lineWidth=1.5; c.setLineDash([4,3]);
+    c.strokeStyle='#fff'; c.lineWidth=1.5/k; c.setLineDash([4/k,3/k]);
     c.beginPath(); c.arc(0,0,zone.target,0,Math.PI*2); c.stroke(); c.setLineDash([]);
-    c.fillStyle='#ffcb4e'; c.strokeStyle='#251a14'; c.lineWidth=.9;
+    // Brown squares are everyday chests. Larger gold diamonds are the ones worth crossing the map for.
+    c.strokeStyle='#251a14'; c.lineWidth=.9/k;
     this.chests.forEach((p,i)=>{
       if (this.opened[i]) return;
-      c.save(); c.translate(p.x,p.z); c.rotate(.7854);
-      c.fillRect(-2,-2,4,4); c.strokeRect(-2,-2,4,4); c.restore();
+      const r = (p.gold ? 4.6 : 2.4)/k;
+      c.fillStyle = p.gold ? '#ffd23a' : '#b57a45';
+      c.save(); c.translate(p.x,p.z); c.rotate(p.gold ? .7854 : 0);
+      c.fillRect(-r,-r,2*r,2*r); c.strokeRect(-r,-r,2*r,2*r); c.restore();
     });
     for (const drop of this.drops) {
       c.fillStyle = drop.guns.length ? LOOT_TIERS[dropTier(drop)].color : '#55ffe0';
-      c.beginPath(); c.arc(drop.pos.x,drop.pos.z,2.8,0,Math.PI*2); c.fill(); c.stroke();
+      c.beginPath(); c.arc(drop.pos.x,drop.pos.z,3.2/k,0,Math.PI*2); c.fill(); c.stroke();
     }
-    c.translate(x,z); c.rotate(-yaw);
+    c.translate(x,z); c.rotate(-yaw); c.scale(2/k,2/k);
     c.beginPath(); c.moveTo(0,-10); c.lineTo(7,7); c.lineTo(0,4); c.lineTo(-7,7); c.closePath();
     c.strokeStyle='#181427'; c.lineWidth=3; c.stroke(); c.fillStyle='#ffbc42'; c.fill();
   }

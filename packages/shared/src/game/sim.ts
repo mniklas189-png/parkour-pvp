@@ -7,7 +7,7 @@ import { WEAPONS, WeaponId, MAX_HEALTH, REGEN_DELAY, REGEN_RATE } from '../weapo
 import { WeaponState, newWeaponState, tickWeapon, Shot, shotDamage, HitZone } from '../weapons/system';
 import { MapDef, SpawnDef } from '../maps/types';
 import { ROYALE_COUNTDOWN, ROYALE_SECONDS, stormAt } from './royale';
-import { nearbyLoot, exchangeGun, inReach, upgrades, LootChoice, rollLoot, knifeOnly, KIT_LIMIT, KIT_HEALTH, MAX_SHIELD, CHEST_SHIELD, LOOT_TIERS, LootDrop, rollTier, gunSlot, dropAt, takeSupplies } from './loot';
+import { nearbyLoot, exchangeGun, inReach, upgrades, LootChoice, rollLoot, knifeOnly, KIT_LIMIT, KIT_HEALTH, MAX_SHIELD, CHEST_SHIELD, LOOT_TIERS, LootDrop, rollTier, gunSlot, dropAt, takeSupplies, goldGuns, GOLD_KITS, GOLD_SHIELD } from './loot';
 import { rayVsPlayer } from './hitbox';
 import {
   MatchConfig, PlayerEntity, SimEvent, EvType, InputCmd, Snapshot, NetPlayer, RosterEntry, Phase,
@@ -98,6 +98,15 @@ export function spawnYaw(world: World, s: SpawnDef): number {
 
 export interface AddPlayerOpts { isBot?: boolean; isDummy?: boolean; team?: 0 | 1; loadout?: [WeaponId, WeaponId]; cos?: Cosmetics }
 
+// Maps never change, so every match on a map shares one navigation graph. The Battle Royale
+// arenas are large enough that building it takes a noticeable fraction of a second.
+const navCache = new Map<string, NavGraph>();
+export function navFor(world: World, map: MapDef): NavGraph {
+  let nav = navCache.get(map.id);
+  if (!nav) navCache.set(map.id, nav = buildNavGraph(world, map));
+  return nav;
+}
+
 export class GameSim {
   readonly world: World;
   readonly map: MapDef;
@@ -178,7 +187,7 @@ export class GameSim {
   private duelists() { return [...this.players.values()].filter((p) => !p.isDummy); }
 
   get navGraph(): NavGraph {
-    if (!this.nav) this.nav = buildNavGraph(this.world, this.map);
+    if (!this.nav) this.nav = navFor(this.world, this.map);
     return this.nav;
   }
 
@@ -214,6 +223,8 @@ export class GameSim {
   }
 
   addBot(): PlayerEntity {
+    // Build (or fetch) the navigation graph now, before the match starts. Big arenas take a moment.
+    void this.navGraph;
     const used = new Set([...this.players.values()].map((p) => p.name));
     const name = BOT_NAMES.find((n) => !used.has(n)) ?? `Bot ${this.nextId}`;
     const prim: WeaponId[] = ['kestrel', 'halberd', 'wisp', 'breaker', 'kestrel', 'wisp', 'longbow', 'vandal', 'talon'];
@@ -409,9 +420,14 @@ export class GameSim {
         let source = drop;
         if (chest >= 0) {
           this.opened[chest] = p.id;
-          const id = rollLoot(p.ws);
-          source = {uid:this.nextDropId++,owner:0,pos:this.map.royale.chests[chest],
-            guns:[{id,tier:rollTier(),ammo:WEAPONS[id].mag}], kits:1, shield:CHEST_SHIELD};
+          const {x,y,z,gold} = this.map.royale.chests[chest], spot = {x,y,z};
+          if (gold) {
+            source = {uid:this.nextDropId++,owner:0,pos:spot,guns:goldGuns(p.ws), kits:GOLD_KITS, shield:GOLD_SHIELD};
+          } else {
+            const id = rollLoot(p.ws);
+            source = {uid:this.nextDropId++,owner:0,pos:spot,
+              guns:[{id,tier:rollTier(),ammo:WEAPONS[id].mag}], kits:1, shield:CHEST_SHIELD};
+          }
           this.drops.push(source);
         }
         if (source) {

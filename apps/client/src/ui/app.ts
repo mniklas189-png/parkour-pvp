@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import {
   sanitizeName, ROYALE_MAP, ROYALE_SECONDS, ROYALE_MAX, MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, MapDef, BotSkill,
-  FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS, EMOTES, FLUX_SKINS, BLADE_MODELS, bladeModel, bladeFinish,
+  FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS, EMOTES, FLUX_SKINS, BLADE_MODELS, bladeModel, bladeFinish, CrateId,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
@@ -23,8 +23,9 @@ import { profile, level, trialPR } from '../game/profile';
 import { FrameProfiler } from '../engine/bench';
 import { preloadWeapons } from '../render/models';
 import { emoteIcon } from './emoteIcons';
-import { wallet, ownedLoadout, equipBlade, equipEmote, onWallet, owns, buy, price, equipFinish, equipSkin, equippedFinish, weaponUnlocked, ItemKind } from '../game/shop';
+import { wallet, ownedLoadout, equipBlade, equipEmote, onWallet, owns, buy, price, equipFinish, equipSkin, equippedFinish, weaponUnlocked, ItemKind, clearResetNotice } from '../game/shop';
 import { finishSwatch } from '../render/finish';
+import { storefront, openCrateOverlay, crateLabel, itemArt, StoreHooks } from './store';
 
 const VERSION = '2.0.0';
 const LINUX_FIREFOX = /firefox/i.test(navigator.userAgent) && /linux/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent);
@@ -119,11 +120,14 @@ export class App {
       else this.ui.querySelectorAll('.chip .cr, .shop-cr b').forEach(el => { el.textContent = wallet.credits.toLocaleString(); });
     });
     window.addEventListener('storage', e => {
-      if (e.key === 'vr.shop.v1' && this.stack.at(-1) === this.shopMenu) { this.shopConfirm = null; this.render(); }
+      if (e.key === 'vr.shop.v1' && this.stack.at(-1) === this.catalogMenu) { this.shopConfirm = null; this.render(); }
     });
     this.nav = new MenuNavigator(uiRoot);
     this.applyUiScale();
     this.nav.onBack = () => {
+      // B closes an open crate (once it has finished opening) instead of leaving the shop behind it.
+      const crate = document.querySelector('.crate-overlay');
+      if (crate) { crate.querySelector<HTMLElement>('[data-id=crate-close], [data-id=crate-done]')?.click(); return; }
       if (this.inventory) this.closeInventory();
       else if (this.connecting) this.connecting.abort();
       else this.back();
@@ -205,6 +209,11 @@ export class App {
     // deep link: ?room=CODE joins a private match
     const room = new URLSearchParams(location.search).get('room');
     this.go(this.mainMenu);
+    if (wallet.resetRefund !== undefined) {
+      const refund = wallet.resetRefund;
+      clearResetNotice();
+      this.toast('Loadouts were reset to Kestrel, P9 and the Flux knife. Unlock the rest in the shop.' + (refund ? ` ${refund.toLocaleString()} CR refunded for your guns.` : ''), 9000);
+    }
     try { localStorage.setItem('vr.check', '1'); localStorage.removeItem('vr.check'); }
     catch { this.toast('Browser storage unavailable. Changes will only last for this session.', 8000); }
     if (room) this.startOnline({ kind: 'join', code: room.toUpperCase() });
@@ -392,7 +401,7 @@ export class App {
         tile('06', 'Quick Match', 'Jump into the busiest public lobby.', ICONS.play, 'PUBLIC', () => this.startOnline({ kind: 'quick' })),
         tile('07', 'Quick 1v1', 'Find a real opponent. Explore the arena while you wait. First to five rounds wins.', ICONS.duel, 'UNRANKED', () => this.startOnline({ kind: 'quick', mode: 'duel' })),
         tile('08', 'Server Browser', 'Pick a public room by mode and map.', ICONS.globe, 'BROWSE', () => this.go(this.browserMenu)),
-        tile('09', 'Battle Royale', 'Loot gold chests and outrun the storm. Play solo, online or by code.', ICONS.target, 'UP TO 12 · ONE LIFE', () => this.go(this.royaleMenu)),
+        tile('09', 'Battle Royale', 'Crack brown and gold chests across a 392 m map and outrun the storm. Solo, online or by code.', ICONS.target, 'UP TO 12 · ONE LIFE', () => this.go(this.royaleMenu)),
         tile('10', 'Private Match', 'Create a room and share the code with friends.', ICONS.copy, 'ROOM CODES', () => this.go(this.privateMenu)),
       ),
     );
@@ -528,9 +537,9 @@ export class App {
     return this.sub('Battle Royale', 'Play / Battle Royale',
       h('div', { class: 'br-setup' },
         h('div', { class: 'br-cover', style: this.mapCover(map.id) },
-          h('span', { class: 'mono' }, '12 RUNNERS   /   1 LIFE   /   192 × 192 M'),
+          h('span', { class: 'mono' }, `12 RUNNERS   /   1 LIFE   /   ${map.royale!.half * 2} × ${map.royale!.half * 2} M`),
           h('b', null, map.name),
-          h('p', null, 'Open chests for a medkit and 50 shield. Choose guns from chests and fallen runners in your inventory. Found gear lasts one match.'),
+          h('p', null, 'Brown chests hold a gun, a medkit and 50 shield. Rare gold chests hold two guns that are Rare or better, two medkits and a full shield. Choose guns from chests and fallen runners in your inventory. Found gear lasts one match.'),
           h('div',{class:'br-maps'},Object.values(MAPS).filter(m => m.royale).map(m =>
             h('button',{style:this.mapCover(m.id),'aria-pressed':String(m.id===map.id),onclick:()=>{
               this.brSetup.mapId=m.id;
@@ -666,16 +675,14 @@ export class App {
       const focusId = (document.activeElement as HTMLElement | null)?.dataset?.id;
       clear(tabsEl);
       tabsEl.append(...([['Primary', 0], ['Sidearm', 1]] as [string, 0 | 1][]).map(([label, sv]) => h('button', { class: `btn small${slot === sv ? ' primary' : ''}`, onclick: () => { if (this.loadoutSlot === sv) return; this.loadoutSlot = sv; this.loadoutView = null; update(true); } }, label)));
-      tabsEl.append(h('button', { class: 'btn small', onclick: () => {
-        this.shopTab = 'knife'; this.shopSel = equippedFinish('knife'); this.shopConfirm = null; this.go(this.shopMenu);
-      } }, 'Knife skins'));
+      tabsEl.append(h('button', { class: 'btn small', onclick: () => this.openCatalog('blade', wallet.blade) }, 'Knife'));
       clear(listEl);
       for (const id of list) {
         const w = WEAPONS[id];
         const equipped = settings.loadout[slot] === id;
         const locked = !weaponUnlocked(id);
         const el = h('button', { class: `wcard${equipped ? ' sel' : ''}${locked ? ' locked' : ''}`, 'data-id': id, onclick: () => {
-          if (locked) { this.shopTab = 'weapon'; this.shopSel = id; this.go(this.shopMenu); return; }
+          if (locked) { this.openCatalog('weapon', id); return; }
           settings.loadout[slot] = id; saveSettings(); this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]); audio.play('switch', 1);
           this.loadoutView = null; showView(id); update();
         } },
@@ -693,7 +700,12 @@ export class App {
     };
     update(true);
     const pv = h('div', { class: 'wpreview' }, h('div', { class: 'hint' }, 'DRAG TO ROTATE'));
+    const slotChip = (label: string, name: string) => h('div', { class: 'ls-chip' }, h('small', { class: 'mono' }, label), h('b', null, name));
+    const summary = h('div', { class: 'loadout-sum', 'aria-label': 'Equipped loadout' },
+      slotChip('PRIMARY', WEAPONS[settings.loadout[0] as WeaponId].name), slotChip('SIDEARM', WEAPONS[settings.loadout[1] as WeaponId].name), slotChip('KNIFE', bladeModel(wallet.blade).name),
+      h('span', { class: 'mono dim' }, 'ONE OF EACH. EVERYTHING ELSE IS UNLOCKED IN THE SHOP.'));
     const el = this.sub('Loadout', this.session ? 'Pause / Loadout — applies on next respawn' : 'Main / Loadout',
+      summary,
       h('div', { class: 'loadout' },
         h('div', { style: 'display:flex;flex-direction:column;min-height:0' }, tabsEl, listEl),
         h('div', { class: 'wdetail' }, pv, detail)));
@@ -729,7 +741,7 @@ export class App {
         style: `background:${f.id === 'factory' ? 'linear-gradient(135deg,#42464d,#2e3136)' : finishSwatch(f)}`,
         onclick: (e: Event) => { e.stopPropagation(); equipFinish(id, f.id); audio.play('ui_click', 1, 1, 'ui'); onPick(); },
       })),
-      h('button', { class: 'fin-more', onclick: () => { this.shopTab = 'finish'; this.shopSel = null; this.shopWeapon = id; this.go(this.shopMenu); } }, '+ SHOP')));
+      h('button', { class: 'fin-more', onclick: () => { this.shopWeapon = id; this.openCatalog('finish'); } }, '+ SHOP')));
   }
 
   private openCredits() {
@@ -749,17 +761,38 @@ export class App {
           card('1v1 Duel', [['Finish match', 40], ['Each kill', 5], ['Each round won', 25], ['Win bonus', 150]]),
           card('Time Trials', [['Finish a run', 30], ['Personal best bonus', 60]])),
         h('p', null, 'Your first run sets a personal best. Credits, unlocks and settings stay in this browser on this device. Clearing site data removes them.'),
-        h('button', { class: 'btn primary', onclick: () => this.stack.at(-2) === this.shopMenu ? this.back() : this.replace(this.shopMenu) }, 'Open shop')));
+        h('button', { class: 'btn primary', onclick: () => this.stack.at(-2) === this.shopMenu || this.stack.at(-2) === this.catalogMenu ? this.back() : this.replace(this.shopMenu) }, 'Open shop')));
   }
 
-  // ---- shop
+  // ---- shop: a storefront with today's gift, offers and crates, and the full catalog behind it
+  private readonly storeHooks: StoreHooks = {
+    catalog: (kind, id) => this.openCatalog(kind, id),
+    toast: (msg) => this.toast(msg),
+    changed: () => this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]),
+    sounds: (root) => this.uiSounds(root),
+    mount: () => this.ui,
+    focus: (el) => { el.focus(); if (this.input.device === 'pad') this.nav.focus(el); },
+  };
+  private shopMenu(): HTMLElement {
+    return this.sub('Shop', 'Main / Shop', storefront(this.storeHooks));
+  }
+
+  /** Jump straight to an item in the catalog (from crates, offers, the loadout screen). */
+  private openCatalog(kind: ItemKind, id?: string) {
+    this.shopConfirm = null;
+    if (kind === 'blade') { this.shopTab = 'knife'; this.shopBlade = id ?? null; this.shopSel = equippedFinish('knife'); }
+    else { this.shopTab = kind; this.shopBlade = null; this.shopSel = id ?? null; }
+    if (this.stack.at(-1) === this.catalogMenu) this.render(); else this.go(this.catalogMenu);
+  }
+
   private shopTab: ItemKind = 'weapon';
   private shopSel: string | null = null;
+  private shopBlade: string | null = null;
   private shopWeapon: WeaponId = 'kestrel';
   private shopConfirm: string | null = null;
-  private shopMenu(): HTMLElement {
+  private catalogMenu(): HTMLElement {
     // Built once: tabs, list and details update in place, the 3D preview only swaps its model.
-    type Item = { id: string; name: string; sub: string; rarity: string; blurb: string; swatch?: string; thumb?: string };
+    type Item = { id: string; name: string; sub: string; rarity: string; blurb: string; swatch?: string; thumb?: string; crate?: CrateId };
     const tabsEl = h('div', { class: 'slot-tabs' });
     const listEl = h('div', { class: 'wlist' });
     const detailEl = h('div');
@@ -767,10 +800,10 @@ export class App {
     let shown = '';
     const showPreview = () => {
       const tab = this.shopTab, id = this.shopSel ?? '';
-      const key = `${tab}|${id}|${tab === 'finish' ? this.shopWeapon : tab === 'knife' ? wallet.blade : ''}`;
+      const key = `${tab}|${id}|${tab === 'finish' ? this.shopWeapon : tab === 'knife' ? this.shopBlade ?? wallet.blade : ''}`;
       if (!this.preview || key === shown) return;
       shown = key;
-      if (tab === 'knife') this.preview.show('knife', id);
+      if (tab === 'knife') this.preview.show('knife', id, this.shopBlade ?? wallet.blade);
       else if (tab === 'emote') this.preview.showEmote(id);
       else if (tab === 'skin') this.preview.showCharacter(id);
       else if (tab === 'finish') this.preview.show(this.shopWeapon, id);
@@ -779,22 +812,23 @@ export class App {
     const itemsFor = (tab: ItemKind): Item[] => tab === 'weapon'
       ? (Object.keys(WEAPON_PRICES) as WeaponId[]).map((id) => ({ id, name: WEAPONS[id].name, sub: `${WEAPONS[id].cls} · ${WEAPONS[id].slot === 'primary' ? 'PRIMARY' : 'SIDEARM'}`, rarity: 'epic', blurb: WEAPONS[id].blurb, thumb: `${import.meta.env.BASE_URL}models/thumbs/${id}.webp` }))
       : tab === 'finish'
-        ? FINISHES.filter((f) => f.id !== 'factory').map((f) => ({ id: f.id, name: f.name, sub: f.full ? 'FULL FINISH' : 'WEAPON FINISH', rarity: f.rarity, blurb: f.full ? 'Covers the whole weapon, metal parts included. Buy once, apply to any weapon.' : 'Paints the furniture and receiver. Buy once, apply to any weapon.', swatch: finishSwatch(f) }))
+        ? FINISHES.filter((f) => f.id !== 'factory').map((f) => ({ id: f.id, name: f.name, sub: f.full ? 'FULL FINISH' : 'WEAPON FINISH', rarity: f.rarity, crate: f.crate, blurb: f.full ? 'Covers the whole weapon, metal parts included. Buy once, apply to any weapon.' : 'Paints the furniture and receiver. Buy once, apply to any weapon.', swatch: finishSwatch(f) }))
         : tab === 'knife'
-          ? FLUX_SKINS.map(s => bladeFinish(wallet.blade,s.id)).map(s => ({ ...s, sub: bladeModel(wallet.blade).name.toUpperCase() + ' KNIFE', swatch: s.id === 'prism'
+          ? FLUX_SKINS.map(s => bladeFinish(this.shopBlade ?? wallet.blade,s.id)).map(s => ({ ...s, sub: bladeModel(this.shopBlade ?? wallet.blade).name.toUpperCase() + ' KNIFE', swatch: s.id === 'prism'
             ? 'linear-gradient(90deg,#ffdf40,#ff337a,#8431ff,#45eaff)' : 'linear-gradient(90deg,' + s.colors.join(',') + ')' }))
         : tab === 'emote'
           ? [...EMOTES.filter(e => e.price), ...EMOTES.filter(e => !e.price)].map(e => ({
               id: e.id, name: e.name, sub: e.price ? 'DANCE' : 'EMOTE', rarity: e.price ? 'epic' : 'common',
               blurb: e.blurb ?? 'Included with your runner. Pick a slot to place it on your wheel.',
             }))
-        : SKINS.map((s) => ({ id: s.id, name: s.name, sub: 'CHARACTER', rarity: s.rarity, blurb: s.blurb, swatch: s.pattern ? finishSwatch({ pattern: s.pattern, colors: s.patternColors ?? [s.armor] }) : `linear-gradient(135deg, ${s.armor} 0 55%, ${s.armorDark} 55% 78%, ${s.suit} 78%)` }));
+        : SKINS.map((s) => ({ id: s.id, name: s.name, sub: 'CHARACTER', rarity: s.rarity, crate: s.crate, blurb: s.blurb, swatch: s.pattern ? finishSwatch({ pattern: s.pattern, colors: s.patternColors ?? [s.armor] }) : `linear-gradient(135deg, ${s.armor} 0 55%, ${s.armorDark} 55% 78%, ${s.suit} 78%)` }));
     const update = (resetScroll = false) => {
       const tab = this.shopTab;
       const items = itemsFor(tab);
       const sel = items.find((i) => i.id === (this.shopSel ?? (tab === 'knife' ? equippedFinish('knife') : ''))) ?? items[0];
       this.shopSel = sel.id;
       const ownedSel = owns(tab, sel.id);
+      const bladeView = this.shopBlade ?? wallet.blade;
       const st = resetScroll ? 0 : listEl.scrollTop, stx = resetScroll ? 0 : listEl.scrollLeft;
       const focusId = (document.activeElement as HTMLElement | null)?.dataset?.id;
       const state = (it: Item) => {
@@ -803,37 +837,39 @@ export class App {
         if (tab === 'skin' && wallet.skin === it.id) return 'EQUIPPED';
         if (tab === 'finish' && equippedFinish(this.shopWeapon) === it.id) return `ON ${WEAPONS[this.shopWeapon].name}`;
         if (tab === 'weapon' && owns(tab, it.id) && settings.loadout.includes(it.id)) return 'EQUIPPED';
-        return owns(tab, it.id) ? 'OWNED' : `${price(tab, it.id).toLocaleString()} CR`;
+        if (owns(tab, it.id)) return 'OWNED';
+        return it.crate ? `CRATE · ${it.crate.toUpperCase()}` : `${price(tab, it.id).toLocaleString()} CR`;
       };
       // tabs + credits
       clear(tabsEl);
       tabsEl.append(
-        ...([['weapon', 'Weapons'], ['finish', 'Finishes'], ['knife', 'Knives'], ['skin', 'Characters'], ['emote', 'Emotes']] as [ItemKind, string][]).map(([k, label]) => h('button', { class: `btn small${tab === k ? ' primary' : ''}`, onclick: () => { if (this.shopTab === k) return; this.shopTab = k; this.shopSel = null; this.shopConfirm = null; update(true); } }, label)),
+        ...([['weapon', 'Weapons'], ['finish', 'Finishes'], ['knife', 'Knives'], ['skin', 'Characters'], ['emote', 'Emotes']] as [ItemKind, string][]).map(([k, label]) => h('button', { class: `btn small${tab === k ? ' primary' : ''}`, onclick: () => { if (this.shopTab === k) return; this.shopTab = k; this.shopSel = null; this.shopBlade = null; this.shopConfirm = null; update(true); } }, label)),
         h('div', { class: 'spacer' }),
         h('button', { class: 'shop-cr', 'aria-label': 'How to earn credits', onclick: () => this.openCredits() }, h('span', null, 'CREDITS'), h('b', { class: 'mono' }, wallet.credits.toLocaleString())));
       // list
       clear(listEl);
       if (tab === 'knife') {
         for (const model of BLADE_MODELS) {
-          const equipped = model.id === wallet.blade;
+          const equipped = model.id === wallet.blade, have = owns('blade', model.id), viewing = model.id === bladeView;
           listEl.appendChild(h('button', {
-            class:'wcard blade-card' + (equipped ? ' sel' : ''),
-            'data-id':'blade-' + model.id, 'aria-pressed':String(equipped),
+            class:'wcard blade-card' + (viewing ? ' sel' : '') + (have ? ' owned' : ''), style:`--rar:${RARITY_COLOR[model.rarity]}`,
+            'data-id':'blade-' + model.id, 'aria-pressed':String(viewing),
             onclick:()=>{
-              equipBlade(model.id);
+              this.shopBlade = model.id;
               this.shopConfirm = null;
               audio.play('ui_click',1,1,'ui');
-              this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]);
+              if (have) { equipBlade(model.id); this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]); }
               update();
             },
-          },h('img',{src:import.meta.env.BASE_URL+'models/blades/'+model.id+'.webp',alt:'',draggable:false}),
-            h('div',null,h('div',{class:'wc-cls'},model.style),
+          },itemArt('blade',model.id,'shop-sw shop-thumb',{shape:'wide'}),
+            h('div',null,h('div',{class:'wc-cls',style:'color:var(--rar)'},`${model.rarity.toUpperCase()} · ${model.style}`),
               h('div',{class:'wc-name'},model.name),
-              h('div',{class:'wc-eq'},equipped ? 'EQUIPPED' : 'EQUIP · FREE'))));
+              h('div',{class:`wc-eq${have ? '' : ' price'}`},equipped ? 'EQUIPPED' : have ? 'OWNED · CLICK TO EQUIP' : model.crate ? `CRATE · ${model.crate.toUpperCase()}` : `${model.price.toLocaleString()} CR`))));
         }
       } else {
         for (const it of items) listEl.appendChild(h('button', { class: `wcard shop-card${it.id === sel.id ? ' sel' : ''}${owns(tab, it.id) ? ' owned' : ''}`, 'data-id': it.id, style: `--rar:${RARITY_COLOR[it.rarity]}`, onclick: () => { if (this.shopSel === it.id) return; this.shopSel = it.id; this.shopConfirm = null; audio.play('ui_click', 1, 1, 'ui'); update(); } },
-          tab === 'emote' ? h('i', { class: 'shop-sw shop-gesture', innerHTML: emoteIcon(it.id) }) : it.thumb ? h('img', { src: it.thumb, alt: it.name, draggable: false }) : h('i', { class: 'shop-sw', style: `background:${it.swatch}` }),
+          tab === 'emote' ? h('i', { class: 'shop-sw shop-gesture', innerHTML: emoteIcon(it.id) }) : it.thumb ? h('img', { src: it.thumb, alt: it.name, draggable: false })
+            : itemArt(tab, it.id, 'shop-sw shop-thumb', { shape: 'wide', weapon: this.shopWeapon, blade: bladeView }),
           h('div', null, h('div', { class: 'wc-cls', style: 'color:var(--rar)' }, `${it.rarity.toUpperCase()} · ${it.sub}`), h('div', { class: 'wc-name' }, it.name), h('div', { class: `wc-eq${owns(tab, it.id) ? '' : ' price'}` }, state(it)))));
       }
       listEl.scrollTop = st; listEl.scrollLeft = stx;
@@ -841,7 +877,10 @@ export class App {
       const p = price(tab, sel.id);
       const actions: HTMLElement[] = [];
       const equipLoadout = () => this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]);
-      if (!ownedSel) {
+      if (!ownedSel && sel.crate) {
+        const crate = sel.crate;
+        actions.push(h('button', { class: 'btn primary', 'data-id': 'goto-crate', onclick: () => openCrateOverlay(crate, this.storeHooks, () => update()) }, `Win it in ${crateLabel(crate).toLowerCase().replace(/^./, c => c.toUpperCase())}s`));
+      } else if (!ownedSel) {
         const can = wallet.credits >= p;
         const confirming = this.shopConfirm === sel.id;
         actions.push(h('button', { class: `btn primary${can ? '' : ' disabled'}`, 'data-id': 'buy', disabled: !can, onclick: () => {
@@ -879,8 +918,21 @@ export class App {
         const slotIx = WEAPONS[w].slot === 'primary' ? 0 : 1;
         actions.push(settings.loadout[slotIx] === w ? h('span', { class: 'mono dim' }, 'EQUIPPED') : h('button', { class: 'btn primary', 'data-id': 'equip', onclick: () => { settings.loadout[slotIx] = w; saveSettings(); equipLoadout(); update(); } }, `Equip as ${slotIx === 0 ? 'primary' : 'sidearm'}`));
       }
+      const view = bladeModel(bladeView);
+      const modelRow = tab === 'knife' && !owns('blade', view.id) ? h('div', { class: 'shop-wrow blade-buy' },
+        h('label', null, 'KNIFE  /  ' + view.name.toUpperCase()),
+        view.crate
+          ? h('button', { class: 'btn', 'data-id': 'blade-crate', onclick: () => openCrateOverlay(view.crate!, this.storeHooks, () => update()) }, `Crate exclusive · ${crateLabel(view.crate)}`)
+          : (() => {
+            const can = wallet.credits >= view.price, confirming = this.shopConfirm === 'blade:' + view.id;
+            return h('button', { class: `btn primary${can ? '' : ' disabled'}`, disabled: !can, 'data-id': 'buy-blade', onclick: () => {
+              if (!confirming) { this.shopConfirm = 'blade:' + view.id; update(); return; }
+              if (buy('blade', view.id)) { equipBlade(view.id); audio.play('kill', 0.7, 1.2, 'ui'); this.toast(`${view.name} unlocked`); equipLoadout(); }
+              this.shopConfirm = null; update();
+            }, innerHTML: `${ICONS.cart}<span>${can ? (confirming ? `Confirm · ${view.price.toLocaleString()} CR` : `Buy knife · ${view.price.toLocaleString()} CR`) : `Need ${(view.price - wallet.credits).toLocaleString()} more CR`}</span>` });
+          })()) : null;
       const bladeRow = tab === 'knife' ? h('div', { class: 'shop-wrow' },
-        h('label', null, 'FINISH  /  '+bladeModel(wallet.blade).name.toUpperCase()),
+        h('label', null, 'FINISH  /  '+view.name.toUpperCase()),
         h('div',{class:'blade-finishes'},...items.map(it=>h('button',{
           class:'flux-swatch', 'data-id':it.id,'aria-label':it.name+' · '+state(it),
           'aria-pressed':String(it.id===sel.id),title:it.name+' · '+state(it),
@@ -888,13 +940,15 @@ export class App {
             this.shopSel=it.id; this.shopConfirm=null;
             audio.play('ui_click',1,1,'ui'); update();
           }
-        },h('i'), h('small',null,owns(tab,it.id) ? (equippedFinish('knife')===it.id ? 'EQUIPPED' : it.name.split(' ')[0]) : price(tab,it.id)+' CR'))))) : null;
+        },itemArt('knife',it.id,'flux-art',{shape:'wide',blade:bladeView}),h('i'), h('small',null,owns(tab,it.id) ? (equippedFinish('knife')===it.id ? 'EQUIPPED' : it.name.split(' ')[0]) : it.crate ? 'CRATE' : price(tab,it.id)+' CR'))))) : null;
       const weaponRow = tab === 'finish' ? h('div', { class: 'shop-wrow' }, h('label', null, 'PREVIEW ON'),
         h('div', { class: 'seg' }, ...WEAPON_IDS.filter(w => w !== 'knife' && weaponUnlocked(w)).map((w) => h('button', { class: w === this.shopWeapon ? 'on' : '', 'data-id': 'w-' + w, onclick: () => { if (this.shopWeapon === w) return; this.shopWeapon = w; update(); } }, WEAPONS[w].name.replace(' SIDEARM', ''))))) : null;
       clear(detailEl);
       detailEl.append(
         h('div', { class: 'wd-head' }, h('div', { class: 'wd-name' }, sel.name), h('div', { class: 'wd-cls', style: `color:${RARITY_COLOR[sel.rarity]}` }, `${sel.rarity.toUpperCase()} · ${sel.sub}`)),
         h('div', { class: 'wd-blurb' }, sel.blurb),
+        ...(sel.crate && !ownedSel ? [h('div', { class: 'wd-note mono' }, `CRATE EXCLUSIVE  ·  FOUND IN ${crateLabel(sel.crate)}S${sel.crate === 'apex' ? '' : ' AND ABOVE'}`)] : []),
+        ...(modelRow ? [modelRow] : []),
         ...(bladeRow ? [bladeRow] : []),
         ...(weaponRow ? [weaponRow] : []),
         h('div', { class: 'row', style: 'margin-top:14px' }, ...actions),
@@ -904,7 +958,7 @@ export class App {
       showPreview();
     };
     update(true);
-    const el = this.sub('Shop', this.session ? 'Pause / Shop' : 'Main / Shop',
+    const el = this.sub('Catalog', this.session ? 'Pause / Shop / Catalog' : 'Main / Shop / Catalog',
       h('div', { class: 'loadout shop' },
         h('div', { style: 'display:flex;flex-direction:column;min-height:0' }, tabsEl, listEl),
         h('div', { class: 'wdetail' }, pv, detailEl)));

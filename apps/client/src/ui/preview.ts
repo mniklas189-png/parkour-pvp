@@ -142,20 +142,20 @@ export class WeaponPreview {
     this.holder.add(wrap);
   }
 
-  async show(id: WeaponId, finish?: string) {
+  async show(id: WeaponId, finish?: string, blade = wallet.blade) {
     const token = ++this.showToken;
     const src = await loadWeapon(id);
     if (!this.alive || token !== this.showToken) return;
     this.clearDance();
     if (this.model) this.holder.remove(this.model);
     const m = src.clone(true);
-    if (id === 'knife') applyBlade(m, wallet.blade);
+    if (id === 'knife') applyBlade(m, blade);
     applyWeaponFinish(m, id, finish ?? equippedFinish(id));
     m.getObjectByName('arm_r')?.removeFromParent();
     m.getObjectByName('arm_l')?.removeFromParent();
     if (id === 'knife') {
       // Present the broad face across the turntable, clear of the zoom limits.
-      const hook = wallet.blade === 'raven' || wallet.blade === 'crescent';
+      const hook = blade === 'raven' || blade === 'crescent';
       m.getObjectByName('body')!.rotation.set(0, hook ? Math.PI : 0, hook ? 1.66 : -1.2, 'YXZ');
       this.yaw = -.32; this.vel = 0;
     }

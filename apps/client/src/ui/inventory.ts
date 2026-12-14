@@ -17,7 +17,7 @@ function item(id:WeaponId, slot:number, tier:number, ammo:number, action:string,
     h('div',null,h('small',null,slotNames[slot],rank?'  /  '+rank.name:''),
       h('b',null,title),
       h('span',null,rank ? ammo+' / '+WEAPONS[id].mag+'   ·   '+(rank.bonus?'+'+rank.bonus+'% damage':'Base damage')
-        : empty ? 'Find a gold chest' : '+17% speed')),
+        : empty ? 'Find a chest' : '+17% speed')),
     h('strong',null,action));
 }
 
@@ -69,6 +69,6 @@ export class Inventory {
       }
     }
     if (!this.nearby.children.length) this.nearby.append(h('div',{class:'inv-empty'},
-      h('b',null,'No loot in reach'), h('span',null,'Open a gold chest or move closer to a glowing pack.')));
+      h('b',null,'No loot in reach'), h('span',null,'Open a chest or move closer to a glowing pack.')));
   }
 }

@@ -1,4 +1,4 @@
-import { PINES } from '@vr/shared';
+import { PINES, ROYALE_HALF as HALF } from '@vr/shared';
 import * as T from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -42,7 +42,8 @@ function landscape(group: T.Group) {
 
 export function lagoonScenery(islands = false) {
   const group = new T.Group(), rand = randomStream(133), land = landscape(group);
-  const water = new T.Mesh(new T.PlaneGeometry(460,460).rotateX(-Math.PI/2),new T.ShaderMaterial({
+  const reach = islands ? 2*(HALF+260) : 460;
+  const water = new T.Mesh(new T.PlaneGeometry(reach,reach).rotateX(-Math.PI/2),new T.ShaderMaterial({
     uniforms:{time:{value:0}},
     vertexShader:`varying vec3 p;
       void main(){p=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
@@ -79,8 +80,10 @@ export function lagoonScenery(islands = false) {
     for(let i=0;i<4;i++) land.add(new T.IcosahedronGeometry(.28).translate(x+Math.sin(i*1.6)*.3,y+h-.2,z+Math.cos(i*1.6)*.3),'#774120');
   }
   // Volcanic stacks offshore, with a clear view out over the bay.
-  for(let i=0;i<33;i++){
-    const a=rand()*tau, d=(islands ? 151 : 57)+rand()*49, x=d*Math.cos(a), z=d*Math.sin(a), h=3+rand()**2*27;
+  for(let i=0;i<(islands ? 90 : 33);i++){
+    // Beyond the arena fence the stacks ring the square instead of a circle.
+    const a=rand()*tau, d=islands ? (HALF+50+rand()*110)/Math.max(Math.abs(Math.cos(a)),Math.abs(Math.sin(a))) : 57+rand()*49,
+      x=d*Math.cos(a), z=d*Math.sin(a), h=3+rand()**2*27;
     land.add(new T.DodecahedronGeometry(1).rotateY(a).scale(6+h*.3,h,7+h*.27).translate(x,-.3,z),'#ba7860');
     land.add(new T.DodecahedronGeometry(1).rotateY(a).scale(5+h*.2,h*.33,5+h*.2).translate(x,h*.69,z),'#348367');
   }
@@ -193,10 +196,10 @@ export function orbitScenery() {
 export function alpineScenery() {
   const group = new T.Group(), land = landscape(group), rand = randomStream(267);
   // Jagged layers of snow and exposed basalt beyond the fences.
-  for (let i=0; i<55; i++) {
-    const a=i/55*tau, x=Math.cos(a), z=Math.sin(a);
-    const d=(135+rand()*22)/Math.max(Math.abs(x),Math.abs(z));
-    const h=32+rand()*62, width=22+rand()*26;
+  for (let i=0; i<130; i++) {
+    const a=i/130*tau, x=Math.cos(a), z=Math.sin(a);
+    const d=(HALF+34+rand()*40)/Math.max(Math.abs(x),Math.abs(z));
+    const h=40+rand()*90, width=30+rand()*34;
     const peak = new T.ConeGeometry(1,1,7).rotateY(a).scale(width,h,width).translate(x*d,h/2-3,z*d);
     land.add(peak,'#7385a1');
     const cap = new T.ConeGeometry(1,1,7).rotateY(a).scale(width*.57,h*.53,width*.57).translate(x*d,h*.74-3,z*d);
@@ -256,9 +259,9 @@ export function stormWall() {
 
 export function canyonScenery() {
   const group = new T.Group(), land=landscape(group), rand=randomStream(771);
-  for (let i=0;i<42;i++) {
-    const a=i/42*tau, x=Math.cos(a), z=Math.sin(a);
-    const radius=(122+rand()*32)/Math.max(Math.abs(x),Math.abs(z));
+  for (let i=0;i<96;i++) {
+    const a=i/96*tau, x=Math.cos(a), z=Math.sin(a);
+    const radius=(HALF+28+rand()*44)/Math.max(Math.abs(x),Math.abs(z));
     let y=-4;
     const r=13+rand()*13, h=20+rand()*52;
     for(const [j,color] of ['#75312b','#b64521','#8b3830','#cd5b34','#ff9852'].entries()) {
@@ -277,7 +280,7 @@ export function canyonScenery() {
         land.line(v(22*s,1,14*t+z),v(14*s,6.8,14*t+z),.19,'#55262a');
       }
       // Striped hot-air balloons float beyond the mesas.
-      const x=89*s, z=99*t, y=42+rand()*28;
+      const x=(HALF-48)*s, z=(HALF-20)*t, y=60+rand()*30;
       for(let j=0;j<12;j++) land.add(new T.SphereGeometry(10,4,12,j*tau/12,tau/12)
         .scale(1,1.32,1).translate(x,y,z),j%2 ? '#ffdec1' : s*t>0?'#d7273f':'#087390');
       land.add(new T.BoxGeometry(3.4,2.6,3.4).translate(x,y-18,z),'#593032');

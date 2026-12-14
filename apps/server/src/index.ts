@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { WebSocketServer, WebSocket, RawData } from 'ws';
 import {
-  DUEL_MAPS, Reader, decodeInputs, MSG_INPUT, ClientMsg, PROTOCOL_VERSION, sanitizeChat, makeRoomCode, sanitizeName, WEAPONS, WeaponId, DEFAULT_MATCH, TICK_RATE,
+  DUEL_MAPS, MAPS, World, navFor, Reader, decodeInputs, MSG_INPUT, ClientMsg, PROTOCOL_VERSION, sanitizeChat, makeRoomCode, sanitizeName, WEAPONS, WeaponId, DEFAULT_MATCH, TICK_RATE,
 } from '@vr/shared';
 import { Room, Client, sanitizeCfg, MAX_PLAYERS } from './room';
 
@@ -196,6 +196,8 @@ function loop() {
   setTimeout(loop, Math.max(0, next - performance.now() - 1));
 }
 
+// The Battle Royale arenas take a moment to build bot navigation for. Do it before the first room needs it.
+for (const map of Object.values(MAPS)) if (map.royale) navFor(new World(map.brushes, map.gravityScale), map);
 ensureDefaultRooms();
 server.listen({ port: PORT, host: process.env.VR_HOST }, () => {
   console.log(`[vector-rush] server listening on :${PORT} (tick ${TICK_RATE} Hz)`);

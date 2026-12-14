@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rollTier, HitZone, equipLoot, World, newTrace, v3, MASK_SHOT, nearbyChest, nextSlot, BTN, Reader, Writer, encodeSnapshot, decodeSnapshot, GameSim, MAPS, ROYALE_SECONDS, stormAt, EvType } from '@vr/shared';
+import { WEAPONS, rollTier, HitZone, equipLoot, World, newTrace, v3, MASK_SHOT, nearbyChest, nextSlot, BTN, Reader, Writer, encodeSnapshot, decodeSnapshot, GameSim, MAPS, ROYALE_SECONDS, ROYALE_HALF, stormAt, EvType, rollGoldTier, GOLD_KITS, GOLD_SHIELD, LOOT_TIERS } from '@vr/shared';
 import { Room, sanitizeCfg, type Client } from '../../apps/server/src/room';
 
 const config = sanitizeCfg({mode:'royale', mapId:'arena', scoreLimit:99, bots:0});
@@ -76,10 +76,62 @@ describe('Battle Royale', () => {
     room.startRoyale(a);
     room.leave(b);
     expect(room.sim.players.size).toBe(11);
-    for (let i=0;i<11200 && room.sim.phase!=='ended';i++) room.sim.step();
+    for (let i=0;i<(ROYALE_SECONDS+15)*60 && room.sim.phase!=='ended';i++) room.sim.step();
     expect(room.sim.phase).toBe('ended');
     expect(room.sim.roster().map(r=>r.placement)).toEqual([1,2,3,4,5,6,7,8,9,10,11]);
-  }, 15000);
+  }, 40000);
+});
+
+describe('Battle Royale arenas and chest tiers', () => {
+  const arenas = Object.values(MAPS).filter(m => m.royale);
+  it('starts the storm outside every corner of the larger arena', () => {
+    expect(stormAt(ROYALE_SECONDS).radius).toBeGreaterThanOrEqual(ROYALE_HALF * Math.SQRT2);
+    expect(ROYALE_HALF).toBe(196);
+  });
+  for (const map of arenas) {
+    it(map.name + ' is 392 m across with twelve spawns, many brown chests and a few gold ones', () => {
+      const {chests,half} = map.royale!;
+      expect(half).toBe(ROYALE_HALF);
+      expect(map.spawns).toHaveLength(12);
+      expect(chests.length).toBeLessThanOrEqual(255);
+      const gold = chests.filter(c => c.gold), brown = chests.filter(c => !c.gold);
+      expect(gold.length).toBeGreaterThanOrEqual(8);
+      expect(brown.length).toBeGreaterThan(gold.length * 3);
+      // Every spawn is beside a brown chest.
+      expect(chests.slice(0,12).every(c => !c.gold)).toBe(true);
+      for (const c of chests) expect(Math.max(Math.abs(c.x),Math.abs(c.z))).toBeLessThan(half);
+      for (const {p:[x,,z]} of map.spawns) expect(Math.max(Math.abs(x),Math.abs(z))).toBeLessThan(half);
+      // Spawns are spread around the edge, not stacked in one corner.
+      expect(new Set(map.spawns.map(s => Math.floor(Math.atan2(s.p[0],s.p[2]) / (Math.PI / 6)))).size).toBeGreaterThanOrEqual(9);
+    });
+  }
+  it('rolls gold tiers at Rare or better', () => {
+    expect([0,.49,.5,.84,.85,.99].map(v => rollGoldTier(v))).toEqual([2,2,3,3,4,4]);
+    for (let i=0;i<500;i++) expect(rollGoldTier()).toBeGreaterThanOrEqual(2);
+  });
+  it('gives a gold chest two Rare+ guns, two medkits and a full shield, and a brown chest one gun', () => {
+    const {sim,runners:[a,b]} = game();
+    const chests = sim.map.royale!.chests;
+    const goldAt = chests.findIndex(c => c.gold), brownAt = 0;
+    const open = (p: typeof a, i: number) => {
+      Object.assign(p.mv.pos, chests[i]);
+      sim.pushInput(p.id,{seq:p.ack+1,viewTick:sim.tick,fwd:0,right:0,buttons:BTN.USE,yaw:0,pitch:0});
+      sim.step();
+    };
+    open(a, goldAt);
+    expect(sim.opened[goldAt]).toBe(a.id);
+    expect([a.kits,a.shield]).toEqual([GOLD_KITS,GOLD_SHIELD]);
+    const drop = sim.drops[0];
+    expect(drop.guns).toHaveLength(2);
+    expect(drop.guns.map(g => WEAPONS[g.id].slot).sort()).toEqual(['primary','secondary']);
+    for (const g of drop.guns) expect(g.tier).toBeGreaterThanOrEqual(2);
+    expect(new Set(drop.guns.map(g => g.id)).size).toBe(2);
+    expect(LOOT_TIERS[drop.guns[0].tier].bonus).toBeGreaterThanOrEqual(8);
+    open(b, brownAt);
+    const brownDrop = sim.drops.find(d => d !== drop)!;
+    expect(brownDrop.guns).toHaveLength(1);
+    expect([b.kits,b.shield]).toEqual([1,50]);
+  });
 });
 
 describe('Battle Royale loot', () => {

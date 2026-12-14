@@ -193,6 +193,7 @@ test('offline 1v1 duel: countdown, rounds, victory pays credits', async ({ page 
 test('shop: buy a finish with confirmation and see it equipped', async ({ page }) => {
   const errors = await boot(page);
   await page.getByRole('button', { name: /Shop/ }).first().click();
+  await page.locator('[data-id=catalog]').click();
   await page.getByRole('button', { name: 'Finishes', exact: true }).click();
   // the screen updates in place: same 3D preview canvas, list keeps its scroll position
   await page.waitForFunction(() => !!document.querySelector('.wpreview canvas'));
@@ -211,7 +212,8 @@ test('shop: buy a finish with confirmation and see it equipped', async ({ page }
   const w = await page.evaluate(() => JSON.parse(localStorage.getItem('vr.shop.v1')!));
   expect(w.owned).toContain('finish:arctic');
   expect(w.credits).toBe(1200);
-  // locked shop weapon in the loadout links to the shop
+  // locked shop weapon in the loadout links to the catalog
+  await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /Loadout/ }).click();
   const firstLocked = page.locator('.wcard.locked').first();
@@ -330,12 +332,14 @@ test('credit guide, music setting and purchased wheel slots survive a reload', a
   await page.locator('.balance').click();
   await expect(page.locator('.earn-grid')).toContainText('Personal best bonus');
   await page.getByRole('button', {name:'Open shop'}).click();
+  await page.locator('[data-id=catalog]').click();
   await page.getByRole('button', {name:'Emotes', exact:true}).click();
   await page.waitForFunction(() => (window as any).__vr.preview?.dance?.views.avatars.get(1)?.emote?.e === 8);
   await page.getByRole('button', {name:/Buy · 450 CR/}).click();
   await page.getByRole('button', {name:/Confirm · 450 CR/}).click();
   await expect(page.locator('.wheel-slots .chosen')).toHaveText('1');
   await page.getByRole('button', {name:/Slot 5/}).click();
+  await page.locator('.back-btn').click();
   await page.locator('.back-btn').click();
   await page.getByRole('button', {name:/Settings/}).first().click();
   await page.getByRole('button', {name:'Audio', exact:true}).click();
@@ -362,6 +366,7 @@ test('Quick 1v1 matches two people and renders dances and knife skins for the op
     await page.evaluate(() => {
       const shop = (window as any).__vrShop;
       shop.buy('emote','loser');
+      shop.buy('blade','forklight');
       shop.equipBlade('forklight');
       shop.equipFinish('knife','glacier');
     });
@@ -398,12 +403,18 @@ test('Quick 1v1 matches two people and renders dances and knife skins for the op
 test('Flux skins preview, persist and recolor an already loaded knife', async ({page}) => {
   const errors = await boot(page);
   await page.getByRole('button', {name:/Loadout/}).click();
-  await page.getByRole('button', {name:'Knife skins'}).click();
-  await expect(page.locator('.flux-swatch')).toHaveCount(7);
+  await page.getByRole('button', {name:'Knife', exact:true}).click();
+  await expect(page.locator('.flux-swatch')).toHaveCount(11);
   for (const id of ['shard','raven','zenith','razor','forklight','crescent']) {
     await page.locator('[data-id=blade-' + id + ']').click();
     await page.waitForFunction(shape => (window as any).__vr.preview?.model?.getObjectByName('blade')?.userData.shape === shape, id);
   }
+  // only Flux is free: the last knife previewed (Crescent) has to be bought before it can be equipped
+  await expect(page.locator('[data-id=buy-blade]')).toContainText('Buy knife · 400 CR');
+  expect(await page.evaluate(() => (window as any).__vrShop.wallet.blade)).toBe('flux');
+  await page.locator('[data-id=buy-blade]').click();
+  await page.locator('[data-id=buy-blade]').click();
+  await expect(page.locator('[data-id=blade-crescent]')).toContainText('EQUIPPED');
   await page.locator('[data-id=nebula]').click();
   await page.waitForFunction(() => (window as any).__vr.preview?.model?.getObjectByProperty('isMesh', true)?.material.map?.isTexture);
   await page.getByRole('button', {name:/Buy · 700 CR/}).click();
@@ -416,7 +427,7 @@ test('Flux skins preview, persist and recolor an already loaded knife', async ({
     shop.equipFinish('knife','prism'); // still locked
     return [shop.equippedFinish('knife'), shop.wallet.credits, shop.wallet.blade];
   });
-  expect(restored).toEqual(['nebula', 800, 'crescent']);
+  expect(restored).toEqual(['nebula', 400, 'crescent']);
   await page.evaluate(() => {
     const app = (window as any).__vr;
     app.startLocal({mode:'ffa', mapId:'afterglow', bots:0, botSkill:0, scoreLimit:20, timeLimit:300});
@@ -429,6 +440,39 @@ test('Flux skins preview, persist and recolor an already loaded knife', async ({
     const vm = (window as any).__vr.session.vm;
     return vm.knifeSkin === 'glacier' && vm.trail.color.b > vm.trail.color.g && vm.trail.color.g > vm.trail.color.r;
   }, null, {timeout: 10000});
+  expect(errors).toEqual([]);
+});
+
+test('shop hub: daily gift, crates, exclusives and the loadout reset', async ({ page }) => {
+  const errors = await boot(page);
+  await page.getByRole('button', { name: /Shop/ }).first().click();
+  // gift
+  await expect(page.locator('.st-gift')).toContainText('+100 CR');
+  await page.locator('[data-id=claim]').click();
+  await expect(page.locator('[data-id=claim]')).toBeDisabled();
+  await expect(page.locator('.chip .cr')).toHaveText('1,600');
+  // today's offers are discounted and none of them is a crate exclusive
+  await expect(page.locator('.st-offer')).toHaveCount(4);
+  expect(await page.locator('.st-ribbon').allInnerTexts()).toEqual(expect.arrayContaining([expect.stringMatching(/^-\d+%$/)]));
+  // crates show their odds and open with a reveal
+  await page.locator('[data-id=crate-supply]').click();
+  await expect(page.locator('.crate-odds')).toContainText('LEGENDARY');
+  await page.locator('[data-id=open-crate]').click();
+  await expect(page.locator('.crate-reveal')).toBeVisible({ timeout: 10_000 });
+  const won = await page.evaluate(() => { const w = (window as any).__vrShop.wallet; return [w.credits, w.opened, w.owned.length]; });
+  expect(won[1]).toBe(1);
+  expect(won[0]).toBeGreaterThanOrEqual(1600 - 450);
+  await page.locator('[data-id=crate-done]').click();
+  await expect(page.locator('.crate-overlay')).toHaveCount(0);
+  // exclusives cannot be bought, only won
+  await page.locator('[data-id=catalog]').click();
+  await page.getByRole('button', { name: 'Characters', exact: true }).click();
+  await page.locator('[data-id=regent]').click();
+  await expect(page.locator('.wd-note')).toContainText('CRATE EXCLUSIVE');
+  await expect(page.locator('[data-id=buy]')).toHaveCount(0);
+  await expect(page.locator('[data-id=goto-crate]')).toBeVisible();
+  const refused = await page.evaluate(() => { const s = (window as any).__vrShop; s.wallet.credits = 99999; return [s.buy('skin', 'regent'), s.owns('skin', 'regent')]; });
+  expect(refused).toEqual([false, false]);
   expect(errors).toEqual([]);
 });
 

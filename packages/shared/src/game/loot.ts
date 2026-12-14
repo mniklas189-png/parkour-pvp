@@ -15,11 +15,28 @@ export function knifeOnly(): WeaponState {
   return state;
 }
 
+/** Gold chests hold two guns (one of each kind), full shield and two medkits. */
+export const GOLD_KITS = 2;
+export const GOLD_SHIELD = 100;
+
 export function rollLoot(ws: WeaponState): WeaponId {
   const primary = ws.slots[0] === 'knife', secondary = ws.slots[1] === 'knife';
   const pool = (primary !== secondary ? primary : Math.random() < .64) ? PRIMARIES : SECONDARIES;
   const choices = pool.filter(id => !ws.slots.includes(id));
   return choices[Math.floor(Math.random() * choices.length)];
+}
+
+/** Gold chest guns are always Rare or better: half Rare, a third Epic, the rest Legendary. */
+export function rollGoldTier(value = Math.random()) {
+  return value < .5 ? 2 : value < .85 ? 3 : 4;
+}
+
+export function goldGuns(ws: WeaponState, random = Math.random): LootGun[] {
+  return [PRIMARIES, SECONDARIES].map(pool => {
+    const choices = pool.filter(id => !ws.slots.includes(id));
+    const id = choices[Math.floor(random() * choices.length)];
+    return { id, tier: rollGoldTier(random()), ammo: WEAPONS[id].mag };
+  });
 }
 
 export function equipLoot(ws: WeaponState, id: WeaponId) {

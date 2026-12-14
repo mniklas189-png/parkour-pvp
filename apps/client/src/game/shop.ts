@@ -1,10 +1,13 @@
-import { bladeModel, fluxSkin, EMOTES, Cosmetics, FINISH_BY_ID, SKIN_BY_ID, WEAPON_PRICES, WeaponId, WEAPONS } from '@vr/shared';
+import {
+  bladeModel, fluxSkin, EMOTES, Cosmetics, FINISH_BY_ID, SKIN_BY_ID, WEAPON_PRICES, WeaponId, WEAPONS, BLADE_MODELS,
+  CATALOG, CatalogItem, CrateId, CrateRoll, ItemKind, crateDef, crateOnly, itemKey, rollCrate,
+} from '@vr/shared';
 
 /**
  * Shop wallet: credits earned by playing, owned items and equipped cosmetics (stored on this device).
- * Finishes are bought once and can be applied to any weapon.
+ * Finishes are bought once and can be applied to any weapon. Crate exclusives can only be won.
  */
-export type ItemKind = 'weapon' | 'finish' | 'skin' | 'emote' | 'knife';
+export type { ItemKind };
 export interface Wallet {
   credits: number;
   /** Lifetime credits earned (profile stat). */
@@ -14,23 +17,59 @@ export interface Wallet {
   blade: string;
   skin: string;
   wheel: string[];
+  /** Save format. Versions below 2 predate crates and starter-only loadouts. */
+  ver: number;
+  /** UTC day of the last daily gift and the current run of consecutive days. */
+  daily: { day: number; streak: number };
+  /** Crates opened so far. */
+  opened: number;
+  /** Credits refunded by the loadout reset, shown once. */
+  resetRefund?: number;
 }
 
 const KEY = 'vr.shop.v1';
 export const START_CREDITS = 1500;
+/** Bump when the saved wallet needs another one-time migration. */
+const WALLET_VERSION = 2;
 
 export const WHEEL_SIZE = 8;
 const defaultWheel = EMOTES.slice(0, WHEEL_SIZE).map(e => e.id);
+/**
+ * One-time loadout reset: everyone goes back to Kestrel, P9 and the Flux knife, and every other gun or
+ * knife has to be bought or won again. Credits spent on guns are refunded in full.
+ */
+function resetLoadout(w: Wallet) {
+  let refund = 0;
+  w.owned = w.owned.filter(k => {
+    if (!k.startsWith('weapon:')) return true;
+    refund += WEAPON_PRICES[k.slice(7) as WeaponId] ?? 0;
+    return false;
+  });
+  w.credits += refund;
+  w.blade = 'flux';
+  w.resetRefund = refund;
+}
+
 function load(): Wallet {
-  const base: Wallet = { credits: START_CREDITS, earned: 0, owned: [], fin: {}, blade: 'flux', skin: 'runner', wheel: [...defaultWheel] };
+  const base: Wallet = { credits: START_CREDITS, earned: 0, owned: [], fin: {}, blade: 'flux', skin: 'runner', wheel: [...defaultWheel],
+    ver: WALLET_VERSION, daily: { day: 0, streak: 0 }, opened: 0 };
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return base;
-    const saved: Wallet = { ...base, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    const saved: Wallet = { ...base, ...parsed, ver: Number(parsed.ver) || 1 };
     if (!Array.isArray(saved.owned) || !Number.isFinite(saved.credits)) return base;
+    if (!saved.daily || !Number.isFinite(saved.daily.day) || !Number.isFinite(saved.daily.streak)) saved.daily = base.daily;
+    if (saved.ver < WALLET_VERSION) {
+      resetLoadout(saved);
+      saved.ver = WALLET_VERSION;
+      // Persist right away so another open tab reads the migrated wallet instead of repeating it.
+      try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* */ }
+    }
     if (!Array.isArray(saved.wheel) || saved.wheel.length !== WHEEL_SIZE || new Set(saved.wheel).size !== WHEEL_SIZE ||
         !saved.wheel.every(id => EMOTES.some(e => e.id === id && (!e.price || saved.owned.includes('emote:' + id))))) saved.wheel = base.wheel;
-    saved.blade = bladeModel(saved.blade).id;
+    const model = bladeModel(saved.blade);
+    saved.blade = model.price === 0 || saved.owned.includes(itemKey('blade', model.id)) ? model.id : 'flux';
     return saved;
   } catch { return base; }
 }
@@ -42,15 +81,22 @@ function save() {
   for (const f of listeners) f();
 }
 
-const key = (kind: ItemKind, id: string) => `${kind}:${id}`;
-export function price(kind: ItemKind, id: string): number {
+const key = itemKey;
+/** Listed value, including crate exclusives (which are never sold). */
+export function listPrice(kind: ItemKind, id: string): number {
   if (kind === 'knife') return fluxSkin(id).id === id ? fluxSkin(id).price : Infinity;
   if (kind === 'emote') return EMOTES.find(e => e.id === id)?.price ?? 0;
   if (kind === 'weapon') return WEAPON_PRICES[id as WeaponId] ?? 0;
   if (kind === 'finish') return FINISH_BY_ID[id]?.price ?? 0;
+  if (kind === 'blade') return BLADE_MODELS.find(b => b.id === id)?.price ?? Infinity;
   return SKIN_BY_ID[id]?.price ?? 0;
 }
+/** What it costs to buy right now. Infinity means it cannot be bought (crate exclusive). */
+export function price(kind: ItemKind, id: string): number {
+  return crateOnly(kind, id) ? Infinity : listPrice(kind, id);
+}
 export function owns(kind: ItemKind, id: string) { return price(kind, id) === 0 || wallet.owned.includes(key(kind, id)); }
+export { crateOnly };
 export const weaponUnlocked = (id: WeaponId) => owns('weapon', id);
 
 // Older saved profiles could equip any of the formerly free guns.
@@ -62,20 +108,77 @@ export function ownedLoadout(slots: readonly string[]): [WeaponId, WeaponId] {
   return [valid(0,'primary','kestrel'),valid(1,'secondary','p9')];
 }
 
-export function buy(kind: ItemKind, id: string): boolean {
-  if (kind === 'emote' && !EMOTES.some(e => e.id === id)) return false;
-  if (owns(kind, id)) return true;
-  const p = price(kind, id);
-  if (wallet.credits < p) return false;
-  wallet.credits -= p;
+function grant(kind: ItemKind, id: string) {
   wallet.owned.push(key(kind, id));
   if (kind === 'emote') {
     const freeSlot = wallet.wheel.findIndex(e => defaultWheel.includes(e));
     wallet.wheel[Math.max(0, freeSlot)] = id;
   }
+}
+
+export function buy(kind: ItemKind, id: string, cost = price(kind, id)): boolean {
+  if (kind === 'emote' && !EMOTES.some(e => e.id === id)) return false;
+  if (owns(kind, id)) return true;
+  // Crate exclusives are never sold, and a custom cost is only honoured for today's offers.
+  if (!Number.isFinite(price(kind, id)) || wallet.credits < cost) return false;
+  if (cost !== price(kind, id) && !offers().some(o => o.kind === kind && o.id === id && o.sale === cost)) return false;
+  wallet.credits -= cost;
+  grant(kind, id);
   save();
   return true;
 }
+
+// ---- crates
+export interface CrateResult extends CrateRoll { crate: CrateId }
+/** Pay for a crate and open it. Returns null if you cannot afford it. */
+export function openCrate(id: CrateId): CrateResult | null {
+  const def = crateDef(id);
+  if (wallet.credits < def.cost) return null;
+  wallet.credits -= def.cost;
+  const roll = rollCrate(id, it => owns(it.kind, it.id));
+  if (roll.duplicate) wallet.credits += roll.refund;
+  else grant(roll.item.kind, roll.item.id);
+  wallet.opened++;
+  save();
+  return { ...roll, crate: id };
+}
+
+// ---- daily gift and rotating offers
+const DAY = 86_400_000;
+export const utcDay = (now = Date.now()) => Math.floor(now / DAY);
+export const msToNextDay = (now = Date.now()) => (utcDay(now) + 1) * DAY - now;
+export const DAILY_BASE = 100, DAILY_STEP = 25, DAILY_MAX_STEPS = 6;
+
+export function dailyGift(now = Date.now()) {
+  const day = utcDay(now), claimed = wallet.daily.day === day;
+  const streak = claimed ? wallet.daily.streak : wallet.daily.day === day - 1 ? wallet.daily.streak + 1 : 1;
+  return { claimed, streak, reward: DAILY_BASE + DAILY_STEP * Math.min(DAILY_MAX_STEPS, streak - 1), msLeft: msToNextDay(now) };
+}
+export function claimDaily(now = Date.now()): number {
+  const gift = dailyGift(now);
+  if (gift.claimed) return 0;
+  wallet.daily = { day: utcDay(now), streak: gift.streak };
+  wallet.credits += gift.reward;
+  save();
+  return gift.reward;
+}
+
+export interface Offer extends CatalogItem { sale: number; percent: number }
+/** Four discounted items, one per category, chosen from the day number so everyone sees the same ones. */
+export function offers(now = Date.now()): Offer[] {
+  let seed = (utcDay(now) * 2654435761) >>> 0;
+  const rand = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const kinds = (['weapon', 'finish', 'skin', 'knife', 'blade'] as ItemKind[]).sort(() => rand() - 0.5).slice(0, 4);
+  const out: Offer[] = [];
+  for (const kind of kinds) {
+    const pool = CATALOG.filter(i => i.kind === kind && !i.crate);
+    if (!pool.length) continue;
+    const item = pool[Math.floor(rand() * pool.length)], percent = [20, 25, 30, 40, 50][Math.floor(rand() * 5)];
+    out.push({ ...item, percent, sale: Math.max(10, Math.round(item.price * (100 - percent) / 1000) * 10) });
+  }
+  return out;
+}
+export const buyOffer = (o: Offer) => buy(o.kind, o.id, o.sale);
 
 export function equippedEmotes() {
   return wallet.wheel.map(id => EMOTES.findIndex(e => e.id === id));
@@ -101,10 +204,13 @@ export function equipFinish(w: WeaponId, finishId: string) {
   if (finishId === 'factory') delete wallet.fin[w]; else wallet.fin[w] = finishId;
   save();
 }
-export function equipBlade(id: string) { wallet.blade = bladeModel(id).id; save(); }
+export function equipBlade(id: string) { if (owns('blade', id)) { wallet.blade = bladeModel(id).id; save(); } }
 export function equipSkin(id: string) { if (owns('skin', id)) { wallet.skin = id; save(); } }
 export const equippedFinish = (w: WeaponId): string => wallet.fin[w] ?? 'factory';
 export const cosmetics = (): Cosmetics => ({ blade: wallet.blade, skin: wallet.skin, fin: { ...wallet.fin } });
+
+/** The reset notice is shown once. */
+export function clearResetNotice() { delete wallet.resetRefund; save(); }
 
 /** Grant credits; returns the amount actually granted. */
 export function award(amount: number): number {
