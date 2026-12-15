@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { gloveMesh, wristSeal } from './gloves';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { bladeModel, FluxSkin, bladeFinish } from '@vr/shared';
 
@@ -235,29 +236,19 @@ export function fluxKnife(firstPerson: boolean, shape = 'flux') {
   root.add(arm);
   const wrist = new T.Group();
   wrist.name = 'bracer';
-  wrist.position.set(.03, -.028, .038);
-  wrist.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(.37, -.35, 1).normalize());
-  arm.add(wrist);
-  add(wrist, new T.CylinderGeometry(.07, .042, .42, 10), dark, 0, .21);
-  for (const y of [.054, .16, .248]) {
-    add(wrist, new T.CylinderGeometry(.058 + y * .065, .049 + y * .065, .077, 9), panel, 0, y);
-    add(wrist, new T.CylinderGeometry(.056 + y * .065, .054 + y * .065, .01, 9), ember, 0, y + .02);
-  }
-  const glove = new T.Group();
-  glove.name = 'glove';
+  const glove = gloveMesh('knife');
   glove.rotation.copy(body.rotation);
+  glove.rotateY(2.04);
   arm.add(glove);
-  add(glove, new T.SphereGeometry(1, 12, 8).scale(.047, .067, .055), dark, .027, 0, -.006);
-  for (let i = 0; i < 4; i++) {
-    const y = .036 - i * .024;
-    const finger = new T.Group();
-    finger.name = 'digit' + i;
-    finger.position.set(.024, y, .034);
-    glove.add(finger);
-    add(finger, new T.CapsuleGeometry(.015, .048 - i * .003, 3, 8), graphite, -.03, 0, .004).rotation.z = 1.57;
-    add(finger, new T.BoxGeometry(.026, .016, .012), dark, -.027, 0, .017);
+  wrist.position.set(.022, -.016, .067).applyQuaternion(glove.quaternion);
+  wrist.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), new T.Vector3(.85, -.75, .74).normalize());
+  arm.add(wrist);
+  wrist.add(wristSeal());
+  add(wrist, new T.CylinderGeometry(.07, .036, .39, 14), dark, 0, .225);
+  for (const y of [.073, .16, .248]) {
+    add(wrist, new T.CylinderGeometry(.058 + y * .065, .049 + y * .065, .077, 9), panel, 0, y);
+    add(wrist, new T.CylinderGeometry(.0575 + y * .065, .0565 + y * .065, .006, 9), ember, 0, y + .02);
   }
-  add(glove, new T.CapsuleGeometry(.019, .046, 3, 8), dark, -.027, .027, .055).rotation.z = -.82;
   return root;
 }
 

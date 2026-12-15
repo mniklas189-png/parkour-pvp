@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { fitGlove, gloveMesh } from './gloves';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // Additional rigid pieces are built once on the cached rig. Dimensions are in metres,
@@ -86,7 +86,19 @@ export function buildRunnerArmor(root: T.Group) {
     const side = s < 0 ? 'L' : 'R';
     add('sh' + side, 'Armor', shell([[-.098, .099, .098], [-.038, .114, .117], [.047, .098, .105], [.087, .058, .068]]).translate(.012 * s, 0, 0));
     add('sh' + side, 'Accent', shell([[-.105, .098, .098], [-.082, .106, .106]]).translate(.012 * s, 0, 0));
-    add('el' + side, 'SuitDark', ball(.062, .065, .061), ball(.054, .065, .055).translate(0, -.285, 0));
+    // The exported mitten and knuckle block share the elbow's local frame.
+    const forearm = root.getObjectByName('m_el' + side)!;
+    for (const piece of [...forearm.children]) {
+      const mat = ((piece as T.Mesh).material as T.Material)?.name;
+      if (mat === 'SuitDark' || mat === 'ArmorDark') piece.removeFromParent();
+    }
+    const glove = gloveMesh('avatar');
+    glove.position.set(0, -.3, 0);
+    glove.rotation.x = -Math.PI / 2;
+    glove.scale.x = s;
+    root.getObjectByName('el' + side)!.add(glove);
+    add('el' + side, 'SuitDark', ball(.062, .065, .061),
+      shell([[-.262,.038,.038],[-.242,.046,.046],[-.2,.044,.044]]));
     add('el' + side, 'Armor', shell([[-.205, .052, .054], [-.094, .071, .074], [-.055, .067, .067]]));
     // Replace the thin baked thigh panel, which intersects the new fabric when bent.
     const thigh = root.getObjectByName('m_hip' + side)!;
@@ -130,7 +142,8 @@ export function addBracers(root: T.Group) {
     const frame = new T.Group();
     frame.name = 'bracer';
     frame.position.copy(wrist);
-    frame.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), middle.sub(wrist).normalize());
+    const axis = middle.sub(wrist).normalize();
+    frame.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), axis);
     frame.add(new T.Mesh(batch([
       shell([[-.038, .042, .042], [-.033, .048, .048], [.018, .051, .051, 0, .01], [.022, .046, .046, 0, .01]], 10),
       shell([[.052, .046, .046, 0, .01], [.06, .051, .051, 0, .01], [.132, .056, .056, 0, -.013], [.14, .046, .046, 0, -.013]], 10)
@@ -142,41 +155,7 @@ export function addBracers(root: T.Group) {
     ]), seams));
     arm.add(frame);
 
-    // Keep the glove on its own joint so the fingers follow pumps and reloads.
     const pad = center('GlovePad');
-    if (!pad) continue;
-    const support = name === 'arm_l' && pad.x > 0;
-    const hand = new T.Group();
-    hand.name = 'bracer';
-    hand.position.copy(pad);
-    arm.add(hand);
-    const rubber = new T.MeshStandardMaterial({ name:'Glove', color:'#252b40', roughness:.74 });
-    const guard = new T.MeshStandardMaterial({ name:'GlovePad', color:'#505d77', roughness:.45, metalness:.22 });
-    const pads: T.BufferGeometry[] = [], leather: T.BufferGeometry[] = [], trim: T.BufferGeometry[] = [];
-    const plate = (w:number,h:number,d:number,r=.003) => new RoundedBoxGeometry(w,h,d,2,r);
-    if (support) {
-      // The thumb curves up the camera-facing side, ending in a raised cap.
-      leather.push(ball(.039,.03,.046).translate(-.041,.007,0),
-        plate(.034,.042,.058,.015).rotateX(.32).translate(-.065,.024,.002),
-        plate(.027,.03,.044,.012).rotateX(.24).translate(-.067,.037,-.031));
-      pads.push(plate(.012,.029,.024,.005).rotateX(.35).translate(-.08,.027,.008),
-        plate(.011,.022,.021,.005).rotateX(.26).translate(-.077,.042,-.031));
-      trim.push(plate(.012,.005,.022).rotateX(.32).translate(-.076,.042,.008));
-      for (let j=0;j<4;j++) {
-        const z=(j-1.5)*.019;
-        pads.push(plate(.031,.01,.015).translate(-.041,-.015 + Math.abs(z)*.28,z));
-      }
-    } else {
-      const side = name === 'arm_l' ? -1 : 1;
-      leather.push(plate(.022,.082,.046,.01).translate(-side*.005,0,.005));
-      for (let j=0;j<4;j++) {
-        const y=(j-1.5)*.019;
-        pads.push(plate(.013,.016,.034,.005).rotateY(-.16*side).translate(side*.007,y,.004));
-        trim.push(plate(.007,.012,.004).translate(side*.011,y,.012));
-      }
-    }
-    // Preserve the curved normals on the glove fabric.
-    const fabric = mergeGeometries(leather.map(g => g.index ? g.toNonIndexed() : g));
-    hand.add(new T.Mesh(fabric,rubber),new T.Mesh(batch(pads),guard),new T.Mesh(batch(trim),seams));
+    if (pad) fitGlove(arm, pad, wrist, axis);
   }
 }

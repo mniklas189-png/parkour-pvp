@@ -217,7 +217,7 @@ export class ViewModel {
         applyWeaponFinish(model, id, equippedFinish(id));
         for (const bracer of model.getObjectsByProperty('name', 'bracer')) applyCharacterSkin(bracer, wallet.skin);
         const parts: Record<string, THREE.Object3D | undefined> = {};
-        for (const n of ['body', 'reactor', 'mag', 'trigger', 'bolt', 'slide', 'pump', 'drum', 'hammer', 'arm_r', 'arm_l', 'bracer', 'glove', 'digit0', 'digit1', 'digit2', 'digit3', 'sight', 'reticle', 'muzzle']) parts[n] = model.getObjectByName(n) ?? undefined;
+        for (const n of ['body', 'reactor', 'mag', 'trigger', 'bolt', 'slide', 'pump', 'drum', 'hammer', 'arm_r', 'arm_l', 'bracer', 'glove', 'sight', 'reticle', 'muzzle']) parts[n] = model.getObjectByName(n) ?? undefined;
         const base = new Map<THREE.Object3D, { p: THREE.Vector3; r: THREE.Euler }>();
         for (const o of Object.values(parts)) if (o) base.set(o, { p: o.position.clone(), r: o.rotation.clone() });
         const sight = parts.sight?.position.clone() ?? new THREE.Vector3(0, 0.08, 0);
@@ -321,7 +321,6 @@ export class ViewModel {
     const R = rig.root;
     const duration = KNIFE_INSPECTS[this.knifeInspectV];
     const show = ease(seg(it, 0, .34)) * (1 - ease(seg(it, duration - .4, duration)));
-    const glove = rig.parts.glove;
     R.position.x -= .12 * show;
     R.position.y += .025 * show;
     R.rotation.z -= .2 * show;
@@ -340,7 +339,6 @@ export class ViewModel {
         blade.position.set(-.12*high + .06*low, .195*high + .115*low, -.32*high - .23*low);
         blade.rotateOnWorldAxis(SPIN_AXIS, 2*Math.PI*(2*first - second));
         blade.rotateY(.65*Math.sin(2*Math.PI*first) - .42*low);
-        if (glove) glove.rotation.z -= .62*open;
         break;
       }
       case 1: {
@@ -361,7 +359,6 @@ export class ViewModel {
         blade.position.set(-.185*arc, .175*arc, -.29*arc);
         open = arc;
         blade.rotateOnWorldAxis(SPIN_AXIS, 2*Math.PI*k);
-        if (glove) glove.rotation.z -= .53*arc;
         break;
       }
       case 3: {
@@ -384,21 +381,20 @@ export class ViewModel {
         blade.position.set((.12*Math.sin(a)-.11)*lift, .15*lift + .05*Math.sin(2*a), -.32*lift);
         open = lift;
         blade.rotateOnWorldAxis(SPIN_AXIS, 2*Math.PI*(ease(seg(k,0,.5))-ease(seg(k,.5,1))));
-        if (glove) glove.rotation.z -= .45*lift;
         break;
       }
     }
-    if (open > 0) {
-      for (let i=0; i<4; i++) {
-        const finger = rig.parts['digit'+i]!;
-        finger.rotation.y += open*(1.1-.12*i);
-        finger.rotation.z += open*(i-1.5)*.11;
-      }
-      if (blade.position.z < -.05) {
-        R.updateMatrixWorld(true);
-        this.trail.push(blade.localToWorld(_ta.copy(TIP)), blade.localToWorld(_tb.copy(MID)));
-      }
+    this.openHand(rig, open);
+    if (open > 0 && blade.position.z < -.05) {
+      R.updateMatrixWorld(true);
+      this.trail.push(blade.localToWorld(_ta.copy(TIP)), blade.localToWorld(_tb.copy(MID)));
     }
+  }
+
+  private openHand(rig: Rig, amount: number) {
+    const weights = (rig.parts.glove as THREE.Mesh).morphTargetInfluences!;
+    weights[0] = 1 - Math.abs(2 * amount - 1);
+    weights[1] = Math.max(0, 2 * amount - 1);
   }
 
   private reset(r: Rig) { for (const [o, b] of r.base) { o.position.copy(b.p); o.rotation.copy(b.r); o.visible = true; } }
@@ -528,6 +524,7 @@ export class ViewModel {
         this.trail.color.set(bladeFinish(this.bladeId,finish).colors[2]).multiplyScalar(.64);
       }
       if (this.knifeT >= 0 || it >= 0) this.drawTime = .5;
+      this.openHand(rig, 0);
       if (this.drawTime < .5 && P.body) {
         this.drawTime += dt;
         const k = ease(seg(this.drawTime, .04, .36)), flip = Math.sin(k*Math.PI);
@@ -535,6 +532,7 @@ export class ViewModel {
         rig.root.position.x -= .068*flip;
         rig.root.position.y += .075*flip - .018*settle;
         rig.root.rotation.z -= .4*flip - .14*settle;
+        this.openHand(rig, flip);
         P.body.position.z -= .08*flip;
         P.body.rotateOnWorldAxis(SPIN_AXIS, -2*Math.PI*k);
       }
