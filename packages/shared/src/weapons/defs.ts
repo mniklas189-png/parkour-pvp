@@ -1,7 +1,7 @@
 /**
  * Weapon definitions are pure data. To add a weapon: add an entry here,
  * a viewmodel recipe in apps/client/src/render/viewmodels.ts and a sound
- * preset in apps/client/src/audio/sfx.ts. See docs/ADDING_CONTENT.md.
+ * recording (gun_<id>.mp3) in apps/client/public/sfx. See docs/ADDING_CONTENT.md.
  */
 export type WeaponId = 'kestrel' | 'halberd' | 'wisp' | 'breaker' | 'longbow' | 'p9' | 'rook' | 'vandal' | 'talon' | 'hornet' | 'knife' | 'helix' | 'quasar' | 'stratus' | 'relay';
 export type WeaponClass = 'AR' | 'SMG' | 'SHOTGUN' | 'SNIPER' | 'PISTOL' | 'LMG' | 'DMR' | 'MELEE' | 'PULSE' | 'ARC';

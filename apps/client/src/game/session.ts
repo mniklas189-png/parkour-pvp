@@ -837,9 +837,14 @@ export class GameSession {
     this.prevPos.copy(this.curPos);
     if (this.alive && !this.ended) {
       const shots: Shot[] = [];
-      const prevState = this.mv.state, prevSlot = this.ws.active;
+      const prevState = this.mv.state, prevSlot = this.ws.active, prevReload = this.ws.reload, prevMag = this.ws.mags[prevSlot];
       simulateCmd(this.world, this.mv, this.ws, cmd, this.seed, !!this.t.cfg.infiniteAmmo || this.t.cfg.mode === 'range', this.frozenNow(), shots);
       if (prevSlot !== this.ws.active) audio.play('switch', .7);
+      else {
+        const shellFed = activeDef(this.ws).perShell !== undefined;
+        if (prevReload === 0 && this.ws.reload > 0 && !shellFed) audio.play('mag_out', .6);
+        if (this.ws.mags[prevSlot] > prevMag && prevReload > 0) audio.play(shellFed ? 'shell' : 'mag_in', .7);
+      }
       this.onLocalMoveEvents(prevState);
       for (const s of shots) this.onLocalShot(s);
       this.pending.push(cmd);
@@ -906,8 +911,8 @@ export class GameSession {
         this.fx.impact(v2, v3_, 'world', true);
       }
     }
-    if (def.mode === 'pump') setTimeout(() => audio.play('rack', 0.5), 280);
-    if (def.mode === 'bolt') setTimeout(() => audio.play('rack', 0.6, 0.8), 350);
+    if (def.mode === 'pump') setTimeout(() => audio.play('pump', 0.55), 280);
+    if (def.mode === 'bolt') setTimeout(() => audio.play('bolt', 0.6), 350);
   }
 
   private recoverRecoil(dt: number) {

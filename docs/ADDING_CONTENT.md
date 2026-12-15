@@ -6,7 +6,7 @@
    `~/.local/opt/blender/blender -b --factory-startup --python art/blender/weapons.py -- <id> --render`
    This writes `<id>.blend`, the first-person GLB, a decimated `<id>_tp.glb` for other players, a loadout thumbnail, and inspection renders in `art/renders/`. Look at those renders before shipping.
    Then add an entry to `TUNE` in `apps/client/src/render/viewmodels.ts`: hip offset, eye relief, reticle type, kick and the reload/cycle style.
-3. **Sound:** add a `GUN` voice in `apps/client/src/audio/audio.ts` (body, decay, tail, crack, thump).
+3. **Sound:** add a recorded `gun_<id>.mp3` (cue in `tools/sfx/build_sfx.py`, id in `GUN_IDS` in `apps/client/src/audio/audio.ts`, credit in `apps/client/public/sfx/CREDITS.md`). Without one the weapon borrows its class sound.
 4. Run `npm test`. The weapons suite sanity-checks the data and prints the TTK table, so check balance there.
 5. Bump `PROTOCOL_VERSION` (the weapon index is part of the wire format).
 
