@@ -45,7 +45,7 @@ Licences: **Pixabay** = Pixabay Content License · **Mixkit** = Mixkit Sound Eff
 | impact.mp3 | "Bulletimpact2" — Pixabay #442718 | Pixabay |
 | ui_hover.mp3 | "Soft UI Hover Tick" — Pixabay #608625 | Pixabay |
 | ui_click.mp3 | "Select click" — Mixkit #1109 | Mixkit |
-| ready.mp3, launch.mp3 | "Sport start bleeps" — Mixkit #918 | Mixkit |
+| ready.mp3, launch.mp3 | "Simple countdown" — Mixkit #922 | Mixkit |
 | cp.mp3 | "Positive interface beep" — Mixkit #221 | Mixkit |
 | spawn.mp3 | "Sci fi power up" — Mixkit #3160 | Mixkit |
 | emote_whoosh.mp3 | "Air woosh" — Mixkit #1489 | Mixkit |
