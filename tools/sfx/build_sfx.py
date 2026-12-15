@@ -47,10 +47,10 @@ CUES = {
     'step_2':   ('px_6265', 4.09, .2, -7, .08),
     'step_3':   ('px_6265', 6.04, .2, -7, .08),
     'jump':     ('mk_1461', 0, .3, -9, .12),
-    'djump':    ('mk_1469', 0, .6, -6, .25),
     'land':     ('px_43790', 0, .35, -3, .12),
     'mantle':   ('fs_735421', 0, .42, -8, .15),
     'pad':      ('mk_2608', 0, .55, -3, .2),
+    'slide_start': ('fs_420392', 4.5, 1.25, -6, .6),
     # ---- combat feedback
     'hit':      ('fs_570335', 0, .1, -5, .04),
     'hit_head': ('fs_322640', 0, .12, -4, .05),
@@ -58,7 +58,7 @@ CUES = {
     'hurt':     ('px_352040', 0, .45, -3, .2),
     'impact':   ('px_442718', 0, .35, -8, .15),
     # ---- UI / round flow
-    'ui_hover': ('mk_1127', 0, .14, -16, .05),
+    'ui_hover': ('px_608625', 0, .1, -18, .04),
     'ui_click': ('mk_1109', 0, .18, -10, .08),
     'ready':    ('mk_918', 0, .3, -12, .08, False),
     'launch':   ('mk_918', 2.8, .65, -10, .2),
@@ -74,9 +74,17 @@ CUES = {
     'emote_shimmer': ('mk_871', 0, 1.0, -7, .4),
     'emote_catch':   ('mk_2167', 0, .12, -7, .05),
 }
+# id: (peak dBFS, [cue spec with the layer's peak relative to the others, ...]) — real recordings mixed together
+LAYERED = {
+    'djump': (-6, [('px_382724', 0, .42, 0, .18), ('fs_138477', 0, .15, -6, .06)]),  # whoosh + air-burst puff
+}
+# id: (source prefix, start s, end s, integrated loudness LUFS) — stereo music, looped by the engine
+MUSIC = {
+    'music_menu': ('px_624631', 0, 132.3, -19),
+}
 # id: (source prefix, at, period s, crossfade s, peak dBFS)
 LOOPS = {
-    'slide_loop': ('fs_424169', 20.0, 2.5, .5, -6),
+    'slide_loop': ('px_103631', .8, 2.0, .5, -9),
     'wind_loop':  ('px_135538', 30.0, 6.0, 1.5, -4),
 }
 
@@ -125,9 +133,28 @@ def loop(prefix, at, period, xf, peak):
     return peak_to(out, peak)
 
 
+def layered(peak, layers):
+    parts = [cue(*spec) for spec in layers]
+    out = np.zeros(max(len(x) for x in parts))
+    for x in parts:
+        out[:len(x)] += x
+    return peak_to(out, peak)
+
+
+def music(name, prefix, start, end, lufs):
+    path = glob.glob(os.path.join(SRC, prefix + '_*'))[0]
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-ss', str(start), '-to', str(end), '-i', path, '-af',
+                    f'afade=t=in:d=0.05,afade=t=out:st={end - start - 2}:d=2,loudnorm=I={lufs}:TP=-1.5:LRA=11',
+                    '-ar', str(SR), '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '112k', os.path.join(OUT, name + '.mp3')], check=True)
+
+
 os.makedirs(OUT, exist_ok=True)
 for name, spec in CUES.items():
     write(name, cue(*spec))
 for name, spec in LOOPS.items():
     write(name, loop(*spec))
-print(f'wrote {len(CUES) + len(LOOPS)} files to {OUT}')
+for name, (peak, layers) in LAYERED.items():
+    write(name, layered(peak, layers))
+for name, spec in MUSIC.items():
+    music(name, *spec)
+print(f'wrote {len(CUES) + len(LOOPS) + len(LAYERED) + len(MUSIC)} files to {OUT}')

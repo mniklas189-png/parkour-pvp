@@ -1,4 +1,3 @@
-import { soundtrack } from './music';
 import { WeaponId, WEAPONS } from '@vr/shared';
 import { settings, onSettings } from '../engine/settings';
 
@@ -18,7 +17,7 @@ const CLASS_GUN: Record<string, WeaponId> = { AR: 'kestrel', SMG: 'wisp', SHOTGU
 const SFX_FILES: SfxId[] = [
   ...GUN_IDS.map((id) => `gun_${id}`),
   'pump', 'bolt', 'mag_out', 'mag_in', 'shell', 'switch', 'slash',
-  'step_0', 'step_1', 'step_2', 'step_3', 'jump', 'djump', 'land', 'mantle', 'pad', 'slide_loop', 'wind_loop',
+  'step_0', 'step_1', 'step_2', 'step_3', 'jump', 'djump', 'land', 'mantle', 'pad', 'slide_start', 'slide_loop', 'wind_loop',
   'hit', 'hit_head', 'kill', 'hurt', 'impact',
   'ui_hover', 'ui_click', 'ready', 'launch', 'cp', 'spawn',
   'emote_whoosh', 'emote_charge', 'emote_boom', 'emote_pop', 'emote_beat', 'emote_chime', 'emote_shimmer', 'emote_catch',
@@ -65,8 +64,7 @@ export class AudioEngine {
     onSettings(() => this.applyVolumes());
     void this.loadFiles();
     this.ready = true;
-    const context = this.ctx;
-    setTimeout(() => soundtrack(context, this.music), 0);
+    void this.startMusic();
   }
 
   private applyVolumes() {
@@ -74,8 +72,22 @@ export class AudioEngine {
     this.master.gain.value = settings.masterVolume;
     this.sfx.gain.value = settings.sfxVolume;
     this.ui.gain.value = settings.hitSoundVolume;
-    const mix = document.hidden ? 0 : this.playing ? .18 : .68;
+    const mix = document.hidden ? 0 : this.playing ? .12 : .55;
     this.music.gain.setTargetAtTime(settings.musicVolume * mix, this.ctx.currentTime, .12);
+  }
+
+  /** Licensed menu track (public/sfx/music_menu.mp3), looped; quieter during matches. */
+  private async startMusic() {
+    try {
+      const res = await fetch(import.meta.env.BASE_URL + 'sfx/music_menu.mp3');
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      const buf = await this.ctx!.decodeAudioData(await res.arrayBuffer());
+      const src = this.ctx!.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      src.connect(this.music);
+      src.start();
+    } catch (err) { console.warn('music failed to load', err); }
   }
 
   private async loadFiles() {
@@ -133,8 +145,8 @@ export class AudioEngine {
       key = `gun_${borrow}`;
     }
     const rate = 0.95 + Math.random() * 0.1;
-    if (local) this.play(key, 0.55, rate);
-    else this.play3d(key, x, y, z, 0.9, rate, 10);
+    if (local) this.play(key, 0.3, rate);
+    else this.play3d(key, x, y, z, 0.55, rate, 10);
   }
 
   setListener(x: number, y: number, z: number, fx: number, fy: number, fz: number) {

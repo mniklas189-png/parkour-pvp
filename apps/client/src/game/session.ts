@@ -858,6 +858,7 @@ export class GameSession {
   private interpDelay() { return this.t.kind === 'local' ? 1 : Math.max(4, Math.min(12, 5 + (this.t.ping / 1000) * 20)); }
 
   private onLocalMoveEvents(prevState: MoveState) {
+    if (prevState !== MoveState.Slide && this.mv.state === MoveState.Slide) audio.play('slide_start', 0.55, 0.95 + Math.random() * 0.1);
     const e = this.mv.events;
     if (!e) return;
     this.moveEvents |= e;

@@ -1,4 +1,4 @@
-# Sound effect credits
+# Sound effect and music credits
 
 Every sound effect in the game is a real recording from a free sound library. Clips were trimmed to their transient,
 had their tails capped and faded, were peak-normalised per cue and converted to mono 44.1 kHz MP3 by
@@ -31,18 +31,19 @@ Licences: **Pixabay** = Pixabay Content License · **Mixkit** = Mixkit Sound Eff
 | slash.mp3 | "Dagger woosh" — Mixkit #1487 | Mixkit |
 | step_0–3.mp3 | "concrete footsteps 1" — Pixabay #6265 | Pixabay |
 | jump.mp3 | "Short wind swoosh" — Mixkit #1461 | Mixkit |
-| djump.mp3 | "Flying fast swoosh" — Mixkit #1469 | Mixkit |
+| djump.mp3 | "Simple Whoosh" — Pixabay #382724, layered with "Air Burst" — Freesound #138477 | Pixabay, CC0 |
 | land.mp3 | "land2" — Pixabay #43790 | Pixabay |
 | mantle.mp3 | "BF_slide the wall" — Freesound #735421 | CC0 |
 | pad.mp3 | "Air zoom vacuum" — Mixkit #2608 | Mixkit |
-| slide_loop.mp3 | "stone_sliding.wav" — Freesound #424169 | CC0 |
+| slide_start.mp3 | "Sliding on a frozen asphalt road" — Freesound #420392 | CC0 |
+| slide_loop.mp3 | "Sliding Sound" — Pixabay #103631 | Pixabay |
 | wind_loop.mp3 | "Smooth Cold Wind - Looped" — Pixabay #135538 | Pixabay |
 | hit.mp3 | "Hitmarker Sound Effect" — Freesound #570335 | CC0 |
 | hit_head.mp3 | "Hitmarker Sound Effect" — Freesound #322640 | CC0 |
 | kill.mp3 | "Correct answer tone" — Mixkit #2870 | Mixkit |
 | hurt.mp3 | "Punch 03" — Pixabay #352040 | Pixabay |
 | impact.mp3 | "Bulletimpact2" — Pixabay #442718 | Pixabay |
-| ui_hover.mp3 | "Interface click hover" — Mixkit #1127 | Mixkit |
+| ui_hover.mp3 | "Soft UI Hover Tick" — Pixabay #608625 | Pixabay |
 | ui_click.mp3 | "Select click" — Mixkit #1109 | Mixkit |
 | ready.mp3, launch.mp3 | "Sport start bleeps" — Mixkit #918 | Mixkit |
 | cp.mp3 | "Positive interface beep" — Mixkit #221 | Mixkit |
@@ -59,3 +60,9 @@ Licences: **Pixabay** = Pixabay Content License · **Mixkit** = Mixkit Sound Eff
 | core_armed.mp3 | "Beep 6" — Pixabay #96243 | Pixabay |
 | core_defused.mp3 | "Power Down" — Pixabay #7103 | Pixabay |
 | core_boom.mp3 | "Dramatic metal explosion impact" — Mixkit #1687 | Mixkit |
+
+## Music
+
+| File | Source | Licence |
+|---|---|---|
+| music_menu.mp3 | "Cyberpunk Music" by Kulakovka — Pixabay #624631 (not Content ID registered); trimmed, faded and loudness-normalised to −19 LUFS | Pixabay |
