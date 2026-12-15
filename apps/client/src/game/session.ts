@@ -72,6 +72,12 @@ export class GameSession {
   private clockTick = 0;
   private latestTick = 0;
   private interp = new Map<number, InterpSample[]>();
+  /** Where each remote player was last drawn (interpolated), for aim assist. */
+  private shownAt = new Map<number, { x: number; y: number; z: number; crouch: boolean }>();
+  private assistSnap = 0;
+  private assistPrevAds = 0;
+  private assistId = -1;
+  private assistYaw = 0;
   latest: Snapshot | null = null;
   roster = new Map<number, RosterEntry>();
   hp = MAX_HEALTH;
@@ -216,7 +222,7 @@ export class GameSession {
       buf.push({ tick: s.tick, p });
       if (buf.length > 40) buf.shift();
     }
-    for (const id of [...this.interp.keys()]) if (!s.players.find((p) => p.id === id)) this.interp.delete(id);
+    for (const id of [...this.interp.keys()]) if (!s.players.find((p) => p.id === id)) { this.interp.delete(id); this.shownAt.delete(id); }
     if (s.you) this.reconcile(s.you);
     for (const e of s.events) this.onEvent(e);
   }
@@ -770,41 +776,76 @@ export class GameSession {
   }
 
   /**
-   * Balanced aim assist for touch & controller only (never mouse): slows the crosshair over
-   * visible enemies and gently follows a target while the player is actively aiming or moving.
+   * Aim assist for touch & controller only (never mouse). Three parts, all tied to a visible enemy
+   * near the crosshair (measured to the nearest point of their body, where they are drawn):
+   *  - friction: the crosshair slows down over the target,
+   *  - magnetism: while the player is moving, looking or firing the view follows the target,
+   *  - aim snap: pressing aim pulls the view onto a target that is close to the crosshair,
+   *  - follow (touch): while aiming, the view turns with a strafing target.
+   * Touch gets the strongest settings: a thumb can't make the small corrections a stick or mouse can.
+   * Only touch snaps; a controller keeps the gentle slow-down and follow.
    * Returns the look-sensitivity multiplier.
    */
   private aimAssist(dt: number, looking: boolean): number {
     if (!settings.aimAssist || this.input.device === 'kbm') return 1;
     const touch = this.input.device === 'touch';
+    const ads = this.ws.ads;
+    const def = activeDef(this.ws);
+    // no snap for scoped rifles: a free one-shot quickscope would be too strong against mouse players
+    if (touch && ads > 0 && this.assistPrevAds === 0 && def.cls !== 'SNIPER' && def.cls !== 'DMR') this.assistSnap = 0.24;
+    this.assistPrevAds = ads;
+    this.assistSnap = Math.max(0, this.assistSnap - dt);
+    const snapping = this.assistSnap > 0;
+    if (def.cls === 'MELEE') return 1;
+    const maxDist = def.cls === 'SNIPER' || def.cls === 'DMR' ? 110 : def.cls === 'SHOTGUN' ? 30 : 70;
     const cam = this.r.camera;
-    let best: NetPlayer | null = null, bestAng = touch ? 0.055 : 0.09;
     const ex = cam.position.x, ey = cam.position.y, ez = cam.position.z;
+    // widest angle (radians) a target may be off the crosshair
+    const reach = snapping ? 0.21 : touch ? 0.11 + 0.07 * ads : 0.09;
+    let best = -1, bestErr = Infinity, bestScore = Infinity, bestYaw = 0, bestPitch = 0, bestCone = 1;
     for (const [id, buf] of this.interp) {
       if (id === this.t.localId || !buf.length || this.isFriendly(id)) continue;
-      const p = buf[buf.length - 1].p;
-      if (!(p.flags & 1)) continue;
-      const dx = p.x - ex, dy = p.y + 1.25 - ey, dz = p.z - ez;
-      const d = Math.hypot(dx, dy, dz);
-      if (d > 60 || d < 0.5) continue;
-      const yaw = Math.atan2(-dx, -dz), pitch = Math.asin(dy / d);
-      const ang = Math.hypot(wrap(yaw - this.viewYaw), pitch - this.viewPitch);
-      const cone = Math.max(0.035, Math.atan2(0.9, d));
-      if (ang > cone * 2.2 || ang > bestAng) continue;
-      this.world.trace(tr, { x: ex, y: ey, z: ez }, { x: p.x, y: p.y + 1.25, z: p.z }, ZERO, ZERO, MASK_SHOT);
+      const last = buf[buf.length - 1].p;
+      if (!(last.flags & 1)) continue;
+      const p = this.shownAt.get(id) ?? { x: last.x, y: last.y, z: last.z, crouch: (last.flags & 2) !== 0 };
+      const dx = p.x - ex, dz = p.z - ez, flat = Math.hypot(dx, dz);
+      if (flat > maxDist || flat < 0.5) continue;
+      const headY = p.y + (p.crouch ? MOVE.crouchEye : MOVE.standEye);
+      const lowY = p.y + 0.55 * (p.crouch ? MOVE.crouchHeight / MOVE.standHeight : 1);
+      const yawErr = wrap(Math.atan2(-dx, -dz) - this.viewYaw);
+      // nearest point of the body's vertical line: no vertical pull while already on the body
+      const top = Math.atan2(headY - ey, flat), bottom = Math.atan2(lowY - ey, flat);
+      const pitchErr = this.viewPitch > top ? top - this.viewPitch : this.viewPitch < bottom ? bottom - this.viewPitch : 0;
+      const err = Math.hypot(yawErr, pitchErr);
+      // a near target covers more of the screen, so it may be further off the crosshair
+      const cone = touch ? Math.min(reach, Math.max(0.05, Math.atan2(1.3, flat) * (snapping ? 3 : 2))) : Math.min(reach, Math.max(0.035, Math.atan2(0.9, flat)) * 2.2);
+      // stay on the current target: someone running past the crosshair doesn't steal the lock
+      const score = id === this.assistId ? err * 0.4 : err;
+      if (err > cone || score >= bestScore) continue;
+      this.world.trace(tr, { x: ex, y: ey, z: ez }, { x: p.x, y: (headY + lowY) / 2, z: p.z }, ZERO, ZERO, MASK_SHOT);
       if (tr.fraction < 0.98) continue;
-      best = p; bestAng = ang;
+      best = id; bestErr = err; bestScore = score; bestYaw = yawErr; bestPitch = pitchErr; bestCone = cone;
     }
-    if (!best) return 1;
+    if (best < 0) { this.assistId = -1; return 1; }
     const [mx, my] = this.input.move();
-    if (looking || Math.abs(mx) + Math.abs(my) > 0.2) {
-      const dx = best.x - ex, dy = best.y + 1.25 - ey, dz = best.z - ez;
-      const d = Math.hypot(dx, dy, dz);
-      const k = Math.min(1, dt * (touch ? 1.6 : 3.2));
-      this.viewYaw += wrap(Math.atan2(-dx, -dz) - this.viewYaw) * k * 0.35;
-      this.viewPitch += (Math.asin(dy / d) - this.viewPitch) * k * 0.25;
+    const firing = this.ws.sinceShot < 0.2;
+    // on touch, holding AIM on a target counts as engaging it
+    const engaged = snapping || looking || firing || Math.abs(mx) + Math.abs(my) > 0.2 || (touch && ads > 0.5);
+    // follow (touch): turn with the target as it strafes (or as we move)
+    const dirYaw = this.viewYaw + bestYaw;
+    if (touch && best === this.assistId && engaged) this.viewYaw += wrap(dirYaw - this.assistYaw) * 0.8;
+    this.assistId = best; this.assistYaw = dirYaw;
+    if (engaged) {
+      // controller keeps its gentler pull (yaw 0.35, pitch 0.25)
+      const rate = snapping ? 16 : touch ? 3.5 + 3 * ads : 3.2;
+      const k = touch ? 1 - Math.exp(-dt * rate) : Math.min(1, dt * rate);
+      const pull = snapping ? 1 : touch ? 0.75 : 0.35;
+      this.viewYaw += bestYaw * k * pull;
+      this.viewPitch = clamp(this.viewPitch + bestPitch * k * (touch ? pull * 0.8 : 0.25), -1.54, 1.54);
     }
-    return touch ? 0.85 : 0.6;
+    // friction: strongest right on the target, fading out to the edge of the cone
+    const near = 1 - Math.min(1, bestErr / bestCone);
+    return touch ? 1 - near * (0.35 + 0.15 * ads) : 0.6;
   }
 
   private tick() {
@@ -1046,6 +1087,7 @@ export class GameSession {
           if (Math.hypot(b.p.x - a.p.x, b.p.z - a.p.z) > 6) p = { ...b.p };
         }
         this.remoteFootsteps(p, dt);
+        this.shownAt.set(id, { x: p.x, y: p.y, z: p.z, crouch: (p.flags & 2) !== 0 });
       }
       const re = this.roster.get(id);
       const self = id === this.t.localId;
@@ -1171,7 +1213,7 @@ export class GameSession {
     const sprint = settings.autoSprint || touch ? forward : forward + (pad ? ' + L3' : ' + ' + keyLabel(k.sprint));
     const toggle = touch ? 'GUIDE' : pad ? 'R3' : keyLabel(k.use);
     const lessons = [
-      { bit: RANGE_HIT, name: 'Target practice', hint: 'Hit a target. ' + (touch ? 'Tap AIM, then FIRE.' : pad ? 'Aim with LT and fire with RT.' : 'Right-click to aim, left-click to fire.') },
+      { bit: RANGE_HIT, name: 'Target practice', hint: 'Hit a target. ' + (touch ? 'Hold AIM, then FIRE.' : pad ? 'Aim with LT and fire with RT.' : 'Right-click to aim, left-click to fire.') },
       { bit: MEV.SLIDE_START, name: 'Slide', hint: sprint + ' to sprint. Hold ' + slide + ' under the tunnel.', point: [20, 2.6, -9] },
       { bit: MEV.VAULT, name: 'Vault', hint: 'Run at the low rail. Press ' + jump + ' one step before it.', point: [20, 1.8, -26] },
       { bit: MEV.MANTLE, name: 'Climb', hint: forward + ' and hold ' + jump + ' near the ledge to pull up.', point: [20, 3.4, -34] },

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BF, World, Brush, MapDef, BrushDef, coplanarLift } from '@vr/shared';
+import { BF, World, Brush, MapDef, BrushDef, coplanarLift, inflatedVertex } from '@vr/shared';
 import { MaterialLib } from './materials';
 import { loadProp } from './models';
 import { detailMaterial } from './finish';
@@ -116,10 +116,7 @@ export function buildMapMeshes(map: MapDef, world: World, mats: MaterialLib, sha
 
 /** Vertex of a brush, pushed outward by `lift` on each axis (render-only fix for coplanar faces). */
 function liftV(b: Brush, i: number, lift: number) {
-  const p = b.verts[i];
-  if (!lift) return p;
-  const cx = (b.min.x + b.max.x) / 2, cy = (b.min.y + b.max.y) / 2, cz = (b.min.z + b.max.z) / 2;
-  return { x: p.x + Math.sign(p.x - cx) * lift, y: p.y + Math.sign(p.y - cy) * lift, z: p.z + Math.sign(p.z - cz) * lift };
+  return inflatedVertex(b, i, lift);
 }
 
 const paintCache = new Map<string, THREE.MeshStandardMaterial>();

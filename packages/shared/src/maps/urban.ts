@@ -31,11 +31,11 @@ for (const c of [-19, 19]) {
 for (const [x, z, alongX] of [[0, -19, false], [0, 19, false], [-19, 0, true], [19, 0, true]] as [number, number, boolean][]) {
   for (let i = -3; i <= 3; i++) b.push(alongX ? decor(x, 0.006, z + i * 1.2, 7, 0.01, 0.6, 'paint_white') : decor(x + i * 1.2, 0.006, z, 0.6, 0.01, 7, 'paint_white'));
 }
-// boundary skyline (solid, out of reach)
+// boundary skyline (solid, out of reach); edge blocks stop at ±54 where the corner towers begin
 const edge: [number, number, number, number, number, string][] = [
   // x, z, w, d, h, material
-  [-62, -40, 16, 30, 26, 'brick_dark'], [-62, -8, 16, 26, 34, 'concrete_dark'], [-62, 22, 16, 22, 22, 'plaster_teal'], [-62, 48, 16, 30, 30, 'brick'],
-  [62, -44, 16, 26, 30, 'plaster'], [62, -14, 16, 26, 24, 'brick_tan'], [62, 16, 16, 26, 36, 'concrete'], [62, 46, 16, 28, 26, 'brick_dark'],
+  [-62, -39.5, 16, 29, 26, 'brick_dark'], [-62, -8, 16, 26, 34, 'concrete_dark'], [-62, 22, 16, 22, 22, 'plaster_teal'], [-62, 43.5, 16, 21, 30, 'brick'],
+  [62, -42.5, 16, 23, 30, 'plaster'], [62, -14, 16, 26, 24, 'brick_tan'], [62, 16, 16, 26, 36, 'concrete'], [62, 43, 16, 22, 26, 'brick_dark'],
   [-36, -62, 36, 16, 28, 'concrete'], [0, -62, 28, 16, 38, 'brick_tan'], [34, -62, 32, 16, 24, 'plaster_rust'],
   [-36, 62, 36, 16, 24, 'plaster'], [0, 62, 28, 16, 30, 'concrete_dark'], [34, 62, 32, 16, 34, 'brick'],
 ];

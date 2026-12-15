@@ -73,6 +73,44 @@ class Spring { v = 0; x = 0; constructor(public k = 160, public d = 18) {} step(
 const ease = (t: number) => t * t * (3 - 2 * t);
 const seg = (t: number, a: number, b: number) => Math.max(0, Math.min(1, (t - a) / (b - a)));
 
+/**
+ * Parts that sit on an optic's sight line and cover the reticle once aimed. Model space, metres:
+ * every vertex in the z range above y0 is squashed toward y0 by k. The Vandal's carry handle ran
+ * through the middle of its holo window, so it is lowered beneath the window in first person.
+ */
+const SIGHT_CLEAR: Partial<Record<WeaponId, { z: [number, number]; y0: number; k: number }>> = {
+  vandal: { z: [-0.43, -0.235], y0: 0.095, k: 0.25 },
+};
+
+function clearSightLine(model: THREE.Object3D, id: WeaponId) {
+  const fix = SIGHT_CLEAR[id];
+  if (!fix) return;
+  model.updateMatrixWorld(true);
+  const toModel = new THREE.Matrix4(), back = new THREE.Matrix4(), v = new THREE.Vector3();
+  const inv = model.matrixWorld.clone().invert();
+  model.traverse((o) => {
+    if (!(o as THREE.Mesh).isMesh) return;
+    const mesh = o as THREE.Mesh;
+    toModel.multiplyMatrices(inv, mesh.matrixWorld);
+    back.copy(toModel).invert();
+    const geo = mesh.geometry.clone();
+    const pos = geo.attributes.position;
+    let moved = false;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(toModel);
+      if (v.z < fix.z[0] || v.z > fix.z[1] || v.y <= fix.y0) continue;
+      v.y = fix.y0 + (v.y - fix.y0) * fix.k;
+      v.applyMatrix4(back);
+      pos.setXYZ(i, v.x, v.y, v.z);
+      moved = true;
+    }
+    if (!moved) { geo.dispose(); return; }
+    // a vertical squash keeps flat faces facing the same way: the authored normals stay valid
+    geo.computeBoundingBox(); geo.computeBoundingSphere();
+    mesh.geometry = geo;
+  });
+}
+
 function reticleTexture(kind: Reticle, color: string): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
@@ -175,6 +213,7 @@ export class ViewModel {
       loadWeapon(id).then((src) => {
         if (this.disposed) return;
         const model = src.clone(true);
+        clearSightLine(model, id);
         applyWeaponFinish(model, id, equippedFinish(id));
         for (const bracer of model.getObjectsByProperty('name', 'bracer')) applyCharacterSkin(bracer, wallet.skin);
         const parts: Record<string, THREE.Object3D | undefined> = {};

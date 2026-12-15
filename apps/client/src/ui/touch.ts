@@ -8,14 +8,14 @@ import { h } from './dom';
  * drag-to-look on the right, configurable action buttons, optional gyro aiming.
  * Every parkour move maps onto JUMP / CROUCH: wall-run & mantle are automatic from momentum.
  */
-interface BtnDef { id: string; label: string; btn: number; x: number; y: number; size: number; hold?: boolean; look?: boolean }
+interface BtnDef { id: string; label: string; btn: number; x: number; y: number; size: number; look?: boolean }
 
 const DEFAULT_LAYOUT: BtnDef[] = [
   { id: 'fire', label: 'FIRE', btn: BTN.FIRE, x: 0.86, y: 0.52, size: 84, look: true },
   { id: 'fire2', label: 'FIRE', btn: BTN.FIRE, x: 0.1, y: 0.42, size: 60, look: false },
   { id: 'jump', label: 'JUMP', btn: BTN.JUMP, x: 0.9, y: 0.8, size: 76 },
   { id: 'crouch', label: 'SLIDE', btn: BTN.CROUCH, x: 0.78, y: 0.86, size: 62 },
-  { id: 'ads', label: 'AIM', btn: BTN.ADS, x: 0.75, y: 0.6, size: 58, hold: false, look: true },
+  { id: 'ads', label: 'AIM', btn: BTN.ADS, x: 0.75, y: 0.6, size: 58, look: true },
   { id: 'reload', label: 'RLD', btn: BTN.RELOAD, x: 0.64, y: 0.5, size: 48 },
   { id: 'swap', label: 'SWAP', btn: BTN.SWAP, x: 0.68, y: 0.3, size: 48 },
   { id: 'heal', label: 'HEAL', btn: BTN.HEAL, x:.57, y:.68, size:48 },
@@ -31,7 +31,6 @@ export class TouchControls {
   private lookTouches = new Map<number, { x: number; y: number }>();
   private btnEls = new Map<string, HTMLElement>();
   private held = new Map<number, number>(); // touch id -> button bits
-  private adsLatched = false;
   private editing = false;
   onInventory: () => void = () => {};
   private bag = h('button', { class:'t-bag', onclick:()=>this.onInventory(), 'aria-label':'Inventory' },'BAG');
@@ -113,10 +112,11 @@ export class TouchControls {
     this.stick.style.opacity = '';
   }
 
-  clearAim() { this.adsLatched = false; this.updateButtons(); }
+  /** Drops aim (opening the emote wheel): the finger has to press AIM again. */
+  clearAim() { for (const [id, b] of this.held) if (b & BTN.ADS) this.held.set(id, b & ~BTN.ADS); this.updateButtons(); }
 
   private reset() {
-    this.stickId = -1; this.lookTouches.clear(); this.held.clear(); this.adsLatched = false;
+    this.stickId = -1; this.lookTouches.clear(); this.held.clear();
     this.input.touch.moveX = 0; this.input.touch.moveY = 0; this.input.touch.buttons = 0; this.input.touch.sprint = false;
     this.stick.classList.remove('on');
     for (const el of this.btnEls.values()) el.classList.remove('on');
@@ -125,7 +125,6 @@ export class TouchControls {
   private updateButtons() {
     let b = 0;
     for (const v of this.held.values()) b |= v;
-    if (this.adsLatched) b |= BTN.ADS;
     this.input.touch.buttons = b;
     for (const d of this.defs) this.btnEls.get(d.id)!.classList.toggle('on', ((b & d.btn) !== 0 && (d.id !== 'fire2' || [...this.held.values()].some((x) => x & d.btn))));
   }
@@ -152,8 +151,9 @@ export class TouchControls {
     this.input.device = 'touch';
     if (this.editing) return;
     for (const t of Array.from(e.changedTouches)) {
-      if (d.id === 'ads') { this.adsLatched = !this.adsLatched; this.held.set(t.identifier, 0); }
-      else { this.held.set(t.identifier, d.btn); this.input.touch.pulse |= d.btn; }
+      // AIM is held like every other button: aim while the finger is down (and drag it to look)
+      this.held.set(t.identifier, d.btn);
+      if (d.id !== 'ads') this.input.touch.pulse |= d.btn;
       if (d.look) this.lookTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
     }
     this.updateButtons();
