@@ -35,6 +35,7 @@ export class Hud {
   private roster: RosterEntry[] = [];
   private hitT = 0;
   private killT = 0;
+  private bannerTimer?: number;
   private fpsAcc = 0; private fpsFrames = 0; private fps = 0;
   private lastState: Partial<Record<string, string>> = {};
   private dmgNums: { el: HTMLElement; pos: THREE.Vector3; t: number }[] = [];
@@ -364,10 +365,11 @@ export class Hud {
 
   banner(text: string, ms = 2000) {
     const b = this.els.banner;
+    b.classList.remove('match-end', 'still');
     b.textContent = text;
     b.classList.remove('hidden');
-    clearTimeout((b as any)._t);
-    (b as any)._t = setTimeout(() => b.classList.add('hidden'), ms);
+    clearTimeout(this.bannerTimer);
+    this.bannerTimer = window.setTimeout(() => b.classList.add('hidden'), ms);
   }
 
   damageFrom(angle: number) {
@@ -401,7 +403,20 @@ export class Hud {
     this.els.death.classList.remove('hidden');
   }
   hideDeath() { this.els.death.classList.add('hidden'); }
-  hideEnd() { /* end screen lives in menus */ }
+  showEnd(text: string) {
+    this.hideDeath();
+    this.duelClock(-1);
+    const banner = this.els.banner;
+    clearTimeout(this.bannerTimer);
+    banner.textContent = text;
+    banner.classList.add('match-end');
+    banner.classList.toggle('still', settings.reduceMotion);
+    banner.classList.remove('hidden');
+    this.announce(text);
+  }
+  hideEnd() {
+    if (this.els.banner.classList.contains('match-end')) this.els.banner.classList.add('hidden');
+  }
 
   trialEvent(kind: 'start' | 'cp' | 'finish' | 'reset', index: number, time: number, pr?: number, isPR?: boolean) {
     const rows = this.trialRows.children;

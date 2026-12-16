@@ -30,3 +30,8 @@ export function fmtTime(s: number, ms = true) {
   const base = `${m}:${sec.toString().padStart(2, '0')}`;
   return ms ? `${base}.${Math.floor((s % 1) * 1000).toString().padStart(3, '0')}` : base;
 }
+
+export function sparks() {
+  return h('div', { class: 'sparks', 'aria-hidden': 'true' },
+    Array.from({ length: 22 }, (_, i) => h('i', { style: `left:${(i * 43) % 100}%;top:${(i * 67) % 100}%;animation-delay:-${i * .71}s;animation-duration:${4 + i % 5}s` })));
+}

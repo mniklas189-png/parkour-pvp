@@ -11,13 +11,14 @@ import { WeaponPreview } from './preview';
 import { MenuNavigator } from './gamepadNav';
 import { Inventory } from './inventory';
 import { Hud } from './hud';
+import { matchOutcome, resultsScreen } from './results';
 import { TouchControls } from './touch';
 import { GameSession, MatchResult } from '../game/session';
 import { LocalTransport } from '../net/local';
 import { connectOnline, fetchRooms, serverUrl, JoinRequest } from '../net/online';
 import { Transport } from '../net/transport';
 import { audio } from '../audio/audio';
-import { h, clear, fmtTime } from './dom';
+import { h, clear, fmtTime, sparks } from './dom';
 import { ICONS } from './icons';
 import { profile, level, trialPR } from '../game/profile';
 import { FrameProfiler } from '../engine/bench';
@@ -28,6 +29,7 @@ import { finishSwatch } from '../render/finish';
 import { storefront, openCrateOverlay, crateLabel, itemArt, StoreHooks } from './store';
 
 const VERSION = '2.0.0';
+const RESULTS_DELAY_MS = 2000;
 const LINUX_FIREFOX = /firefox/i.test(navigator.userAgent) && /linux/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent);
 type Screen = () => HTMLElement;
 
@@ -311,7 +313,7 @@ export class App {
     this.input.enabled = false;
     this.input.releaseAll();
     this.hud.openChat((text) => this.session?.t.chat(text), () => {
-      if (this.session && !this.session.paused && this.stack.length === 0) {
+      if (this.session && !this.session.ended && !this.session.paused && this.stack.length === 0) {
         this.input.enabled = true;
         // Esc in the chat box also releases the mouse in the browser: take it back
         if (!IS_TOUCH && wasLocked && !document.pointerLockElement) this.requestPlay();
@@ -360,8 +362,7 @@ export class App {
     };
     updateSound();
     return h('div', { class: 'screen lobby' },
-      !settings.reduceMotion && h('div', { class: 'sparks', 'aria-hidden': 'true' },
-        Array.from({ length: 22 }, (_, i) => h('i', { style: `left:${(i * 43) % 100}%;top:${(i * 67) % 100}%;animation-delay:-${i * .71}s;animation-duration:${4 + i % 5}s` }))),
+      !settings.reduceMotion && sparks(),
       h('div', { class: 'lobby-stack' },
         h('img', { class: 'wordmark', src: import.meta.env.BASE_URL + 'wordmark.svg', alt: 'Vector Rush' }),
         h('nav', { class: 'lobby-nav', 'aria-label': 'Main menu' },
@@ -1210,26 +1211,12 @@ export class App {
 
   private endMenu(): HTMLElement {
     const r = this.lastResult!;
-    const tdm = r.mode === 'tdm' || r.mode === 'duel' || r.mode === 'breach';
-    const title = r.mode === 'royale' ? (r.won ? 'LAST RUNNER STANDING' : '#' + r.placement + ' FINISH') : r.won ? 'VICTORY' : tdm && r.teamScores[0] === r.teamScores[1] ? 'DRAW' : 'DEFEAT';
-    return h('div', { class: 'screen scrim-full results-screen' }, h('div', { class: 'end' },
-      h('div', { class: `end-res${r.won ? ' win' : ''}` }, title),
-      h('div', { class: 'end-sub' }, `${r.mapName} · ${MODE_INFO[r.mode].name} · ${tdm ? `${r.teamScores[r.myTeam]} – ${r.teamScores[1 - r.myTeam]}` : `#${r.placement} · Winner ${r.winnerName}`}`),
-      h('div', { class: 'stats' },
-        h('div', { class: 'stat-c' }, h('label', null, 'Kills'), h('b', null, String(r.kills))),
-        h('div', { class: 'stat-c' }, h('label', null, 'Deaths'), h('b', null, String(r.deaths))),
-        h('div', { class: 'stat-c' }, h('label', null, 'Accuracy'), h('b', null, `${Math.round(r.accuracy * 100)}%`)),
-        h('div', { class: 'stat-c' }, h('label', null, 'Headshots'), h('b', null, String(r.headshots))),
-        r.credits ? h('div', { class: 'stat-c cr-earned' }, h('label', null, 'Credits'), h('b', null, `+${r.credits}`)) : null),
-      h('div', { class: 'list', style: 'margin-top:22px' },
-        h('div', { class: 'list-row head' }, h('span', null, 'Player'), h('span', null, 'Kills'), h('span', null, 'Deaths'), h('span', null, 'Score')),
-        ...r.roster.slice(0, r.mode === 'royale' ? ROYALE_MAX : 8).map((e) => h('div', { class: 'list-row', style: e.name === settings.playerName ? 'font-weight:700' : tdm ? `color:${e.team === r.myTeam ? 'var(--friend)' : 'var(--enemy)'}` : '' },
-          h('span', null, e.placement ? '#' + e.placement + '  ' + e.name : e.name), h('span', { class: 'mono' }, String(e.kills)), h('span', { class: 'mono' }, String(e.deaths)), h('span', { class: 'mono' }, String(e.score))))),
-      h('div', { class: 'row', style: 'margin-top:26px' },
-        this.session?.t.kind === 'local' ? h('button', { class: 'btn primary', onclick: () => this.restartLocal() }, 'Play again') : h('span', { class: 'mono dim', style: 'font-size:12px' }, r.mode === 'royale' ? 'RETURNING TO LOBBY…' : 'NEXT MATCH STARTS SHORTLY…'),
-        this.session?.t.kind === 'online' && r.mode !== 'royale' ? h('button', { class: 'btn primary', onclick: () => this.requestPlay() }, 'Stay') : null,
-        h('button', { class: 'btn', onclick: () => this.leave() }, 'Main menu')),
-    ));
+    const t = this.session!.t;
+    return resultsScreen(r, MODE_INFO[r.mode], t.localId, {
+      replay: t.kind === 'local' ? () => this.restartLocal() : undefined,
+      stay: t.kind === 'online' && r.mode !== 'royale' ? () => this.requestPlay() : undefined,
+      leave: () => this.leave(),
+    });
   }
 
   // ------------------------------------------------------------ match lifecycle
@@ -1277,12 +1264,19 @@ export class App {
       this.awaitingLock = false;
       this.showClickPrompt(false);
       this.lastResult = r;
-      this.input.unlock();
+      this.hideUi();
       this.input.enabled = false;
+      this.input.releaseAll();
       this.hud.showBoard(false);
       this.touch.show(false);
-      this.stack = [this.endMenu];
-      this.render();
+      // Keep the final play in view while effects and the kill feed finish.
+      this.hud.showEnd(matchOutcome(r));
+      window.setTimeout(() => {
+        if (this.session !== s || !s.ended || this.lastResult !== r) return;
+        this.hud.hideEnd();
+        this.input.unlock();
+        this.go(this.endMenu);
+      }, RESULTS_DELAY_MS);
       if (t.kind === 'online' && t.cfg.mode !== 'royale') {
         // match restarts on the server after intermission
         const check = setInterval(() => { if (!this.session || this.session.t !== t) { clearInterval(check); return; } if (!this.session.ended) { clearInterval(check); this.input.enabled = true; this.requestPlay(); } }, 500);

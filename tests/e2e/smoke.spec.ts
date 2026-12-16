@@ -183,10 +183,43 @@ test('offline 1v1 duel: countdown, rounds, victory pays credits', async ({ page 
     });
     await page.waitForFunction((n) => { const l = (window as any).__vr.session.latest; return l && l.teamScores[0] + l.teamScores[1] >= n; }, round + 1, { timeout: 20000 });
   }
+  await expect(page.locator('.hud-banner')).toHaveText('VICTORY');
+  await expect(page.locator('.hud-banner')).toBeVisible();
+  await expect(page.locator('.results-screen')).toHaveCount(0);
   await expect(page.locator('.end-res')).toHaveText('VICTORY', { timeout: 30000 });
+  await expect(page.locator('.end-score b')).toHaveText(['2', '0']);
   await expect(page.locator('.cr-earned')).toBeVisible();
   const credits1 = await page.evaluate(() => (window as any).__vrShop.wallet.credits);
   expect(credits1).toBeGreaterThan(credits0);
+  await expect(page.locator('.cr-earned dd')).toHaveText('+' + (credits1 - credits0));
+  await page.getByRole('button', { name: 'Play again' }).click();
+  await expect(page.locator('.results-screen')).toHaveCount(0);
+  await expect(page.locator('.duel-clock')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('match results show the full standings and identify the local player by ID', async ({ page }) => {
+  const errors = await boot(page);
+  await page.evaluate(() => {
+    const app = (window as any).__vr;
+    app.startLocal({ mode: 'tdm', mapId: 'arena', scoreLimit: 25, timeLimit: 60, bots: 9, botSkill: 0 });
+    const { sim, localId } = app.session.t;
+    // Put the local player last, with the same name as the other players.
+    for (const player of sim.players.values()) {
+      player.name = 'Runner';
+      player.score = player.id === localId ? 0 : 100;
+    }
+    sim.timeLeft = 0.01;
+    app.resumeNow();
+  });
+  await expect(page.locator('.end-res')).toHaveText('DRAW', { timeout: 30000 });
+  const table = page.getByRole('table', { name: 'Final standings' });
+  await expect(table.locator('tbody tr')).toHaveCount(10);
+  await expect(table.locator('.me')).toBeInViewport();
+  await expect(table.locator('.me td').last()).toHaveText('0');
+  await expect(page.getByRole('button', { name: 'Play again' })).toBeInViewport();
+  await page.getByRole('button', { name: 'Main menu' }).click();
+  await expect(page.locator('.lobby')).toBeVisible();
   expect(errors).toEqual([]);
 });
 

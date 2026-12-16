@@ -8,6 +8,7 @@ export const ICONS = {
   layers: svg('<path d="M2 7l10-5 10 5-10 5zM3 12l9 5 9-5M3 17l9 5 9-5"/>'),
   bag: svg('<path d="M4 8h16l1 13H3zM9 10V6a3 3 0 016 0v4"/>'),
   arrow: svg('<path d="M7 5l7 7-7 7"/>'),
+  trophy: svg('<path d="M6 3h12v5c0 5-3 8-6 8S6 13 6 8zM6 5H2v2c0 3 2 5 5 5m11-7h4v2c0 3-2 5-5 5m-5 4v5m-4 0h8"/>'),
   credit: svg('<path d="M12 2l9 5v10l-9 5-9-5V7zM14 9h-5v6h5"/>'),
   play: svg('<path d="M7 4l13 8-13 8z"/>'),
   gear: svg('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>'),
