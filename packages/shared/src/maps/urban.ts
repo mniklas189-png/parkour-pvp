@@ -287,17 +287,7 @@ export const URBAN: MapDef = {
     ],
     gold: 62, silver: 80, bronze: 105,
   },
-  // Breach: attackers push from the west street, defenders hold the east office terrace.
-  // A sits on the street between the NE twin buildings and the office, B inside the construction site.
-  breach: {
-    attack: [[-21, -8], [-21, -4], [-21, 0], [-21, 4], [-21, 8]].map(([x, z]) => ({ p: [x, 0, z] as [number, number, number], yaw: -90 })),
-    defend: [-8, -4, 0, 4, 8].map((z) => ({ p: [28.5, S + 4.1, z] as [number, number, number], yaw: 90 })),
-    sites: [
-      { name: 'A', p: [38, 0, -18], s: [12, 4, 9] },
-      { name: 'B', p: [40, S, 40], s: [9, 4, 8] },
-    ],
-  },
   killY: -15,
-  modes: ['ffa', 'tdm', 'duel', 'trial', 'breach'],
+  modes: ['ffa', 'tdm', 'duel', 'trial'],
   menuCam: [[-20, 14, 22, 10, 4, -10], [22, 18, 10, -8, 6, -20], [10, 24, -40, -30, 6, 0], [-30, 12, 40, 10, 6, 0]],
 };

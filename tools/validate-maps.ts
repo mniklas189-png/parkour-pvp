@@ -48,14 +48,6 @@ for (const map of Object.values(MAPS)) {
   map.spawns.forEach((s, i) => checkSpawn(`spawn ${i}`, s.p));
   if (map.modes.includes('tdm')) for (const t of [0, 1]) if (map.spawns.filter((s) => s.team === t).length < 3) err(`team ${t} has fewer than 3 spawns`);
   if (map.trial) checkSpawn('trial start', map.trial.start.p);
-  if (map.modes.includes('breach') !== !!map.breach) err('breach data and the breach mode must come together');
-  if (map.breach) {
-    map.breach.attack.forEach((sp, i) => checkSpawn(`breach attack spawn ${i}`, sp.p));
-    map.breach.defend.forEach((sp, i) => checkSpawn(`breach defend spawn ${i}`, sp.p));
-    if (map.breach.attack.length < 5 || map.breach.defend.length < 5) err('breach needs five spawns per side');
-    if (map.breach.sites.length < 1) err('breach needs at least one site');
-    map.breach.sites.forEach((st) => checkSpawn(`breach site ${st.name} centre`, st.p));
-  }
   // nav graph
   const t0 = performance.now();
   const nav = buildNavGraph(w, map);

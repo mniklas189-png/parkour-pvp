@@ -8,9 +8,7 @@ import {
   newPlayerMove, newWeaponState, copyPlayerMove, copyWeaponState, simulateCmd, eyeHeight, WEAPONS, WEAPON_IDS,
   MoveState, MEV, BTN, DEG, clamp, lenXZ, MOVE, MAX_HEALTH, newTrace, MASK_SHOT, currentSpread, activeDef, HitZone, WeaponId,
   nearbyLoot, LOOT_TIERS, knifeOnly, nextSlot, stormAt, bladeModel, inputFrozen, EMOTES, EMOTE_COOLDOWN, emoteCancelled,
-  BREACH_COUNTDOWN, BREACH_ROUNDS, BREACH_DEFUSE_RANGE, siteAt,
 } from '@vr/shared';
-import { BreachView } from './breach';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
 import { settings, keyLabel, IS_TOUCH } from '../engine/settings';
@@ -85,7 +83,6 @@ export class GameSession {
   respawnT = 0;
   private killerId = -1;
   private storm?: ReturnType<typeof stormWall>;
-  private breach?: BreachView;
   private updateDrops?: ReturnType<typeof dropField>;
   private updateChests?: ReturnType<typeof chestField>;
   private nextRadar = 0;
@@ -132,10 +129,6 @@ export class GameSession {
       this.storm = stormWall();
       this.decor.add(this.storm);
     }
-    if (t.cfg.mode === 'breach') {
-      this.breach = new BreachView(map);
-      this.decor.add(this.breach.group);
-    }
     r.scene.add(this.decor);
     this.sky = createSky(map.theme);
     r.scene.add(this.mapGroup, this.sky, this.fx.group, this.players.group);
@@ -170,7 +163,7 @@ export class GameSession {
       r.scene.add(this.ghostMesh);
     }
     this.seed = (t.localId * 2654435761) >>> 0;
-    hud.setMode(t.cfg.mode, map);
+    hud.setMode(t.cfg.mode, map, t.kind === 'online');
     // Seed prediction with the authored spawn before the first local input can overwrite its yaw.
     if (t.sim) {
       t.onRoster(t.sim.roster());
@@ -181,8 +174,8 @@ export class GameSession {
 
   private nameOf(id: number) { return this.roster.get(id)?.name ?? (id === this.t.localId ? settings.playerName : `#${id}`); }
   private teamOf(id: number) { return this.roster.get(id)?.team ?? this.latest?.players.find((p) => p.id === id)?.team ?? 0; }
-  private isFriendly(id: number) { return (this.t.cfg.mode === 'tdm' || this.t.cfg.mode === 'breach') && this.teamOf(id) === this.teamOf(this.t.localId); }
-  private get teamGame() { const m = this.t.cfg.mode; return m === 'tdm' || m === 'duel' || m === 'breach'; }
+  private isFriendly(id: number) { return this.t.cfg.mode === 'tdm' && this.teamOf(id) === this.teamOf(this.t.localId); }
+  private get teamGame() { const m = this.t.cfg.mode; return m === 'tdm' || m === 'duel'; }
 
   // ---------------------------------------------------------------- snapshots
   private onSnapshot(s: Snapshot) {
@@ -230,7 +223,7 @@ export class GameSession {
   private reconcile(you: NonNullable<Snapshot['you']>) {
     const wasAlive = this.alive;
     this.hp = you.hp; this.alive = you.alive; this.respawnT = you.respawnT;
-    if (!you.alive) { this.closeWheel(false); this.stopLocalEmote(); this.pending.length = 0; copyPlayerMove(this.mv, you.mv); copyWeaponState(this.ws, you.ws); return; }
+    if (!you.alive) { this.closeWheel(false); this.stopLocalEmote(); this.pending.length = 0; copyPlayerMove(this.mv, you.mv); copyWeaponState(this.ws, you.ws); this.ws.ads = 0; return; }
     if (!wasAlive) {
       // fresh spawn: hard reset
       copyPlayerMove(this.mv, you.mv); copyWeaponState(this.ws, you.ws);
@@ -353,34 +346,11 @@ export class GameSession {
           // duel round decided
           if (e.phase === 'warmup' && e.winnerTeam >= 0) {
             const mine = e.winnerTeam === (this.roster.get(me)?.team ?? 0);
-            // breach: say why (the Core event arrives in the same snapshot)
-            const reason = this.breach && this.time - this.coreEnd.at < 0.25 ? this.coreEnd.text : '';
-            this.hud.banner((mine ? 'ROUND WON' : 'ROUND LOST') + reason, 2600);
+            this.hud.banner(mine ? 'ROUND WON' : 'ROUND LOST', 2600);
             audio.play(mine ? 'kill' : 'ui_click', 0.8, 1, 'ui');
           }
         }
         break;
-      case EvType.Core: {
-        if (e.kind !== 'plant') this.coreEnd = { at: this.time, text: e.kind === 'boom' ? ' · CORE DETONATED' : ' · CORE NEUTRALISED' };
-        const mine = this.teamOf(me) === this.latest?.breach?.atk;
-        const site = this.t.map.breach?.sites[e.site]?.name ?? '';
-        if (e.kind === 'plant') {
-          this.hud.banner(`CORE ARMED${site ? ' · SITE ' + site : ''}`, 2200);
-          audio.play3d('core_armed', e.x, e.y + 0.6, e.z, 1, 1, 14);
-          if (e.id !== me) audio.play('core_armed', 0.35, 1, 'ui');
-        } else if (e.kind === 'defuse') {
-          this.hud.banner(mine ? 'CORE NEUTRALISED' : 'CORE NEUTRALISED · ROUND SAVED', 2200);
-          audio.play3d('core_defused', e.x, e.y + 0.6, e.z, 1, 1, 14);
-          audio.play('core_defused', 0.4, 1, 'ui');
-        } else {
-          this.hud.banner('CORE DETONATED', 2200);
-          audio.play3d('core_boom', e.x, e.y + 1, e.z, 1.4, 1, 30);
-          audio.play('core_boom', 0.5);
-          const d = Math.hypot(e.x - this.mv.pos.x, e.z - this.mv.pos.z);
-          if (d < 40) { this.dipV -= 3 * (1 - d / 40); haptic(80); }
-        }
-        break;
-      }
       case EvType.Join:
         if (e.id !== me) this.hud.notice(`${e.name} joined`);
         break;
@@ -528,7 +498,7 @@ export class GameSession {
     if (!wall.visible) this.hud.royale.root.classList.add('hidden');
     if (s.phase === 'warmup' && s.roundT > 0) {
       const n = Math.ceil(s.roundT);
-      if (n !== this.duelCount) audio.play('ready', 1, 1 + (5-n)*.12, 'ui');
+      if (n !== this.duelCount) audio.play('count_' + n, 1, 1, 'ui');
       this.duelCount = n;
       this.hud.duelClock(s.roundT, 0, this.t.map.name, s.players.length + ' RUNNERS', 'FIND A CHEST', true);
     } else if (s.phase !== 'live') {
@@ -572,7 +542,7 @@ export class GameSession {
       this.hud.duelClock(s.roundT, round, this.nameOf(this.t.localId), rival ? this.nameOf(rival.id) : 'RIVAL', goal);
       if (n !== this.duelCount) {
         this.duelCount = n;
-        audio.play('ready', 1, [1, 1.5, 1.25, 1][n], 'ui');
+        audio.play('count_' + n, 1, 1, 'ui');
       }
     } else if (s.phase === 'live' && this.duelCount > 0) {
       this.duelCount = 0;
@@ -588,75 +558,6 @@ export class GameSession {
       this.waitT -= dt;
       if (this.waitT <= 0) { this.waitT = 5; this.hud.banner('SEARCHING FOR A PLAYER…', 5100); }
     }
-  }
-
-  /** Breach: round clock, side, site / Core markers and the arm / neutralise prompt. */
-  private coreEnd = { at: -9, text: '' };
-  private deadT = 0;
-  private breachMarks: { pos: THREE.Vector3; label: string; cls: string }[] = [];
-  private updateBreach(dt: number) {
-    const s = this.latest, view = this.breach!;
-    const b = s?.breach;
-    if (!s || !b) return;
-    const myTeam = this.teamOf(this.t.localId);
-    const attacking = myTeam === b.atk;
-    if (this.hud.breachSide !== (attacking ? 'ATTACK' : 'DEFEND')) {
-      this.hud.breachSide = attacking ? 'ATTACK' : 'DEFEND';
-      this.hud.setRoster([...this.roster.values()], this.t.localId, this.t.cfg.mode);
-    }
-    this.hud.corePlanted = b.planted && s.phase === 'live';
-    view.update(dt, this.time, b, s.phase, s.timeLeft, settings.reduceMotion);
-    // pre-round countdown
-    const limit = this.t.cfg.scoreLimit || BREACH_ROUNDS;
-    const played = s.teamScores[0] + s.teamScores[1];
-    if (s.phase === 'warmup' && s.roundT > 0 && s.roundT <= BREACH_COUNTDOWN) {
-      const n = Math.ceil(s.roundT);
-      this.waitT = 0;
-      const goal = Math.max(...s.teamScores) === limit - 1 ? 'MATCH POINT' : played === limit - 1 ? 'SIDES SWAPPED' : 'FIRST TO ' + limit;
-      this.hud.duelClock(s.roundT, played + 1, attacking ? 'ATTACKING' : 'DEFENDING', attacking ? 'ARM THE CORE' : 'HOLD BOTH SITES', goal, false, BREACH_COUNTDOWN);
-      if (n !== this.duelCount) {
-        this.duelCount = n;
-        if (n <= 3) audio.play('ready', 1, [1, 1.5, 1.25, 1][n], 'ui');
-      }
-    } else if (s.phase === 'live' && this.duelCount > 0) {
-      this.duelCount = 0;
-      this.goT = .68;
-      this.hud.duelClock(0, played + 1, '', '', '', false, BREACH_COUNTDOWN);
-      audio.play('launch', 1, 1, 'ui');
-    } else if (this.goT > 0) {
-      this.goT -= dt;
-      if (this.goT <= 0) this.hud.duelClock(-1);
-    } else if (s.phase === 'warmup' && s.roundT === 0) {
-      if (this.duelCount) this.hud.duelClock(-1);
-      this.duelCount = 0;
-      this.waitT -= dt;
-      if (this.waitT <= 0) { this.waitT = 5; this.hud.banner('WAITING FOR BOTH SIDES…', 5100); }
-    }
-    // down for the round: after a moment, swap the death card for a compact spectator line
-    const watching = !this.alive && s.phase !== 'ended' ? this.spectator : undefined;
-    this.deadT = this.alive ? 0 : this.deadT + dt;
-    const spectating = !!watching && this.deadT > 2.5;
-    this.hud.root.classList.toggle('spectating', spectating);
-    if (spectating) this.hud.hideDeath();
-    this.hud.watch(spectating ? `SPECTATING ${this.nameOf(watching!.id).toUpperCase()} · BACK NEXT ROUND` : '');
-    // markers: the sites, or the armed Core
-    const marks = this.breachMarks;
-    marks.length = 0;
-    if (s.phase !== 'ended') {
-      if (b.planted) marks.push({ pos: new THREE.Vector3(b.x, b.y + 1.2, b.z), label: 'CORE', cls: 'core' });
-      else for (const site of this.t.map.breach?.sites ?? []) marks.push({ pos: new THREE.Vector3(site.p[0], site.p[1] + 2.2, site.p[2]), label: site.name, cls: attacking ? 'atk' : 'def' });
-    }
-    this.hud.marks(marks, this.r.camera);
-    // hold-to-arm / hold-to-neutralise prompt
-    const touch = this.input.device === 'touch' || (IS_TOUCH && this.input.device !== 'pad');
-    const key = touch ? 'ARM' : this.input.device === 'pad' ? 'R3' : keyLabel(settings.keys.use);
-    const p = this.mv.pos;
-    let text = '', k = -1;
-    if (this.alive && s.phase === 'live') {
-      if (attacking && !b.planted && siteAt(this.t.map, p.x, p.y, p.z) >= 0) { text = b.prog > 0 ? 'ARMING CORE' : `HOLD ${key} TO ARM THE CORE`; k = b.prog; }
-      else if (!attacking && b.planted && Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z) <= BREACH_DEFUSE_RANGE) { text = b.prog > 0 ? 'NEUTRALISING CORE' : `HOLD ${key} TO NEUTRALISE`; k = b.prog; }
-    }
-    this.hud.objective(text, k);
   }
 
   private finish(winner: number, winnerTeam: number) {
@@ -676,7 +577,7 @@ export class GameSession {
       winnerName: this.nameOf(winner), teamScores: this.latest?.teamScores ?? [0, 0], myTeam,
     };
     recordMatch(res, this.shotsFired, this.hits);
-    if (res.mode === 'royale' || res.mode === 'ffa' || res.mode === 'tdm' || res.mode === 'duel' || res.mode === 'breach') res.credits = award(matchReward({ mode: res.mode, kills: res.kills, headshots: res.headshots, won, rounds: res.teamScores[myTeam] }));
+    if (res.mode === 'royale' || res.mode === 'ffa' || res.mode === 'tdm' || res.mode === 'duel') res.credits = award(matchReward({ mode: res.mode, kills: res.kills, headshots: res.headshots, won, rounds: res.teamScores[myTeam] }));
     audio.stopLoops();
     this.onEnd(res);
   }
@@ -756,7 +657,6 @@ export class GameSession {
     this.r.drawViewmodel = this.alive && !this.localEmote && !this.showingRunner;
     this.fx.update(dt);
     if (this.storm) this.updateRoyale(dt);
-    else if (this.breach) this.updateBreach(dt);
     else this.updateDuel(dt);
     if (this.vm.needsWarm) { this.vm.needsWarm = false; this.r.warm(); }
     this.r.updateShadowCenter(pos.x, pos.y, pos.z);
@@ -990,10 +890,9 @@ export class GameSession {
     const hs = lenXZ(mv.vel);
     if (settings.viewBob && mv.state === MoveState.Ground && hs > 1) bob = Math.sin(this.time * hs * 1.35) * 0.018 * Math.min(1, hs / 8) * motion;
     if (!this.alive) {
-      if ((this.storm || this.breach) && this.latest) {
-        // royale: watch anyone; breach: watch a living teammate
-        const myTeam = this.teamOf(this.t.localId);
-        const alive = this.latest.players.filter(p => (p.flags & 1) && p.id !== this.t.localId && (!this.breach || p.team === myTeam));
+      if (this.storm && this.latest) {
+        // royale: watch a runner who is still in
+        const alive = this.latest.players.filter(p => (p.flags & 1) && p.id !== this.t.localId);
         const target = this.spectator = alive.find(p => p.id === this.killerId) ?? alive[0];
         if (target) {
           this.killerId = target.id;
@@ -1174,7 +1073,7 @@ export class GameSession {
       weapon: def.id === 'knife' ? bladeModel(wallet.blade).name.toUpperCase() + ' KNIFE' : def.name, cls: def.cls, mag: this.ws.mags[this.ws.active], magSize: def.mag, reload: this.ws.reload > 0,
       reloadK: this.ws.reload > 0 ? 1 - this.ws.reload / (def.perShell ?? (this.ws.mags[this.ws.active] === 0 ? def.reloadEmpty : def.reload)) : 0,
       secondary: WEAPONS[this.ws.slots[this.ws.active === 0 ? 1 : 0]].name,
-      spreadPx: spread * pxPerDeg, ads: this.ws.ads, scope: this.vm.scoped, scopeKind: this.vm.scopeKind,
+      spreadPx: spread * pxPerDeg, ads: this.alive ? this.ws.ads : 0, scope: this.alive && !this.ended && this.vm.scoped, scopeKind: this.vm.scopeKind,
       speed: lenXZ(this.mv.vel), state: this.mv.state,
       timeLeft: s?.timeLeft ?? 0, teamScores: s?.teamScores ?? [0, 0], phase: s?.phase ?? 'live',
       ping: this.t.ping, fps: 0, drawCalls: this.r.info.calls, tris: this.r.info.tris, scale: this.r.info.scale,

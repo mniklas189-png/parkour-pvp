@@ -34,7 +34,7 @@ export class LocalTransport implements Transport {
   sendInput(cmd: InputCmd) {
     this.sim.pushInput(this.localId, cmd);
     this.sim.step();
-    if (++this.rosterT >= 15 || this.sim.events.some(e => e.t === EvType.Phase)) { this.rosterT = 0; this.onRoster(this.sim.roster()); }
+    if (++this.rosterT >= 15 || this.sim.events.some(e => e.t === EvType.Phase || e.t === EvType.Kill)) { this.rosterT = 0; this.onRoster(this.sim.roster()); }
     for (const e of this.sim.events) this.botReact(e);
     this.onSnapshot(this.sim.snapshotFor(this.localId, this.sim.events.slice()));
   }

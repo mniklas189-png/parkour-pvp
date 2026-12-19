@@ -45,7 +45,8 @@ Licences: **Pixabay** = Pixabay Content License · **Mixkit** = Mixkit Sound Eff
 | impact.mp3 | "Bulletimpact2" — Pixabay #442718 | Pixabay |
 | ui_hover.mp3 | "Soft UI Hover Tick" — Pixabay #608625 | Pixabay |
 | ui_click.mp3 | "Select click" — Mixkit #1109 | Mixkit |
-| ready.mp3, launch.mp3 | "Simple countdown" — Mixkit #922 | Mixkit |
+| count_5.mp3 … count_1.mp3 | "Female Robotic Countdown 5 to 1" — Pixabay #47653 | Pixabay |
+| launch.mp3 | "Production Elements Impactor E" — Pixabay #188986 | Pixabay |
 | cp.mp3 | "Positive interface beep" — Mixkit #221 | Mixkit |
 | spawn.mp3 | "Sci fi power up" — Mixkit #3160 | Mixkit |
 | emote_whoosh.mp3 | "Air woosh" — Mixkit #1489 | Mixkit |
@@ -56,10 +57,6 @@ Licences: **Pixabay** = Pixabay Content License · **Mixkit** = Mixkit Sound Eff
 | emote_chime.mp3 | "Achievement bell" — Mixkit #600 | Mixkit |
 | emote_shimmer.mp3 | "Fairy magic sparkle" — Mixkit #871 | Mixkit |
 | emote_catch.mp3 | "Short slap or clap" — Mixkit #2167 | Mixkit |
-| core_tick.mp3 | "Electronic lock success beeps" — Mixkit #2852 | Mixkit |
-| core_armed.mp3 | "Beep 6" — Pixabay #96243 | Pixabay |
-| core_defused.mp3 | "Power Down" — Pixabay #7103 | Pixabay |
-| core_boom.mp3 | "Dramatic metal explosion impact" — Mixkit #1687 | Mixkit |
 
 ## Music
 

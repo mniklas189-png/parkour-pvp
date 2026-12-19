@@ -117,7 +117,7 @@ wss.on('connection', (ws: WebSocket) => {
             break;
           }
           ensureDefaultRooms();
-          const best = [...rooms.values()].filter((r) => r.isPublic && r.cfg.mode !== 'duel' && r.cfg.mode !== 'royale' && r.cfg.mode !== 'breach' && r.humanCount < r.max).sort((a, b) => b.humanCount - a.humanCount)[0];
+          const best = [...rooms.values()].filter((r) => r.isPublic && r.cfg.mode !== 'duel' && r.cfg.mode !== 'royale' && r.humanCount < r.max).sort((a, b) => b.humanCount - a.humanCount)[0];
           if (!best || !best.join(c, validLoadout(m.loadout), m.cos)) send({ t: 'error', msg: 'No room available.' });
           break;
         }

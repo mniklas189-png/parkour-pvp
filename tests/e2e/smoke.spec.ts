@@ -17,9 +17,14 @@ async function boot(page: Page, url = '/') {
 test('main menu navigation works', async ({ page }) => {
   const errors = await boot(page);
   await page.getByRole('button', { name: /Play/ }).click();
-  await expect(page.getByRole('button', { name: /Practice Range/ })).toBeVisible();
-  await page.getByText('Free for All', { exact: true }).first().click();
+  for (const name of [/Quick Match/, /Battle Royale/, /Quick 1v1/, /With Friends/]) await expect(page.getByRole('button', { name })).toBeVisible();
+  await page.getByRole('button', { name: /Vs Bots/ }).click();
   await expect(page.getByText('Bot difficulty')).toBeVisible();
+  await page.getByRole('button', { name: 'Team Deathmatch', exact: true }).click();
+  await expect(page.getByText('Score limit')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Practice/ }).click();
+  await expect(page.getByRole('button', { name: /Practice Range/ })).toBeVisible();
   await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /Settings/ }).click();
   await expect(page.getByText('Mouse sensitivity')).toBeVisible();
@@ -92,6 +97,7 @@ test('desktop mouse turns the camera during ADS and draws after resolution chang
   test.skip(info.project.name !== 'desktop', 'desktop pointer lock');
   await boot(page);
   await page.getByRole('button', { name: /Play/ }).click();
+  await page.getByRole('button', { name: /^Practice/ }).click();
   await page.getByRole('button', { name: /Practice Range/ }).click();
   await page.waitForFunction(() => document.pointerLockElement && (window as any).__vr.session.alive);
   await page.mouse.down({ button: 'right' });
@@ -307,6 +313,7 @@ test('trial starts facing the course, pauses and clears markers on mode change',
   expect(await page.evaluate(() => (window as any).__vr.session.latest.tick)).toBe(state.tick);
   await page.getByRole('button', { name: /Leave match/ }).click();
   await page.getByRole('button', { name: /Play/ }).click();
+  await page.getByRole('button', { name: /^Practice/ }).click();
   await page.getByRole('button', { name: /Practice Range/ }).click();
   await expect(page.locator('.hud-range')).toBeVisible();
   await expect(page.locator('.waypoint')).toBeHidden();
@@ -316,6 +323,7 @@ test('trial starts facing the course, pauses and clears markers on mode change',
 test('hotbar and emote wheel keep their controls separate', async ({ page }, info) => {
   const errors = await boot(page);
   await page.getByRole('button', { name: /Play/ }).click();
+  await page.getByRole('button', { name: /^Practice/ }).click();
   await page.getByRole('button', { name: /Practice Range/ }).click();
   const active = page.locator('.hot-slot[aria-pressed=true]');
   await expect(page.locator('.hot-slot')).toHaveCount(3);

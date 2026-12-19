@@ -12,7 +12,7 @@ interface Actions {
 
 const icon = (svg: string) => h('i', { 'aria-hidden': 'true', innerHTML: svg });
 
-const teamMode = (mode: string) => mode === 'duel' || mode === 'tdm' || mode === 'breach';
+const teamMode = (mode: string) => mode === 'duel' || mode === 'tdm';
 
 export function matchOutcome(r: MatchResult) {
   if (r.mode === 'royale') return r.won ? 'LAST RUNNER STANDING' : `#${r.placement} FINISH`;

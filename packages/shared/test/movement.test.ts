@@ -52,6 +52,58 @@ describe('collision basics', () => {
   });
 });
 
+describe('crouch edge guard', () => {
+  // a 4 x 4 m block, 2 m tall, standing on the floor: its top edges are at x, z = ±2
+  const ledge = () => new World([floor(), box(0, 0, 0, 4, 2, 4)]);
+
+  it('crouch-walking stops at the ledge instead of falling off', () => {
+    const w = ledge();
+    const s = spawn(w, 0, 2, 0);
+    run(w, s, 180, () => inp(1, 0, C));
+    expect(s.grounded).toBe(true);
+    expect(s.pos.y).toBeCloseTo(2, 2);
+    // the hull may hang over the edge, never past it
+    expect(s.pos.z).toBeGreaterThan(-2 - MOVE.radius);
+    expect(s.pos.z).toBeLessThan(-1.5);
+  });
+
+  it('slides along the edge when moving diagonally into it', () => {
+    const w = ledge();
+    const s = spawn(w, -1.2, 2, 0);
+    run(w, s, 40, () => inp(1, 0, C));
+    const x0 = s.pos.x;
+    run(w, s, 30, () => inp(1, 1, C));
+    expect(s.pos.y).toBeCloseTo(2, 2);
+    expect(s.pos.x).toBeGreaterThan(x0 + 0.5);
+  });
+
+  it('walking, sliding or releasing crouch still goes over the edge', () => {
+    const w = ledge();
+    const walk = spawn(w, 0, 2, 0);
+    run(w, walk, 120, () => inp(1));
+    expect(walk.pos.y).toBeLessThan(0.1);
+
+    const slide = spawn(w, 0, 2, 1.8);
+    slide.vel.z = -9;
+    run(w, slide, 60, (i) => inp(1, 0, i === 0 ? 0 : C));
+    expect(slide.pos.y).toBeLessThan(0.1);
+
+    const stand = spawn(w, 0, 2, 0);
+    run(w, stand, 180, () => inp(1, 0, C));
+    run(w, stand, 120, () => inp(1));
+    expect(stand.pos.y).toBeLessThan(0.1);
+  });
+
+  it('still crouch-walks down stairs', () => {
+    const steps = Array.from({ length: 6 }, (_, i) => box(0, 0, -2 - i * 0.5, 4, 0.3 * (6 - i), 0.5));
+    const w = new World([floor(), box(0, 0, 0, 4, 1.8, 3.5), ...steps]);
+    const s = spawn(w, 0, 1.8, 0);
+    run(w, s, 300, () => inp(1, 0, C));
+    expect(s.pos.y).toBeLessThan(0.1);
+    expect(s.pos.z).toBeLessThan(-5);
+  });
+});
+
 describe('jumping', () => {
   it('single jump ~1m, double jump roughly doubles height', () => {
     const w = new World([floor()]);

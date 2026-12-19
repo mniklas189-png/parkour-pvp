@@ -7,7 +7,6 @@ import { WEAPONS, WeaponId, MAX_HEALTH, REGEN_DELAY, REGEN_RATE } from '../weapo
 import { WeaponState, newWeaponState, tickWeapon, Shot, shotDamage, HitZone } from '../weapons/system';
 import { MapDef, SpawnDef } from '../maps/types';
 import { ROYALE_COUNTDOWN, stormAt, zoneOf } from './royale';
-import { BREACH_COUNTDOWN, BREACH_ROUND_PAUSE, BREACH_ROUND_TIME, BREACH_FUSE, BREACH_PLANT_TIME, BREACH_DEFUSE_TIME, BREACH_DEFUSE_RANGE, BREACH_STILL_SPEED, BREACH_ROUNDS, CoreKind, siteAt } from './breach';
 import { nearbyLoot, exchangeGun, inReach, upgrades, LootChoice, rollLoot, knifeOnly, KIT_LIMIT, KIT_HEALTH, MAX_SHIELD, CHEST_SHIELD, LOOT_TIERS, LootDrop, rollTier, gunSlot, dropAt, takeSupplies, goldGuns, GOLD_KITS, GOLD_SHIELD } from './loot';
 import { rayVsPlayer } from './hitbox';
 import {
@@ -64,8 +63,7 @@ export function simulateCmd(world: World, mv: PlayerMove, ws: WeaponState, cmd: 
  * Shared by the server and client prediction so both agree tick-for-tick.
  */
 export function inputFrozen(mode: string, phase: Phase, roundT: number): boolean {
-  return phase === 'ended' || (mode === 'royale' && phase === 'warmup') || (mode === 'duel' && phase === 'warmup' && roundT > 0 && roundT <= ROUND_COUNTDOWN)
-    || (mode === 'breach' && phase === 'warmup' && roundT > 0 && roundT <= BREACH_COUNTDOWN);
+  return phase === 'ended' || (mode === 'royale' && phase === 'warmup') || (mode === 'duel' && phase === 'warmup' && roundT > 0 && roundT <= ROUND_COUNTDOWN);
 }
 
 /**
@@ -123,9 +121,6 @@ export class GameSim {
   /** Duel round state: countdown to the next round (warmup phase), and whether players still need to be respawned. */
   roundT = 0;
   private roundSpawnPending = false;
-  /** Breach: the attacking team (swaps at halftime) and the Core. */
-  atk: 0 | 1 = 0;
-  core = { planted: false, site: -1, x: 0, y: 0, z: 0 };
   players = new Map<number, PlayerEntity>();
   /** Events raised during the most recent step(). */
   events: SimEvent[] = [];
@@ -147,7 +142,7 @@ export class GameSim {
       for (const t of map.targets) this.addDummy(t.p, t.yaw, t.strafe, t.label);
     }
     if (cfg.mode === 'royale') this.timeLeft = this.cfg.timeLimit = zoneOf(map.royale).seconds;
-    if (cfg.mode === 'royale' || cfg.mode === 'duel' || cfg.mode === 'breach') this.phase = 'warmup';
+    if (cfg.mode === 'royale' || cfg.mode === 'duel') this.phase = 'warmup';
   }
 
   get royaleLobby() { return this.cfg.mode === 'royale' && this.phase === 'warmup' && this.roundT === 0; }
@@ -189,102 +184,7 @@ export class GameSim {
   }
 
   get isDuel() { return this.cfg.mode === 'duel'; }
-  get isBreach() { return this.cfg.mode === 'breach'; }
-  get teamMode() { return this.cfg.mode === 'tdm' || this.cfg.mode === 'duel' || this.cfg.mode === 'breach'; }
-  /** Breach needs at least one player on each side to run rounds. */
-  breachReady() {
-    let a = 0, b = 0;
-    for (const p of this.players.values()) if (!p.isDummy) p.team === 0 ? a++ : b++;
-    return a > 0 && b > 0;
-  }
-
-  // ---------------------------------------------------------------- breach rounds
-  private updateBreach() {
-    if (this.phase === 'warmup') {
-      if (this.roundT <= 0) return; // waiting for both sides
-      this.roundT -= DT;
-      if (this.roundSpawnPending && this.roundT <= BREACH_COUNTDOWN) { this.roundSpawnPending = false; this.startBreachRound(); }
-      if (this.roundT <= 0) {
-        this.roundT = 0;
-        this.phase = 'live';
-        this.timeLeft = BREACH_ROUND_TIME;
-        this.events.push({ t: EvType.Phase, phase: 'live', winner: -1, winnerTeam: -1 });
-      }
-      return;
-    }
-    if (this.phase !== 'live') return;
-    this.timeLeft = Math.max(0, this.timeLeft - DT);
-    this.updateObjective();
-    if (this.phase !== 'live' || this.timeLeft > 0) return;
-    if (this.core.planted) {
-      this.coreEvent('boom', -1);
-      this.endRound(this.atk);
-    } else this.endRound((1 - this.atk) as 0 | 1);
-  }
-
-  /** Holding USE (standing still) arms the Core inside a site, or neutralises it next to it. */
-  private updateObjective() {
-    for (const p of this.players.values()) {
-      if (p.isDummy || !p.alive) { p.objT = 0; continue; }
-      const mv = p.mv;
-      const holding = (p.lastCmd.buttons & BTN.USE) !== 0 && mv.grounded && lenXZ(mv.vel) <= BREACH_STILL_SPEED;
-      const attacker = p.team === this.atk;
-      let ok = false, site = -1;
-      if (attacker && !this.core.planted) { site = siteAt(this.map, mv.pos.x, mv.pos.y, mv.pos.z); ok = holding && site >= 0; }
-      else if (!attacker && this.core.planted) ok = holding && Math.hypot(mv.pos.x - this.core.x, mv.pos.y - this.core.y, mv.pos.z - this.core.z) <= BREACH_DEFUSE_RANGE;
-      p.objT = ok ? p.objT + DT : 0;
-      if (attacker && p.objT >= BREACH_PLANT_TIME) {
-        this.core = { planted: true, site, x: mv.pos.x, y: mv.pos.y, z: mv.pos.z };
-        this.timeLeft = BREACH_FUSE;
-        p.score += 50;
-        for (const q of this.players.values()) q.objT = 0;
-        this.coreEvent('plant', p.id);
-        this.stopEmote(p);
-        return;
-      }
-      if (!attacker && p.objT >= BREACH_DEFUSE_TIME) {
-        p.score += 50;
-        for (const q of this.players.values()) q.objT = 0;
-        this.coreEvent('defuse', p.id);
-        this.endRound(p.team);
-        return;
-      }
-    }
-  }
-
-  private coreEvent(kind: CoreKind, id: number) {
-    const c = this.core;
-    this.events.push({ t: EvType.Core, kind, id, site: c.site, x: c.x, y: c.y, z: c.z });
-  }
-
-  /** Elimination: the round ends when a side has nobody left (attackers only lose that way before arming). */
-  private checkBreach() {
-    if (!this.isBreach || this.phase !== 'live') return;
-    let atk = 0, def = 0;
-    for (const p of this.players.values()) if (!p.isDummy && p.alive) p.team === this.atk ? atk++ : def++;
-    if (!def) this.endRound(this.atk);
-    else if (!atk && !this.core.planted) this.endRound((1 - this.atk) as 0 | 1);
-  }
-
-  private endRound(winnerTeam: 0 | 1) {
-    if (this.phase !== 'live') return;
-    this.teamScores[winnerTeam]++;
-    for (const p of this.players.values()) p.objT = 0;
-    const limit = this.cfg.scoreLimit || BREACH_ROUNDS;
-    if (this.teamScores[winnerTeam] >= limit) { this.endMatch(); return; }
-    // halftime: after (limit - 1) rounds the teams trade sides
-    if (this.teamScores[0] + this.teamScores[1] === Math.max(1, limit - 1)) this.atk = (1 - this.atk) as 0 | 1;
-    this.phase = 'warmup';
-    this.roundT = BREACH_ROUND_PAUSE + BREACH_COUNTDOWN;
-    this.roundSpawnPending = true;
-    this.events.push({ t: EvType.Phase, phase: 'warmup', winner: -1, winnerTeam });
-  }
-
-  /** Everyone back to their side's spawns with fresh weapons; the Core is reset. */
-  private startBreachRound() {
-    this.core = { planted: false, site: -1, x: 0, y: 0, z: 0 };
-    for (const p of this.players.values()) if (!p.isDummy) this.spawn(p);
-  }
+  get teamMode() { return this.cfg.mode === 'tdm' || this.cfg.mode === 'duel'; }
   private duelists() { return [...this.players.values()].filter((p) => !p.isDummy); }
 
   get navGraph(): NavGraph {
@@ -309,7 +209,7 @@ export class GameSim {
       queue: [], lastCmd: { fwd: 0, right: 0, buttons: 0, yaw: 0, pitch: 0, seq: 0, viewTick: 0 },
       credits: 4, cmdsRun: 0, ack: 0, seed: (id * 2654435761) >>> 0, ping: 0,
       hist: new Float32Array(HIST * 5).fill(-1), trial: { active: false, startTick: 0, next: 0, splits: [] }, lastAttacker: -1,
-      emoteReady: 0, emote: -1, emoteStart: -1, emoteFrom: 0, emoteAt: 0, objT: 0,
+      emoteReady: 0, emote: -1, emoteStart: -1, emoteFrom: 0, emoteAt: 0,
       cos: opts.cos ? sanitizeCosmetics(opts.cos) : opts.isBot ? botCosmetics(id + this.tick) : { ...DEFAULT_COSMETICS, fin: {} },
     };
     this.players.set(id, p);
@@ -319,11 +219,6 @@ export class GameSim {
       this.spawn(p);
       // a duel starts (or restarts) as soon as the second duelist arrives
       if (this.isDuel && this.duelists().length === 2) this.restart();
-      if (this.isBreach) {
-        if (this.phase === 'warmup' && this.roundT === 0 && this.breachReady()) this.restart();
-        // joining mid-round: sit out until the next round
-        else if (this.phase === 'live') { p.alive = false; p.respawnT = 1e9; }
-      }
     }
     return p;
   }
@@ -358,10 +253,6 @@ export class GameSim {
     if (this.isDuel && this.phase !== 'ended') {
       this.roundSpawnPending = false;
       this.restart();
-    }
-    if (this.isBreach && this.phase !== 'ended') {
-      if (!this.breachReady()) { this.roundSpawnPending = false; this.restart(); }
-      else this.checkBreach();
     }
   }
 
@@ -452,7 +343,6 @@ export class GameSim {
     this.tick++;
     this.time += DT;
     if (this.cfg.mode === 'royale' && this.phase !== 'ended') this.updateRoyale();
-    else if (this.isBreach && this.phase !== 'ended') this.updateBreach();
     else if (this.phase === 'live' && this.cfg.timeLimit > 0 && this.cfg.mode !== 'trial' && this.cfg.mode !== 'range') {
       this.timeLeft -= DT;
       if (this.timeLeft <= 0) { this.timeLeft = 0; this.endMatch(); }
@@ -500,10 +390,10 @@ export class GameSim {
         if (this.cfg.mode === 'royale') continue;
         p.respawnT -= DT;
         // duels respawn only between rounds (or freely while waiting for an opponent)
-        if (p.respawnT <= 0 && this.phase !== 'ended' && (!this.isDuel || this.duelists().length < 2) && (!this.isBreach || !this.breachReady())) this.spawn(p);
+        if (p.respawnT <= 0 && this.phase !== 'ended' && (!this.isDuel || this.duelists().length < 2)) this.spawn(p);
       } else {
         p.protectT = Math.max(0, p.protectT - DT);
-        if (this.cfg.mode !== 'royale' && !this.isBreach && this.time - p.lastHurtT > REGEN_DELAY && p.hp < MAX_HEALTH) p.hp = Math.min(MAX_HEALTH, p.hp + REGEN_RATE * DT);
+        if (this.cfg.mode !== 'royale' && this.time - p.lastHurtT > REGEN_DELAY && p.hp < MAX_HEALTH) p.hp = Math.min(MAX_HEALTH, p.hp + REGEN_RATE * DT);
       }
     }
     // lag-compensation history
@@ -630,7 +520,6 @@ export class GameSim {
   damage(q: PlayerEntity, attacker: PlayerEntity, dmg: number, zone: HitZone, weapon: WeaponId, pt: Vec3) {
     if (!q.alive || q.protectT > 0 || this.phase === 'ended') return;
     if (this.isDuel && this.phase !== 'live' && this.duelists().length === 2) return;
-    if (this.isBreach && this.phase !== 'live' && this.breachReady()) return;
     if (this.cfg.mode === 'royale' && weapon !== 'knife') {
       const slot = gunSlot(weapon);
       if (attacker.ws.slots[slot] === weapon) dmg *= 1 + LOOT_TIERS[attacker.tiers[slot]].bonus / 100;
@@ -652,7 +541,6 @@ export class GameSim {
   private fallDamage(p: PlayerEntity, dmg: number) {
     if (!p.alive || p.protectT > 0 || this.phase === 'ended' || this.cfg.mode === 'trial') return;
     if (this.isDuel && this.phase !== 'live' && this.duelists().length === 2) return;
-    if (this.isBreach && this.phase !== 'live' && this.breachReady()) return;
     const absorbed = Math.min(p.shield, dmg);
     p.shield -= absorbed;
     p.hp -= dmg - absorbed;
@@ -666,6 +554,8 @@ export class GameSim {
     if (!victim.alive) return;
     victim.alive = false;
     victim.hp = 0;
+    // a dead runner stops aiming: otherwise their last scope / ADS pose lingers through the death cam
+    victim.ws.ads = 0;
     this.stopEmote(victim);
     victim.respawnT = victim.isDummy ? 1.0 : RESPAWN_TIME;
     victim.streak = 0;
@@ -707,11 +597,6 @@ export class GameSim {
         }
       } else victim.respawnT = RESPAWN_TIME;
     }
-    if (this.isBreach && this.breachReady()) {
-      // one life per round
-      victim.respawnT = 1e9;
-      this.checkBreach();
-    }
   }
 
   /** Duel: both players back to opposite spawns, full health, fresh weapons. */
@@ -752,22 +637,7 @@ export class GameSim {
       if (p.isDummy) continue;
       p.placement = undefined;
       p.kills = p.deaths = p.score = p.shots = p.hits = p.heads = p.damage = p.streak = 0;
-      if (!this.isDuel && !this.isBreach) this.spawn(p);
-    }
-    if (this.isBreach) {
-      this.atk = 0;
-      this.core = { planted: false, site: -1, x: 0, y: 0, z: 0 };
-      this.phase = 'warmup';
-      if (this.breachReady()) {
-        this.roundT = BREACH_COUNTDOWN;
-        this.roundSpawnPending = false;
-        this.startBreachRound();
-      } else {
-        this.roundT = 0;
-        for (const p of this.players.values()) if (!p.isDummy) this.spawn(p);
-      }
-      this.events.push({ t: EvType.Phase, phase: 'warmup', winner: -1, winnerTeam: -1 });
-      return;
+      if (!this.isDuel) this.spawn(p);
     }
     if (this.isDuel) {
       if (this.duelists().length === 2) {
@@ -790,12 +660,6 @@ export class GameSim {
     if (this.cfg.mode === 'trial' && this.map.trial) return this.map.trial.start;
     let spawns = this.map.spawns;
     if (this.cfg.mode === 'duel' && this.map.duelSpawns) return this.map.duelSpawns[p.team] ?? spawns[0];
-    if (this.isBreach && this.map.breach) {
-      // one spot per teammate on the side's line, in join order
-      const side = p.team === this.atk ? this.map.breach.attack : this.map.breach.defend;
-      const mates = [...this.players.values()].filter((q) => !q.isDummy && q.team === p.team);
-      return side[Math.max(0, mates.indexOf(p)) % side.length];
-    }
     if (this.teamMode) {
       const teamSpawns = spawns.filter((s) => s.team === p.team);
       if (teamSpawns.length) spawns = teamSpawns;
@@ -822,7 +686,7 @@ export class GameSim {
     Object.assign(mv, newPlayerMove());
     mv.prevButtons = keepPrev;
     mv.pos.x = s.p[0]; mv.pos.y = s.p[1] + 0.05; mv.pos.z = s.p[2];
-    mv.yaw = this.cfg.mode === 'trial' || this.cfg.mode === 'royale' || this.cfg.mode === 'duel' || this.isBreach ? (s.yaw * Math.PI) / 180 : spawnYaw(this.world, s);
+    mv.yaw = this.cfg.mode === 'trial' || this.cfg.mode === 'royale' || this.cfg.mode === 'duel' ? (s.yaw * Math.PI) / 180 : spawnYaw(this.world, s);
     // nudge out of solids / other players
     if (this.world.testBox(mv.pos, HULL_MINS, hullMax(mv))) mv.pos.y += 0.5;
     p.tiers = [0,0];
@@ -832,7 +696,6 @@ export class GameSim {
     p.alive = true;
     p.protectT = this.cfg.mode === 'ffa' || this.cfg.mode === 'tdm' ? SPAWN_PROTECT : 0;
     p.lastHurtT = -99;
-    p.objT = 0;
     this.stopEmote(p);
     p.trial = { active: false, startTick: 0, next: 0, splits: [] };
     this.bots.get(p.id)?.reset();
@@ -909,10 +772,6 @@ export class GameSim {
         opened: this.opened.slice(), drops: this.drops.map(d => ({...d})),
         tiers: me ? [...me.tiers] : [0,0], shield: me?.shield ?? 0,
         kits: me?.kits ?? 0, cooldown: Math.max(0,(me?.healReady ?? 0)-this.time),
-      } : undefined,
-      breach: this.isBreach ? {
-        atk: this.atk, planted: this.core.planted, site: this.core.site, x: this.core.x, y: this.core.y, z: this.core.z,
-        prog: me ? Math.min(1, me.objT / (me.team === this.atk ? BREACH_PLANT_TIME : BREACH_DEFUSE_TIME)) : 0,
       } : undefined,
       you: me ? { id: me.id, ack: me.ack, mv: me.mv, ws: me.ws, hp: me.hp, alive: me.alive, respawnT: me.respawnT } : undefined,
       events,

@@ -28,9 +28,9 @@ export class Hud {
   private feed: HTMLElement;
   private board: HTMLElement;
   private mode: ModeId = 'ffa';
-  /** Breach: which side the local player is on, and whether the Core is armed (timer turns red). */
-  breachSide: 'ATTACK' | 'DEFEND' = 'ATTACK';
-  corePlanted = false;
+  private mapName = '';
+  private online = false;
+  private teamScores: [number, number] = [0, 0];
   private localId = -1;
   private roster: RosterEntry[] = [];
   private hitT = 0;
@@ -52,7 +52,6 @@ export class Hud {
     this.root = h('div', { class: 'hud hidden' },
       r('vignette', h('div', { class: 'hud-vignette' })),
       r('speedlines', h('div', { class: 'hud-speedlines' })),
-      r('scope', h('div', { class: 'hud-scope hidden' }, h('div', { class: 'scope-ring' }), h('div', { class: 'scope-h' }), h('div', { class: 'scope-v' }), h('div', { class: 'prism-chev' }))),
       r('xhair', h('div', { class: 'xhair' }, h('i', { class: 'xl t' }), h('i', { class: 'xl b' }), h('i', { class: 'xl l' }), h('i', { class: 'xl r' }), h('i', { class: 'xdot' }), h('i', { class: 'xcircle' }))),
       r('hit', h('div', { class: 'hitmarker' }, h('i'), h('i'), h('i'), h('i'))),
       r('dmgind', h('div', { class: 'dmg-ind' })),
@@ -119,17 +118,21 @@ export class Hud {
           r('duelRival', h('div', { class: 'duel-name' }))),
         r('goal', h('div', { class: 'duel-goal mono' })))),
       r('banner', h('div', { class: 'hud-banner hidden' })),
-      r('marks', h('div', { class: 'breach-marks' })),
-      r('watch', h('div', { class: 'breach-watch mono hidden' })),
-      r('obj', h('div', { class: 'breach-obj hidden', role: 'status' }, r('objText', h('b')), h('div', { class: 'breach-bar' }, r('objFill', h('i'))))),
       this.board,
     );
-    parent.appendChild(this.root);
+    // The sight picture gets its own layer under the touch controls (and the rest of the HUD):
+    // inside the HUD its black surround painted over every on-screen button while scoped.
+    r('scope', h('div', { class: 'hud-scope hidden', 'aria-hidden': 'true' }, h('div', { class: 'scope-ring' }), h('div', { class: 'scope-h' }), h('div', { class: 'scope-v' }), h('div', { class: 'prism-chev' })));
+    parent.append(E.scope, this.root);
     this.applyCrosshair();
     this.applyTeamColors();
   }
 
-  show(v: boolean) { this.root.classList.toggle('hidden', !v); this.applyAccessibility(); }
+  show(v: boolean) {
+    this.root.classList.toggle('hidden', !v);
+    if (!v) this.els.scope.classList.add('hidden');
+    this.applyAccessibility();
+  }
 
   /** Interface scale, high-contrast HUD. */
   applyAccessibility() {
@@ -250,8 +253,11 @@ export class Hud {
     x.classList.toggle('with-dot', c.dot || c.style === 'dot');
   }
 
-  setMode(mode: ModeId, map: MapDef) {
+  setMode(mode: ModeId, map: MapDef, online = false) {
     this.mode = mode;
+    this.mapName = map.name;
+    this.online = online;
+    this.teamScores = [0, 0];
     this.royale.setMap(map);
     this.root.classList.remove('spectating');
     this.lastState = {};
@@ -259,9 +265,7 @@ export class Hud {
     this.localId = -1;
     this.els.lastHit.textContent = this.els.lastDist.textContent = '—';
     this.els.trialSub.textContent = 'Move to start';
-    for (const key of ['lesson','waypoint','death','banner','wheel','duel','obj','watch']) this.els[key].classList.add('hidden');
-    clear(this.els.marks);
-    this.corePlanted = false;
+    for (const key of ['lesson','waypoint','death','banner','wheel','duel']) this.els[key].classList.add('hidden');
     for (const key of ['hit','kill']) this.els[key].classList.remove('on');
     for (const list of [this.cues, this.indicators, this.dmgNums]) {
       list.forEach(item => item.el.remove());
@@ -290,21 +294,47 @@ export class Hud {
 
   showBoard(v: boolean) { this.board.classList.toggle('hidden', !v); if (v) this.renderBoard(); }
 
+  /**
+   * Scoreboard: your team first and in your team colour (team index alone said nothing about which
+   * side you are on), team totals, tied players sharing a rank, and a ping column only online.
+   */
   private renderBoard() {
     clear(this.board);
-    const teams = this.mode === 'tdm' || this.mode === 'breach';
-    const row = (e: RosterEntry, i: number) => h('div', { class: `sb-row${e.id === this.localId ? ' me' : ''}${teams ? ' t' + e.team : ''}` },
-      h('span', { class: 'mono rank' }, this.mode === 'royale' ? (e.placement ? String(e.placement) : '•') : String(i + 1)), h('span', { class: 'sb-name' }, e.name, e.bot ? h('em', null, 'BOT') : null),
-      h('span', { class: 'mono' }, String(e.kills)), h('span', { class: 'mono' }, String(e.deaths)), h('span', { class: 'mono' }, String(e.score)), h('span', { class: 'mono dim' }, e.bot ? '—' : String(e.ping)));
-    const head = h('div', { class: 'sb-row head' }, h('span', null, '#'), h('span', null, 'PLAYER'), h('span', null, 'K'), h('span', null, 'D'), h('span', null, 'SCORE'), h('span', null, 'PING'));
+    const teams = this.mode === 'tdm';
+    const ffa = this.mode === 'ffa';
+    const royale = this.mode === 'royale';
+    const ping = this.online;
+    this.board.classList.toggle('no-ping', !ping);
+    // the order the sim sorts by: kills first in FFA, score first otherwise
+    const key = (e: RosterEntry) => ffa ? [e.kills, e.score] : [e.score, e.kills];
+    const ranked = (list: RosterEntry[]) => {
+      let rank = 0;
+      return list.map((e, i) => {
+        const prev = list[i - 1];
+        if (!prev || royale || key(prev).some((v, k) => v !== key(e)[k])) rank = i + 1;
+        return { e, rank };
+      });
+    };
+    const row = ({ e, rank }: { e: RosterEntry; rank: number }) => h('div', { class: `sb-row${e.id === this.localId ? ' me' : ''}` },
+      h('span', { class: 'mono rank' }, royale ? (e.placement ? '#' + e.placement : '•') : String(rank)),
+      h('span', { class: 'sb-name' }, h('span', null, e.name), e.bot ? h('em', null, 'BOT') : null),
+      h('span', { class: 'mono' }, String(e.kills)), h('span', { class: 'mono' }, String(e.deaths)), h('span', { class: 'mono' }, String(e.score)),
+      ping ? h('span', { class: 'mono dim' }, e.bot ? '—' : String(e.ping)) : null);
+    const head = () => h('div', { class: 'sb-row head' }, h('span', null, royale ? 'PLACE' : '#'), h('span', null, 'PLAYER'),
+      h('span', { class: 'num' }, 'K'), h('span', { class: 'num' }, 'D'), h('span', { class: 'num' }, 'SCORE'), ping ? h('span', { class: 'num' }, 'PING') : null);
+    const title = ({ royale: 'Battle Royale', ffa: 'Free for All', tdm: 'Team Deathmatch', trial: 'Time Trials', duel: '1v1 Duel', range: 'Practice Range' } as Record<string, string>)[this.mode] ?? '';
+    this.board.appendChild(h('div', { class: 'sb-head' }, h('b', null, title), h('span', { class: 'mono' }, this.mapName.toUpperCase())));
+    const tables = h('div', { class: 'sb-tables' });
     if (teams) {
       const myTeam = this.roster.find((e) => e.id === this.localId)?.team ?? 0;
-      for (const t of [0, 1]) {
-        const ls = this.roster.filter((e) => e.team === t);
-        const side = this.mode !== 'breach' ? '' : (t === myTeam) === (this.breachSide === 'ATTACK') ? ' · ATTACKERS' : ' · DEFENDERS';
-        this.board.appendChild(h('div', { class: `sb-team t${t}` }, h('div', { class: 'sb-title' }, (t === 0 ? 'TEAM VOLT' : 'TEAM EMBER') + side), head.cloneNode(true), ...ls.map(row)));
+      for (const t of [myTeam, 1 - myTeam]) {
+        const mine = t === myTeam;
+        tables.appendChild(h('div', { class: `sb-team ${mine ? 'f' : 'e'}` },
+          h('div', { class: 'sb-title' }, h('span', null, (t === 0 ? 'Team Volt' : 'Team Ember') + (mine ? ' · You' : '')), h('b', { class: 'mono' }, String(this.teamScores[t] ?? 0))),
+          head(), ...ranked(this.roster.filter((e) => e.team === t)).map(row)));
       }
-    } else this.board.appendChild(h('div', { class: 'sb-team' }, h('div', { class: 'sb-title' }, ({ royale: 'BATTLE ROYALE', ffa: 'FREE FOR ALL', trial: 'TIME TRIALS', duel: '1V1 DUEL', range: 'PRACTICE RANGE' } as Record<string, string>)[this.mode]), head, ...this.roster.map(row)));
+    } else tables.appendChild(h('div', { class: 'sb-team' }, head(), ...ranked(this.roster).map(row)));
+    this.board.appendChild(tables);
   }
 
   hitmarker(head: boolean, killed: boolean) {
@@ -440,42 +470,6 @@ export class Hud {
     }
   }
 
-  /** Breach: who you are watching after going down ('' hides it). */
-  watch(text: string) {
-    this.els.watch.classList.toggle('hidden', !text);
-    if (text) this.set('watch', text);
-  }
-
-  /** Breach: arm / neutralise progress (k < 0 hides it). */
-  objective(text: string, k: number) {
-    this.els.obj.classList.toggle('hidden', k < 0);
-    if (k < 0) return;
-    this.set('objText', text);
-    this.els.objFill.style.transform = `scaleX(${Math.max(0, Math.min(1, k))})`;
-  }
-
-  /** Breach: labelled screen markers for the sites and the armed Core. */
-  marks(list: { pos: THREE.Vector3; label: string; cls: string }[], cam: THREE.Camera) {
-    const box = this.els.marks;
-    while (box.children.length < list.length) box.appendChild(h('div', { class: 'bmark' }, h('b'), h('span', { class: 'mono' })));
-    const w = window.innerWidth / settings.uiScale, hgt = window.innerHeight / settings.uiScale;
-    Array.from(box.children).forEach((node, i) => {
-      const el = node as HTMLElement, m = list[i];
-      // (the class sets display, which would override the hidden attribute)
-      el.style.display = m ? '' : 'none';
-      if (!m) return;
-      proj.copy(m.pos).project(cam);
-      const behind = proj.z > 1 || proj.z < -1;
-      let x = (proj.x * 0.5 + 0.5) * w, y = (-proj.y * 0.5 + 0.5) * hgt;
-      if (behind) { x = w - x; y = hgt - 70; }
-      x = Math.max(30, Math.min(w - 30, x)); y = Math.max(70, Math.min(hgt - 90, y));
-      el.className = 'bmark ' + m.cls;
-      el.style.transform = `translate(${x}px, ${y}px)`;
-      (el.children[0] as HTMLElement).textContent = m.label;
-      (el.children[1] as HTMLElement).textContent = `${Math.round(m.pos.distanceTo(cam.position))}m`;
-    });
-  }
-
   waypoint(pos: THREE.Vector3 | null, cam: THREE.Camera, label: string, dist: number) {
     const el = this.els.waypoint;
     if (!pos) { el.classList.add('hidden'); return; }
@@ -570,35 +564,41 @@ export class Hud {
     const gap = c.gap + (c.dynamic ? Math.min(60, s.spreadPx) : 0);
     this.els.xhair.style.setProperty('--xgap', `${gap}px`);
     this.els.xhair.style.opacity = s.alive ? String(c.opacity * Math.max(0, 1 - s.ads * 2.2)) : '0';
-    this.els.scope.classList.toggle('hidden', !s.scope);
+    const scoped = s.scope && s.alive && !s.emoting && !this.root.classList.contains('hidden');
+    this.els.scope.classList.toggle('hidden', !scoped);
+    // the sight picture sits under the HUD now: keep the speed lines off its black surround
+    this.root.classList.toggle('scoped', scoped);
     this.els.scope.classList.toggle('prism', s.scopeKind === 'prism');
+    // team totals for the scoreboard (redrawn when they change while it is open)
+    if (s.teamScores[0] !== this.teamScores[0] || s.teamScores[1] !== this.teamScores[1]) {
+      this.teamScores = [s.teamScores[0], s.teamScores[1]];
+      if (this.mode === 'tdm' && !this.board.classList.contains('hidden')) this.renderBoard();
+    }
     // top: timer & scores
-    const breach = this.mode === 'breach';
-    if (this.mode === 'ffa' || this.mode === 'tdm' || this.mode === 'duel' || breach) {
+    if (this.mode === 'ffa' || this.mode === 'tdm' || this.mode === 'duel') {
       this.els.timer.classList.toggle('urgent', s.timeLeft > 0 && s.timeLeft <= 10);
-      this.els.timer.classList.toggle('core', breach && this.corePlanted);
-      this.set('timer', breach && s.phase !== 'live' ? '—' : fmtTime(s.timeLeft, false));
+      this.set('timer', fmtTime(s.timeLeft, false));
       let sc = '';
-      if (breach) sc = `${s.teamScores[0]}|${s.teamScores[1]}|${this.breachSide}`;
-      else if (this.mode === 'tdm' || this.mode === 'duel') sc = `${s.teamScores[0]}|${s.teamScores[1]}`;
+      if (this.mode === 'tdm' || this.mode === 'duel') sc = `${s.teamScores[0]}|${s.teamScores[1]}`;
       else {
+        // FFA: your kills against the best rival: the leader, or the runner-up while you lead
         const me = this.roster.find((e) => e.id === this.localId);
-        const lead = this.roster[0];
-        sc = `${me?.kills ?? 0}|${lead?.kills ?? 0}`;
+        const rival = this.roster.find((e) => e.id !== this.localId);
+        const leading = !!me && me.kills > (rival?.kills ?? 0);
+        sc = `${me?.kills ?? 0}|${rival?.kills ?? 0}|${leading ? 1 : 0}`;
       }
       if (this.lastState.scores !== sc) {
         this.lastState.scores = sc;
-        const [a, b] = sc.split('|');
+        const [a, b, lead] = sc.split('|');
         clear(this.els.scores);
-        if (this.mode === 'tdm' || this.mode === 'duel' || breach) {
+        if (this.mode === 'tdm' || this.mode === 'duel') {
           const myTeam = this.roster.find((e) => e.id === this.localId)?.team ?? 0;
           const mine = myTeam === 0 ? a : b, theirs = myTeam === 0 ? b : a;
-          if (breach) this.els.scores.append(h('span', { class: 'sc f mono' }, mine), h('span', { class: 'sc-l' }, `ROUNDS · ${this.breachSide === 'ATTACK' ? 'ATTACKING' : 'DEFENDING'}`), h('span', { class: 'sc e mono' }, theirs));
-          else if (this.mode === 'duel') {
+          if (this.mode === 'duel') {
             const opp = this.roster.find((e) => e.id !== this.localId);
             this.els.scores.append(h('span', { class: 'sc f mono' }, mine), h('span', { class: 'sc-l' }, `ROUNDS · ${(opp?.name ?? '—').toUpperCase()}`), h('span', { class: 'sc e mono' }, theirs));
           } else this.els.scores.append(h('span', { class: 'sc f mono' }, mine), h('span', { class: 'sc e mono' }, theirs));
-        } else this.els.scores.append(h('span', { class: 'sc f mono' }, a), h('span', { class: 'sc-l' }, 'YOU · LEAD'), h('span', { class: 'sc e mono' }, b));
+        } else this.els.scores.append(h('span', { class: 'sc f mono' }, a), h('span', { class: 'sc-l' }, lead === '1' ? 'YOU LEAD · 2ND' : 'YOU · LEADER'), h('span', { class: 'sc e mono' }, b));
       }
     }
     if (this.mode === 'trial') this.set('trialTime', s.trialTime >= 0 ? fmtTime(s.trialTime) : '0:00.000');

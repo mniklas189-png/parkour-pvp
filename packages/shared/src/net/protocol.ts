@@ -9,7 +9,7 @@ import { Cosmetics } from '../cosmetics';
  * Wire protocol. Hot-path messages (inputs, snapshots) are compact binary;
  * rare control messages are JSON text frames.
  */
-export const PROTOCOL_VERSION = 18;
+export const PROTOCOL_VERSION = 19;
 export const MSG_INPUT = 1;
 export const MSG_SNAPSHOT = 2;
 
@@ -141,7 +141,6 @@ function readWs(r: Reader, s: WeaponState) {
 // ---------------------------------------------------------------- snapshots
 const PHASES: Phase[] = ['warmup', 'live', 'ended'];
 const TRIAL_KINDS = ['start', 'cp', 'finish', 'reset'] as const;
-const CORE_KINDS = ['plant', 'defuse', 'boom'] as const;
 
 function writeEvent(w: Writer, e: SimEvent) {
   w.u8(e.t);
@@ -153,7 +152,6 @@ function writeEvent(w: Writer, e: SimEvent) {
     case EvType.Trial: w.u16(e.id); w.u8(TRIAL_KINDS.indexOf(e.kind)); w.u8(e.index); w.f32(e.time); break;
     case EvType.Phase: w.u8(PHASES.indexOf(e.phase)); w.i16(e.winner); w.i8(e.winnerTeam); break;
     case EvType.Join: case EvType.Leave: w.u16(e.id); w.str(e.name); break;
-    case EvType.Core: w.u8(CORE_KINDS.indexOf(e.kind)); w.i16(e.id); w.i8(e.site); w.f32(e.x); w.f32(e.y); w.f32(e.z); break;
   }
 }
 function readEvent(r: Reader): SimEvent {
@@ -166,7 +164,6 @@ function readEvent(r: Reader): SimEvent {
     case EvType.Trial: return { t, id: r.u16(), kind: TRIAL_KINDS[r.u8()], index: r.u8(), time: r.f32() };
     case EvType.Phase: return { t, phase: PHASES[r.u8()], winner: r.i16(), winnerTeam: r.i8() };
     case EvType.Join: case EvType.Leave: return { t, id: r.u16(), name: r.str() } as SimEvent;
-    case EvType.Core: return { t, kind: CORE_KINDS[r.u8()], id: r.i16(), site: r.i8(), x: r.f32(), y: r.f32(), z: r.f32() };
   }
   throw new Error('bad event ' + t);
 }
@@ -187,11 +184,6 @@ export function encodeSnapshot(w: Writer, s: Snapshot) {
       for (const gun of drop.guns) { w.u8(WEAPON_IDS.indexOf(gun.id)); w.u8(gun.tier); w.u8(gun.ammo); }
     }
   }
-  const b = s.breach;
-  if (b) {
-    w.u8(1); w.u8(b.atk); w.u8(b.planted ? 1 : 0); w.i8(b.site);
-    w.f32(b.x); w.f32(b.y); w.f32(b.z); w.u8(Math.round(Math.max(0, Math.min(1, b.prog)) * 255));
-  } else w.u8(0);
   w.u8(s.players.length);
   for (const p of s.players) {
     w.u16(p.id); w.f32(p.x); w.f32(p.y); w.f32(p.z);
@@ -223,9 +215,6 @@ export function decodeSnapshot(r: Reader): Snapshot {
       guns:Array.from({length:r.u8()}, () => ({id:WEAPON_IDS[r.u8()],tier:r.u8(),ammo:r.u8()})),
     })),
   } : undefined;
-  const breach: Snapshot['breach'] = r.u8() === 1
-    ? { atk: r.u8() as 0 | 1, planted: r.u8() === 1, site: r.i8(), x: r.f32(), y: r.f32(), z: r.f32(), prog: r.u8() / 255 }
-    : undefined;
   const n = r.u8();
   const players: NetPlayer[] = [];
   for (let i = 0; i < n; i++) {
@@ -247,7 +236,7 @@ export function decodeSnapshot(r: Reader): Snapshot {
   const ne = r.u8();
   const events: SimEvent[] = [];
   for (let i = 0; i < ne; i++) events.push(readEvent(r));
-  return { tick, phase, timeLeft, roundT, teamScores, players, you, events, loot, breach };
+  return { tick, phase, timeLeft, roundT, teamScores, players, you, events, loot };
 }
 
 /** Unambiguous room code alphabet (no 0/O, 1/I). */

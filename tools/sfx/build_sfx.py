@@ -60,8 +60,13 @@ CUES = {
     # ---- UI / round flow
     'ui_hover': ('px_608625', 0, .1, -18, .04),
     'ui_click': ('mk_1109', 0, .18, -10, .08),
-    'ready':    ('mk_922', 0, .35, -9, .15),
-    'launch':   ('mk_922', 2.9, .8, -7, .4),
+    # round countdown: a voice reads 5..1 (count_<n>), then an impact on GO
+    'count_5':  ('px_47653', .05, .65, -6, .12, False),
+    'count_4':  ('px_47653', 1.28, .59, -6, .12, False),
+    'count_3':  ('px_47653', 2.5, .66, -6, .12, False),
+    'count_2':  ('px_47653', 3.68, .67, -6, .12, False),
+    'count_1':  ('px_47653', 4.98, .66, -6, .12, False),
+    'launch':   ('px_188986', .1, 3.1, -6, .5, False),
     'cp':       ('mk_221', 0, .4, -6, .1),
     'spawn':    ('mk_3160', 0, 1.0, -8, .4),
     # ---- emotes

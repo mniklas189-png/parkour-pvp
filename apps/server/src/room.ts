@@ -1,11 +1,9 @@
 import { WebSocket } from 'ws';
 import {
-  ROYALE_MAX, ROYALE_MAP, BREACH_ROUNDS, zoneOf, EvType, GameSim, getMap, MatchConfig, DEFAULT_MATCH, Writer, encodeSnapshot, SimEvent, ServerMsg, RoomInfo, WeaponId, MAPS, BotSkill, Cosmetics,
+  ROYALE_MAX, ROYALE_MAP, zoneOf, EvType, GameSim, getMap, MatchConfig, DEFAULT_MATCH, Writer, encodeSnapshot, SimEvent, ServerMsg, RoomInfo, WeaponId, MAPS, BotSkill, Cosmetics,
 } from '@vr/shared';
 
 export const MAX_PLAYERS = 12;
-/** Breach is 5v5. */
-export const BREACH_MAX = 10;
 const SNAPSHOT_EVERY = 2; // 30 Hz snapshots at 60 Hz simulation
 
 export interface Client {
@@ -31,16 +29,6 @@ export function sanitizeCfg(c: Partial<MatchConfig>): MatchConfig {
     botSkill: c.botSkill === 0 || c.botSkill === 2 ? c.botSkill : 1,
   };
   const mapId = typeof c.mapId === 'string' && MAPS[c.mapId] && MAPS[c.mapId].modes.includes((c.mode as any) ?? 'ffa') ? c.mapId : DEFAULT_MATCH.mapId;
-  if (c.mode === 'breach') {
-    // experimental 5v5 attack/defend: bots fill both sides
-    const id = typeof c.mapId === 'string' && MAPS[c.mapId]?.breach ? c.mapId : Object.values(MAPS).find((m) => m.breach)!.id;
-    return {
-      mode: 'breach', mapId: id, scoreLimit: Math.max(2, Math.min(7, Math.round(Number(c.scoreLimit) || BREACH_ROUNDS))), timeLimit: 0, intermission: 12,
-      // online, `bots` fills the room up to this many players
-      bots: Math.max(0, Math.min(BREACH_MAX, Math.round(Number(c.bots) || 0))),
-      botSkill: (Math.max(0, Math.min(2, Math.round(Number(c.botSkill) || 1))) as BotSkill),
-    };
-  }
   const mode = c.mode === 'tdm' ? 'tdm' : c.mode === 'duel' ? 'duel' : 'ffa';
   const duel = mode === 'duel';
   return {
@@ -77,7 +65,7 @@ export class Room {
   }
 
   /** Player capacity (a 1v1 room holds exactly two). */
-  get max() { return this.cfg.mode === 'royale' ? ROYALE_MAX : this.cfg.mode === 'duel' ? 2 : this.cfg.mode === 'breach' ? BREACH_MAX : MAX_PLAYERS; }
+  get max() { return this.cfg.mode === 'royale' ? ROYALE_MAX : this.cfg.mode === 'duel' ? 2 : MAX_PLAYERS; }
   get humanCount() { return this.clients.size; }
 
   join(c: Client, loadout: [WeaponId, WeaponId], cos?: Cosmetics): boolean {
@@ -147,7 +135,8 @@ export class Room {
     this.sim.step();
     if (!waiting && this.sim.royaleLobby) this.balanceBots();
     for (const e of this.sim.events) this.pendingEvents.push(e);
-    if (++this.rosterT >= 60 || this.sim.events.some(e => e.t === EvType.Phase)) {
+    // kills and phase changes go out at once, so the scoreboard keeps up with the kill feed
+    if (++this.rosterT >= 60 || this.sim.events.some(e => e.t === EvType.Phase || e.t === EvType.Kill)) {
       this.rosterT = 0;
       this.broadcastRoster();
     }

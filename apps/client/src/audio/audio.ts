@@ -19,9 +19,8 @@ const SFX_FILES: SfxId[] = [
   'pump', 'bolt', 'mag_out', 'mag_in', 'shell', 'switch', 'slash',
   'step_0', 'step_1', 'step_2', 'step_3', 'jump', 'djump', 'land', 'mantle', 'pad', 'slide_start', 'slide_loop', 'wind_loop',
   'hit', 'hit_head', 'kill', 'hurt', 'impact',
-  'ui_hover', 'ui_click', 'ready', 'launch', 'cp', 'spawn',
+  'ui_hover', 'ui_click', 'count_5', 'count_4', 'count_3', 'count_2', 'count_1', 'launch', 'cp', 'spawn',
   'emote_whoosh', 'emote_charge', 'emote_boom', 'emote_pop', 'emote_beat', 'emote_chime', 'emote_shimmer', 'emote_catch',
-  'core_tick', 'core_armed', 'core_defused', 'core_boom',
 ];
 /** Loop files hold one period plus this much overlap, so looping skips any MP3 encoder padding. */
 const LOOP_PAD = 0.25, LOOP_START = 0.1;

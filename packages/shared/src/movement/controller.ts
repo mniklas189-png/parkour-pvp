@@ -572,10 +572,44 @@ function startSlide(s: PlayerMove, fromInput: boolean) {
   void fromInput;
 }
 
+const edgeFrom = v3(), footA = v3(), footB = v3();
+
+/** Is there walkable ground within a step below the hull at (x, y, z), with room to stand there? */
+function hasFooting(world: World, s: PlayerMove, x: number, y: number, z: number): boolean {
+  footA.x = x; footA.y = y; footA.z = z;
+  footB.x = x; footB.y = y - C.stepSize - 0.02; footB.z = z;
+  world.trace(tr2, footA, footB, HULL_MINS, hullMax(s), MASK_PLAYER);
+  return !tr2.startSolid && tr2.fraction < 1 && tr2.normal.y >= C.walkableNormal;
+}
+
+/**
+ * Crouch-walking stops at ledges, like sneaking: keep whichever part of this tick's move still has
+ * ground under the hull, so the player slides along the edge, and drop the rest. Stand, jump or
+ * slide to go over.
+ */
+function keepFooting(world: World, s: PlayerMove) {
+  const nx = s.pos.x, nz = s.pos.z, y = s.pos.y;
+  const xFirst = Math.abs(nx - edgeFrom.x) >= Math.abs(nz - edgeFrom.z);
+  for (const alongX of [xFirst, !xFirst]) {
+    const x = alongX ? nx : edgeFrom.x, z = alongX ? edgeFrom.z : nz;
+    footA.x = x; footA.y = y; footA.z = z;
+    if (world.testBox(footA, HULL_MINS, hullMax(s)) || !hasFooting(world, s, x, y, z)) continue;
+    s.pos.x = x; s.pos.z = z;
+    if (alongX) s.vel.z = 0; else s.vel.x = 0;
+    return;
+  }
+  s.pos.x = edgeFrom.x; s.pos.y = edgeFrom.y; s.pos.z = edgeFrom.z;
+  s.vel.x = s.vel.z = 0;
+}
+
 function finishTick(world: World, s: PlayerMove, dt: number) {
   const onGround = s.state === MoveState.Ground || s.state === MoveState.Slide;
   if (!onGround) s.landSpeed = Math.max(0, -s.vel.y);
+  // slides and rolls still carry over edges; only a crouch-walk is held back
+  const edgeGuard = s.state === MoveState.Ground && s.crouched && s.grounded;
+  if (edgeGuard) { edgeFrom.x = s.pos.x; edgeFrom.y = s.pos.y; edgeFrom.z = s.pos.z; }
   stepSlideMove(world, s, dt, onGround);
+  if (edgeGuard && !hasFooting(world, s, s.pos.x, s.pos.y, s.pos.z)) keepFooting(world, s);
 
   // A positive vertical velocity on a ramp is still grounded motion. Follow
   // the surface across the crest. Jumps and pads already changed state to Air.
