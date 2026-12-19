@@ -602,8 +602,11 @@ export class App {
           h('div', { class: 'h2' }, 'Bot difficulty'),
           this.seg([[0, 'Recruit'], [1, 'Veteran'], [2, 'Elite']], b.botSkill, (v) => { b.botSkill = v as BotSkill; this.saveSetup('royale', b); }),
           h('div', { class: 'row', style: 'margin-top:22px' },
-            h('button', { class: 'btn', disabled: !b.bots, onclick: () => this.startLocal(solo) }, b.bots ? `Play solo · ${b.bots} bot${b.bots === 1 ? '' : 's'}` : 'Play solo · add a bot'),
-            h('button', { class: 'btn', onclick: () => this.startOnline({ kind: 'create', cfg: room, public: false }) }, 'Create private room')),
+            h('button', { class: 'btn', disabled: !b.bots, onclick: () => this.startLocal(solo) }, b.bots ? `Play solo · ${b.bots} bot${b.bots === 1 ? '' : 's'}` : 'Play solo · add a bot')),
+          h('div', { class: 'h2' }, 'Host a lobby'),
+          h('div', { class: 'row' },
+            h('button', { class: 'btn', title: 'Only people with the code can join', onclick: () => this.startOnline({ kind: 'create', cfg: room, public: false }) }, 'Create private room'),
+            h('button', { class: 'btn', title: 'Anyone can join from Find public lobby or the server browser', onclick: () => this.startOnline({ kind: 'create', cfg: room, public: true }) }, 'Create public room')),
           h('div', { class: 'h2' }, 'Join with a code'), this.joinCode())));
   }
 
@@ -654,7 +657,9 @@ export class App {
           h('h2', null, 'Room code'), h('strong', {class:'br-code'}, code),
           h('div', {class:'row'},h('button', {class:'btn small', onclick:()=>copy(false)},'Copy code'),
             h('button', {class:'btn small', onclick:()=>copy(true)},'Copy invite')),
-          h('p', null, 'Share the code to invite friends. They take bot slots as they join. The host starts the countdown.'),
+          h('p', null, s.t.isPublic
+            ? 'Anyone can join from Find public lobby or the server browser, or with the code. Players take bot slots as they join. The host starts the countdown.'
+            : 'Share the code to invite friends. They take bot slots as they join. The host starts the countdown.'),
           h('div', {class:'row'}, host === s.t.localId
             ? h('button', { class:'btn primary', disabled:players.length < 2, onclick:()=>s.t.startRoyale?.() }, players.length < 2 ? 'Waiting for players' : 'Start match')
             : h('button', {class:'btn primary',onclick:()=>s.t.setReady?.(!ready)}, ready ? 'Ready ✓' : 'Ready up'),

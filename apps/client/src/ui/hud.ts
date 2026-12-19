@@ -10,6 +10,8 @@ export interface HudState {
   hp: number; alive: boolean; respawnT: number;
   weapon: string; cls: string; mag: number; magSize: number; reload: boolean; reloadK: number; secondary: string;
   spreadPx: number; ads: number; scope: boolean; scopeKind?: 'scope' | 'prism';
+  /** Heavy shot: the sight picture pushes toward the eye (scale above 1, centred). */
+  scopePulse?: number;
   speed: number; state: MoveState;
   timeLeft: number; teamScores: [number, number]; phase: string;
   ping: number; fps: number; drawCalls: number; tris: number; scale: number;
@@ -568,6 +570,8 @@ export class Hud {
     this.els.scope.classList.toggle('hidden', !scoped);
     // the sight picture sits under the HUD now: keep the speed lines off its black surround
     this.root.classList.toggle('scoped', scoped);
+    const pulse = scoped ? s.scopePulse ?? 0 : 0;
+    this.els.scope.style.transform = pulse > 0.001 ? `scale(${(1 + pulse).toFixed(4)})` : '';
     this.els.scope.classList.toggle('prism', s.scopeKind === 'prism');
     // team totals for the scoreboard (redrawn when they change while it is open)
     if (s.teamScores[0] !== this.teamScores[0] || s.teamScores[1] !== this.teamScores[1]) {

@@ -87,6 +87,23 @@ describe('server', () => {
     await c.until(() => c.json.some((m) => m.t === 'error'));
   });
 
+  it('a player-made public Battle Royale lobby is listed and filled by Find public lobby', async () => {
+    const host = new TestClient(), guest = new TestClient();
+    try {
+      await Promise.all([host.open(), guest.open()]);
+      host.send({ t: 'hello', name: 'Host', version: PROTOCOL_VERSION });
+      host.send({ t: 'create', cfg: { mode: 'royale', mapId: 'caldera', bots: 5 }, public: true, loadout: ['kestrel', 'p9'] });
+      await host.until(() => !!host.code && !!host.snaps.length);
+      expect(host.json.find((m) => m.t === 'welcome')).toMatchObject({ public: true, cfg: { mode: 'royale', mapId: 'caldera' } });
+      const { rooms } = await (await fetch(`http://localhost:${PORT}/rooms`)).json();
+      expect(rooms.find((r: any) => r.code === host.code)).toMatchObject({ mode: 'royale', mapId: 'caldera', joinable: true, humans: 1 });
+      guest.send({ t: 'hello', name: 'Guest', version: PROTOCOL_VERSION });
+      guest.send({ t: 'quick', mode: 'royale', mapId: 'caldera', loadout: ['kestrel', 'p9'] });
+      await guest.until(() => !!guest.code);
+      expect(guest.code).toBe(host.code);
+    } finally { for (const c of [host, guest]) c.ws.close(); }
+  }, 15000);
+
   it('matches public Battle Royale by map, relays readiness and locks the live room', async () => {
     const host=new TestClient(), guest=new TestClient(), other=new TestClient();
     const join=async (c: TestClient,mapId:string)=>{

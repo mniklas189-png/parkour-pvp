@@ -59,6 +59,25 @@ export const TOUCH_ASSIST = {
   friction: 0.32, frictionAds: 0.13,
 };
 
+/**
+ * Cinematic recoil for heavy guns, client view only (the shared recoil values and the sim are
+ * unchanged). Weight 0 (automatics, bursts) keeps the plain per-shot kick.
+ */
+export const SHOT_FEEL: Partial<Record<WeaponId, number>> = { longbow: 1, breaker: 0.65, rook: 0.45, quasar: 0.45, talon: 0.25 };
+export const SHOT_PUNCH = {
+  /** Guns at least this slow (s between shots) spring the aim kick in and ease it back. */
+  slowGun: 0.4,
+  /** The real aim kick arrives at this rate (1/s): about 90% in 60 ms instead of one frame. */
+  kickIn: 38,
+  /** Slow guns start settling back this long after the shot, easing in at this rate (1/s). */
+  settleAfter: 0.22, settleRate: 5.5, settleEase: 0.16,
+  /** Aim-neutral effects at weight 1: camera roll (rad), FOV pulse (deg of base FOV), push-back (m), scope pulse (scale). */
+  roll: 0.05, fov: 6, push: 0.09, scope: 0.07,
+  /** The punch envelope is a damped spring (stiffness 1/s^2, damping ratio) kicked by weight x impulse:
+   *  peaks at about 1 after ~90 ms, swings back a little and settles in ~0.5 s. */
+  stiffness: 180, damping: 0.42, impulse: 23,
+};
+
 export interface MatchResult {
   mode: string; mapName: string; won: boolean; placement: number; kills: number; deaths: number; score: number;
   accuracy: number; headshots: number; roster: RosterEntry[]; winnerName: string; teamScores: [number, number]; myTeam: number; credits?: number;
@@ -88,6 +107,9 @@ export class GameSession {
   viewYaw = 0;
   viewPitch = 0;
   private recoilP = 0; private recoilY = 0; private recoverTarget = -1;
+  /** Aim kick still to arrive (slow guns spring it in), and the visual punch spring. */
+  private kickP = 0; private kickY = 0;
+  private punch = 0; private punchV = 0; private punchSide = 1;
   private seed = 0;
   // server state
   private clockTick = 0;
@@ -246,13 +268,13 @@ export class GameSession {
   private reconcile(you: NonNullable<Snapshot['you']>) {
     const wasAlive = this.alive;
     this.hp = you.hp; this.alive = you.alive; this.respawnT = you.respawnT;
-    if (!you.alive) { this.closeWheel(false); this.stopLocalEmote(); this.pending.length = 0; copyPlayerMove(this.mv, you.mv); copyWeaponState(this.ws, you.ws); this.ws.ads = 0; return; }
+    if (!you.alive) { this.closeWheel(false); this.stopLocalEmote(); this.pending.length = 0; copyPlayerMove(this.mv, you.mv); copyWeaponState(this.ws, you.ws); this.ws.ads = 0; this.clearPunch(); return; }
     if (!wasAlive) {
       // fresh spawn: hard reset
       copyPlayerMove(this.mv, you.mv); copyWeaponState(this.ws, you.ws);
       this.viewYaw = you.mv.yaw; this.viewPitch = 0; this.pending.length = 0;
       this.curPos.set(this.mv.pos.x, this.mv.pos.y, this.mv.pos.z); this.prevPos.copy(this.curPos); this.smooth.set(0, 0, 0);
-      this.recoilP = this.recoilY = 0;
+      this.recoilP = this.recoilY = 0; this.clearPunch();
       this.hud.hideDeath();
       return;
     }
@@ -655,6 +677,7 @@ export class GameSession {
       this.viewYaw += lx * adsMul;
       this.viewPitch = clamp(this.viewPitch + ly * adsMul, -1.54, 1.54);
     }
+    this.applyKick(dt);
     this.recoverRecoil(dt);
 
     // fixed-step simulation
@@ -846,11 +869,20 @@ export class GameSession {
     if (s.weapon === 'knife') { audio.play('slash', .9); this.vm.onFire(s.weapon, s.seed); return; }
     audio.gun(s.weapon, true);
     this.vm.onFire(s.weapon);
-    // recoil kicks the view (player compensates by pulling down)
-    this.viewPitch = clamp(this.viewPitch + s.kickPitch * DEG, -1.54, 1.54);
-    this.viewYaw -= s.kickYaw * DEG;
-    this.recoilP += s.kickPitch * DEG; this.recoilY += s.kickYaw * DEG;
+    // recoil kicks the view (player compensates by pulling down); slow heavy guns spring it in
+    const weight = SHOT_FEEL[s.weapon] ?? 0;
+    if (weight > 0 && def.interval >= SHOT_PUNCH.slowGun) { this.kickP += s.kickPitch * DEG; this.kickY += s.kickYaw * DEG; }
+    else {
+      this.viewPitch = clamp(this.viewPitch + s.kickPitch * DEG, -1.54, 1.54);
+      this.viewYaw -= s.kickYaw * DEG;
+      this.recoilP += s.kickPitch * DEG; this.recoilY += s.kickYaw * DEG;
+    }
     this.recoverTarget = -1;
+    if (weight > 0) {
+      // aim-neutral punch: roll to a random side, FOV pulse, push-back and scope pulse (see updateCamera)
+      this.punchSide = Math.random() < 0.5 ? -1 : 1;
+      this.punchV += weight * SHOT_PUNCH.impulse;
+    }
     // effects
     this.r.camera.updateMatrixWorld();
     const muzzle = this.showingRunner ? this.runnerMuzzle.set(s.origin.x, s.origin.y - .2, s.origin.z) : this.vm.muzzleWorld;
@@ -882,11 +914,28 @@ export class GameSession {
     if (def.mode === 'bolt') setTimeout(() => audio.play('bolt', 0.6), 350);
   }
 
+  private clearPunch() { this.kickP = this.kickY = this.punch = this.punchV = 0; }
+
+  /** Feed the pending aim kick in (slow guns): fast, but over a few frames instead of one. */
+  private applyKick(dt: number) {
+    if (!this.kickP && !this.kickY) return;
+    const k = 1 - Math.exp(-dt * SHOT_PUNCH.kickIn);
+    let dp = this.kickP * k, dy = this.kickY * k;
+    if (Math.abs(this.kickP - dp) < 1e-5 && Math.abs(this.kickY - dy) < 1e-5) { dp = this.kickP; dy = this.kickY; }
+    this.kickP -= dp; this.kickY -= dy;
+    this.viewPitch = clamp(this.viewPitch + dp, -1.54, 1.54);
+    this.viewYaw -= dy;
+    this.recoilP += dp; this.recoilY += dy;
+  }
+
   private recoverRecoil(dt: number) {
     const def = activeDef(this.ws);
-    if (this.ws.sinceShot > def.interval + 0.06 && (this.recoilP !== 0 || this.recoilY !== 0)) {
+    // slow heavy guns hold the kick briefly, then ease back down; everything else waits for the next shot window
+    const slow = (SHOT_FEEL[def.id] ?? 0) > 0 && def.interval >= SHOT_PUNCH.slowGun;
+    const after = slow ? SHOT_PUNCH.settleAfter : def.interval + 0.06;
+    if (this.ws.sinceShot > after && !this.kickP && (this.recoilP !== 0 || this.recoilY !== 0)) {
       if (this.recoverTarget < 0) this.recoverTarget = this.recoilP * (1 - def.recoilRecover);
-      const rate = 9 * dt;
+      const rate = (slow ? SHOT_PUNCH.settleRate * Math.min(1, (this.ws.sinceShot - after) / SHOT_PUNCH.settleEase) : 9) * dt;
       const dp = Math.max(0, this.recoilP - this.recoverTarget) * Math.min(1, rate);
       this.viewPitch -= dp; this.recoilP -= dp;
       const dy = this.recoilY * Math.min(1, rate) * def.recoilRecover;
@@ -911,6 +960,12 @@ export class GameSession {
     this.dipV += (-this.dip * 140 - this.dipV * 16) * dt;
     this.dip += this.dipV * dt;
     const motion = settings.reduceMotion ? 0.3 : 1;
+    // shot punch spring (visual only)
+    const P = SHOT_PUNCH;
+    this.punchV += (-this.punch * P.stiffness - this.punchV * 2 * P.damping * Math.sqrt(P.stiffness)) * Math.min(dt, 1 / 30);
+    this.punch += this.punchV * Math.min(dt, 1 / 30);
+    if (Math.abs(this.punch) < 1e-4 && Math.abs(this.punchV) < 1e-3) this.punch = this.punchV = 0;
+    const punch = this.punch * motion;
     let bob = 0;
     const hs = lenXZ(mv.vel);
     if (settings.viewBob && mv.state === MoveState.Ground && hs > 1) bob = Math.sin(this.time * hs * 1.35) * 0.018 * Math.min(1, hs / 8) * motion;
@@ -952,7 +1007,9 @@ export class GameSession {
       if (settings.reduceMotion || this.thirdPerson) cam.position.y -= Math.sin(k * Math.PI) * 0.35;
       else { flip = ease * Math.PI * 2; cam.position.y -= Math.sin(k * Math.PI) * 0.45; }
     }
-    cam.rotation.set(this.viewPitch - flip, this.viewYaw, this.roll, 'YXZ');
+    // the punch only rolls, pushes back and widens the view: the screen centre stays on the aim
+    cam.rotation.set(this.viewPitch - flip, this.viewYaw, this.roll + punch * P.roll * this.punchSide, 'YXZ');
+    if (punch > 0) cam.position.addScaledVector(v2.set(0, 0, 1).applyQuaternion(cam.quaternion), punch * P.push);
     let runner = false;
     if (this.thirdPerson && !this.localEmote && !this.vm.inspecting) {
       // Converge on the original sight line, leaving simulated aim unchanged.
@@ -974,7 +1031,7 @@ export class GameSession {
       if (reach > (this.runnerShown ? .28 : .4)) {
         eye.lerp(back, reach);
         cam.lookAt(aim);
-        cam.rotateZ(this.roll);
+        cam.rotateZ(this.roll + punch * P.roll * this.punchSide);
         this.showingRunner = runner = true;
       }
     }
@@ -984,7 +1041,7 @@ export class GameSession {
     this.fovK += (speedK - this.fovK) * Math.min(1, dt * 4);
     const def = activeDef(this.ws);
     const adsMul = 1 + (def.adsFov - 1) * easeInOut(this.ws.ads);
-    this.r.setFov(settings.fov + this.fovK * 9 * motion, adsMul);
+    this.r.setFov(settings.fov + this.fovK * 9 * motion + punch * P.fov, adsMul);
     cam.updateMatrixWorld();
     const f = v2.set(0, 0, -1).applyQuaternion(cam.quaternion);
     audio.setListener(cam.position.x, cam.position.y, cam.position.z, f.x, f.y, f.z);
@@ -1099,6 +1156,7 @@ export class GameSession {
       reloadK: this.ws.reload > 0 ? 1 - this.ws.reload / (def.perShell ?? (this.ws.mags[this.ws.active] === 0 ? def.reloadEmpty : def.reload)) : 0,
       secondary: WEAPONS[this.ws.slots[this.ws.active === 0 ? 1 : 0]].name,
       spreadPx: spread * pxPerDeg, ads: this.alive ? this.ws.ads : 0, scope: this.alive && !this.ended && this.vm.scoped, scopeKind: this.vm.scopeKind,
+      scopePulse: Math.max(0, this.punch) * SHOT_PUNCH.scope * (settings.reduceMotion ? 0.3 : 1),
       speed: lenXZ(this.mv.vel), state: this.mv.state,
       timeLeft: s?.timeLeft ?? 0, teamScores: s?.teamScores ?? [0, 0], phase: s?.phase ?? 'live',
       ping: this.t.ping, fps: 0, drawCalls: this.r.info.calls, tris: this.r.info.tris, scale: this.r.info.scale,
