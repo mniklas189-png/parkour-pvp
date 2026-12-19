@@ -36,6 +36,29 @@ const CAM_MAX = { x: .15, y: .15, z: .15 };
 const CAM_ZERO = { x: 0, y: 0, z: 0 };
 const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3_ = new THREE.Vector3();
 
+/**
+ * Touch aim assist tuning (controller keeps its own gentler values in aimAssist()).
+ * Angles in radians, rates per second. Toned down on 2026-12-19: it locked on too hard.
+ */
+export const TOUCH_ASSIST = {
+  /** Pressing AIM near a target pulls toward it for this long... */
+  snapTime: 0.2,
+  /** ...within this angle (and this multiple of the target's apparent size)... */
+  snapReach: 0.17, snapCone: 2.6,
+  /** ...covering this share of the gap per step: the last bit of aim is the player's. */
+  snapPull: 0.6,
+  /** Widest angle a target is tracked at, at hip fire and extra when fully aimed. */
+  reach: 0.1, reachAds: 0.05, cone: 2,
+  /** Share of a strafing target's turn the view follows while engaged. */
+  follow: 0.6,
+  /** Magnetism: pull rate (hip, extra when aimed) and how much of the gap it closes. */
+  rate: 3, rateAds: 2, pull: 0.6, pitch: 0.75,
+  /** Only holding AIM (no look, move or fire input) still pulls, but this much weaker. */
+  passive: 0.45,
+  /** Friction: look slow-down right on the target (hip, extra when aimed). */
+  friction: 0.32, frictionAds: 0.13,
+};
+
 export interface MatchResult {
   mode: string; mapName: string; won: boolean; placement: number; kills: number; deaths: number; score: number;
   accuracy: number; headshots: number; roster: RosterEntry[]; winnerName: string; teamScores: [number, number]; myTeam: number; credits?: number;
@@ -692,7 +715,7 @@ export class GameSession {
     const ads = this.ws.ads;
     const def = activeDef(this.ws);
     // no snap for scoped rifles: a free one-shot quickscope would be too strong against mouse players
-    if (touch && ads > 0 && this.assistPrevAds === 0 && def.cls !== 'SNIPER' && def.cls !== 'DMR') this.assistSnap = 0.24;
+    if (touch && ads > 0 && this.assistPrevAds === 0 && def.cls !== 'SNIPER' && def.cls !== 'DMR') this.assistSnap = TOUCH_ASSIST.snapTime;
     this.assistPrevAds = ads;
     this.assistSnap = Math.max(0, this.assistSnap - dt);
     const snapping = this.assistSnap > 0;
@@ -701,7 +724,8 @@ export class GameSession {
     const cam = this.r.camera;
     const ex = cam.position.x, ey = cam.position.y, ez = cam.position.z;
     // widest angle (radians) a target may be off the crosshair
-    const reach = snapping ? 0.21 : touch ? 0.11 + 0.07 * ads : 0.09;
+    const T = TOUCH_ASSIST;
+    const reach = snapping ? T.snapReach : touch ? T.reach + T.reachAds * ads : 0.09;
     let best = -1, bestErr = Infinity, bestScore = Infinity, bestYaw = 0, bestPitch = 0, bestCone = 1;
     for (const [id, buf] of this.interp) {
       if (id === this.t.localId || !buf.length || this.isFriendly(id)) continue;
@@ -718,7 +742,7 @@ export class GameSession {
       const pitchErr = this.viewPitch > top ? top - this.viewPitch : this.viewPitch < bottom ? bottom - this.viewPitch : 0;
       const err = Math.hypot(yawErr, pitchErr);
       // a near target covers more of the screen, so it may be further off the crosshair
-      const cone = touch ? Math.min(reach, Math.max(0.05, Math.atan2(1.3, flat) * (snapping ? 3 : 2))) : Math.min(reach, Math.max(0.035, Math.atan2(0.9, flat)) * 2.2);
+      const cone = touch ? Math.min(reach, Math.max(0.05, Math.atan2(1.3, flat) * (snapping ? T.snapCone : T.cone))) : Math.min(reach, Math.max(0.035, Math.atan2(0.9, flat)) * 2.2);
       // stay on the current target: someone running past the crosshair doesn't steal the lock
       const score = id === this.assistId ? err * 0.4 : err;
       if (err > cone || score >= bestScore) continue;
@@ -730,22 +754,23 @@ export class GameSession {
     const [mx, my] = this.input.move();
     const firing = this.ws.sinceShot < 0.2;
     // on touch, holding AIM on a target counts as engaging it
-    const engaged = snapping || looking || firing || Math.abs(mx) + Math.abs(my) > 0.2 || (touch && ads > 0.5);
+    const active = snapping || looking || firing || Math.abs(mx) + Math.abs(my) > 0.2;
+    const engaged = active || (touch && ads > 0.5);
     // follow (touch): turn with the target as it strafes (or as we move)
     const dirYaw = this.viewYaw + bestYaw;
-    if (touch && best === this.assistId && engaged) this.viewYaw += wrap(dirYaw - this.assistYaw) * 0.8;
+    if (touch && best === this.assistId && engaged) this.viewYaw += wrap(dirYaw - this.assistYaw) * T.follow;
     this.assistId = best; this.assistYaw = dirYaw;
     if (engaged) {
       // controller keeps its gentler pull (yaw 0.35, pitch 0.25)
-      const rate = snapping ? 16 : touch ? 3.5 + 3 * ads : 3.2;
+      const rate = snapping ? 16 : touch ? T.rate + T.rateAds * ads : 3.2;
       const k = touch ? 1 - Math.exp(-dt * rate) : Math.min(1, dt * rate);
-      const pull = snapping ? 1 : touch ? 0.75 : 0.35;
+      const pull = snapping ? T.snapPull : touch ? T.pull * (active ? 1 : T.passive) : 0.35;
       this.viewYaw += bestYaw * k * pull;
-      this.viewPitch = clamp(this.viewPitch + bestPitch * k * (touch ? pull * 0.8 : 0.25), -1.54, 1.54);
+      this.viewPitch = clamp(this.viewPitch + bestPitch * k * (touch ? pull * T.pitch : 0.25), -1.54, 1.54);
     }
     // friction: strongest right on the target, fading out to the edge of the cone
     const near = 1 - Math.min(1, bestErr / bestCone);
-    return touch ? 1 - near * (0.35 + 0.15 * ads) : 0.6;
+    return touch ? 1 - near * (T.friction + T.frictionAds * ads) : 0.6;
   }
 
   private tick() {
