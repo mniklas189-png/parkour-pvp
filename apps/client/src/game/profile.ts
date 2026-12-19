@@ -7,16 +7,38 @@ export interface Profile {
 }
 
 const KEY = 'vr.profile.v1';
+const fresh = (): Profile => ({ matches: 0, wins: 0, kills: 0, deaths: 0, shots: 0, hits: 0, headshots: 0, playtime: 0, bestStreak: 0, weaponKills: {}, trials: {}, xp: 0 });
+/** Check a saved profile (from this device or from an account). */
+function normalize(data: unknown): Profile {
+  const p = fresh();
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return p;
+  const d = data as Record<string, unknown>;
+  for (const k of Object.keys(p) as (keyof Profile)[]) {
+    const v = d[k];
+    if (typeof p[k] === 'number') { if (Number.isFinite(v)) (p as any)[k] = v; }
+    else if (v && typeof v === 'object' && !Array.isArray(v)) (p as any)[k] = v;
+  }
+  return p;
+}
 function load(): Profile {
-  const base: Profile = { matches: 0, wins: 0, kills: 0, deaths: 0, shots: 0, hits: 0, headshots: 0, playtime: 0, bestStreak: 0, weaponKills: {}, trials: {}, xp: 0 };
-  try { const raw = localStorage.getItem(KEY); if (raw) return { ...base, ...JSON.parse(raw) }; } catch { /* */ }
-  return base;
+  try { const raw = localStorage.getItem(KEY); if (raw) return normalize(JSON.parse(raw)); } catch { /* */ }
+  return fresh();
 }
 export const profile: Profile = load();
+const listeners = new Set<() => void>();
+export function onProfile(fn: () => void) { listeners.add(fn); return () => listeners.delete(fn); }
 if (typeof window !== 'undefined') window.addEventListener('storage', e => {
   if (e.key === KEY) Object.assign(profile, load());
 });
-export function saveProfile() { try { localStorage.setItem(KEY, JSON.stringify(profile)); } catch { /* */ } }
+export function saveProfile() {
+  try { localStorage.setItem(KEY, JSON.stringify(profile)); } catch { /* */ }
+  for (const f of listeners) f();
+}
+/** Swap in another profile (an account's, or the guest one when signing out). Null starts fresh. */
+export function replaceProfile(data: unknown) {
+  Object.assign(profile, normalize(data));
+  saveProfile();
+}
 
 export function recordMatch(r: { won: boolean; kills: number; deaths: number; headshots: number; mode: string }, shots: number, hits: number) {
   if (r.mode !== 'royale' && r.mode !== 'ffa' && r.mode !== 'tdm' && r.mode !== 'duel') return;

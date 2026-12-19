@@ -24,4 +24,5 @@ export const ICONS = {
   cart: svg('<path d="M3 4h3l2.5 11h10L21 7H7.2"/><circle cx="10" cy="19" r="1.6"/><circle cx="17" cy="19" r="1.6"/>'),
   lock: svg('<rect x="5" y="11" width="14" height="10"/><path d="M8 11V7a4 4 0 018 0v4"/>'),
   exit: svg('<path d="M15 4h5v16h-5M10 8l-4 4 4 4M6 12h10"/>'),
+  cloud: svg('<path d="M7 19h10.5a4.5 4.5 0 00.6-8.96A6.5 6.5 0 005.6 9.6 4.75 4.75 0 007 19z"/>'),
 };

@@ -24,7 +24,7 @@ A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and
 - **Play with friends** via Play → Battle Royale → Create room. Choose a map and bot fill target or turn bots off. Guests can mark themselves ready. Find public lobby joins an open room on your chosen map or creates one for you to host. Share the five-character code or invite link, wait for friends to join, then press Start match. Friends can enter the code under Play → Battle Royale or Private Match. Entry closes at countdown. Eliminated players spectate and the room returns to its lobby after the results. Play solo starts an offline match with 11 bots.
 - **Quick 1v1** pairs two people. A three-beat countdown shows both players, the round number and match point. Warm up on the map while you wait for another player. Play 1v1 Duel offline for an immediate bot match.
 - **Music** begins with the first click or keypress and fades down during matches. Adjust Music in Settings → Audio.
-- **Progress** stays in the same browser and site on this device. Click the CR balance for a breakdown of the rewards for finishing matches, winning rounds and setting time-trial records.
+- **Progress** stays in the same browser and site on this device unless you sign in. When accounts are enabled, **Profile → Create account** copies your credits, items, stats, player name and loadout to the server so you can play on any device. Signing out brings back the device's guest progress. Click the CR balance for a breakdown of the rewards for finishing matches, winning rounds and setting time-trial records.
 - **Netcode:** an authoritative 60 Hz server with client-side prediction and reconciliation, entity interpolation, lag-compensated hitscan, input validation and rate limiting.
 - **Cross-platform:** keyboard and mouse (raw input, rebinding), gamepad, and touch (floating stick, drag-look, editable button layout, gyro, aim assist). Plays in landscape on phones and tablets.
 - **Accessibility:** colorblind team colors, an adjustable interface scale, a high-contrast HUD, on-screen sound cues for gunfire and footsteps, reduced motion (follows the OS setting), full keyboard and controller menu navigation, screen-reader labels, and remappable keys with conflict warnings.
@@ -79,7 +79,7 @@ docs/             Development, deployment, architecture, content and Unity-port 
 ```bash
 npm install
 npm run dev          # client on http://localhost:5173
-VR_HOST=127.0.0.1 npm run dev:server   # local multiplayer server on port 8787
+VR_HOST=127.0.0.1 npm run dev:server   # local multiplayer and accounts on port 8787
 npm test             # unit + simulation + server tests
 ```
 

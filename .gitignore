@@ -11,3 +11,6 @@ playwright-report/
 *.blend1
 art/renders/
 __pycache__/
+
+# local account store (server dev)
+.data/

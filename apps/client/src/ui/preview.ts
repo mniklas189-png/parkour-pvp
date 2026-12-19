@@ -26,20 +26,22 @@ export class WeaponPreview {
   private lastX = 0;
   private raf = 0;
   private alive = true;
+  private redraw = true;
   private environment: THREE.WebGLRenderTarget;
   private glow = new THREE.MeshStandardMaterial({ color: '#ff4714', emissive: '#ff4714', emissiveIntensity: 0.5, roughness: 0.2 });
   private showToken = 0;
   private ro: ResizeObserver;
 
   constructor() {
-    this.r = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, alpha: true });
+    const low = settings.quality === 'low';
+    this.r = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !low, alpha: true });
     this.r.outputColorSpace = THREE.SRGBColorSpace;
     this.r.toneMapping = THREE.ACESFilmicToneMapping;
     this.r.toneMappingExposure = 1.05;
-    this.r.setPixelRatio(Math.min(2, devicePixelRatio));
+    this.r.setPixelRatio(Math.min(low ? 1 : 2, devicePixelRatio));
     const pm = new THREE.PMREMGenerator(this.r);
     const room = new RoomEnvironment();
-    this.environment = pm.fromScene(room, 0.04);
+    this.environment = pm.fromScene(room, 0.04, 0.1, 100, { size: low ? 64 : 256 });
     this.scene.environment = this.environment.texture;
     room.dispose();
     pm.dispose();
@@ -49,7 +51,7 @@ export class WeaponPreview {
     this.cam.position.set(0, 0.08, 1.6);
     this.cam.lookAt(0, 0, 0);
     this.canvas.addEventListener('pointerdown', (e) => { this.dragging = true; this.lastX = e.clientX; this.canvas.setPointerCapture(e.pointerId); });
-    this.canvas.addEventListener('pointermove', (e) => { if (!this.dragging) return; const dx = e.clientX - this.lastX; this.lastX = e.clientX; this.yaw += dx * 0.01; this.vel = dx * 0.01; });
+    this.canvas.addEventListener('pointermove', (e) => { if (!this.dragging) return; const dx = e.clientX - this.lastX; this.lastX = e.clientX; this.redraw = true; this.yaw += dx * 0.01; this.vel = dx * 0.01; });
     this.canvas.addEventListener('lostpointercapture', () => { this.dragging = false; });
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(this.canvas);
@@ -59,6 +61,9 @@ export class WeaponPreview {
       this.raf = requestAnimationFrame(loop);
       const frames = Math.min(4, (now - last) * .06);
       last = now;
+      // A stationary model only needs another frame after a drag, resize or selection.
+      if (settings.reduceMotion && !this.dance && !this.redraw) return;
+      this.redraw = false;
       if (!this.dragging && !settings.reduceMotion) { this.yaw += frames * ((this.dance ? 0 : .003) + this.vel); this.vel *= .94 ** frames; }
       if (this.dance) {
         const { views, start, index, runner } = this.dance;
@@ -79,6 +84,7 @@ export class WeaponPreview {
   private resize() {
     const w = this.canvas.clientWidth, h = this.canvas.clientHeight;
     if (!w || !h) return;
+    this.redraw = true;
     this.r.setSize(w, h, false);
     this.cam.aspect = w / h;
     this.cam.updateProjectionMatrix();
@@ -138,6 +144,7 @@ export class WeaponPreview {
     wrap.add(m);
     wrap.scale.setScalar(0.66 / size.y);
     wrap.rotation.y = Math.PI; // face the camera
+    this.redraw = true;
     this.model = wrap;
     this.holder.add(wrap);
   }
@@ -168,6 +175,7 @@ export class WeaponPreview {
     wrap.add(m);
     wrap.scale.setScalar(s);
     wrap.rotation.y = id === 'knife' ? 0 : Math.PI / 2;
+    this.redraw = true;
     this.model = wrap;
     this.holder.add(wrap);
   }

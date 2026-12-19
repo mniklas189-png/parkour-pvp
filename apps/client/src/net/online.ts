@@ -9,7 +9,11 @@ import { Transport } from './transport';
 /** Multiplayer server URL: build-time env (GitHub Pages) or ?server= override, else localhost for dev. */
 export function serverUrl(): string {
   const q = new URLSearchParams(location.search).get('server');
-  if (q) return q.replace(/\/$/, '');
+  return q ? q.replace(/\/$/, '') : configuredServerUrl();
+}
+
+// Account credentials must never follow a multiplayer URL supplied by an invite link.
+export function configuredServerUrl(): string {
   const env = (import.meta as any).env?.VITE_SERVER_URL as string | undefined;
   if (env) return env.replace(/\/$/, '');
   return `${location.protocol === 'https:' ? 'https' : 'http'}://${location.hostname || 'localhost'}:8787`;

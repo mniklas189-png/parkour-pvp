@@ -4,6 +4,7 @@ import type { CrateId, ItemKind, WeaponId } from '@vr/shared';
 import { loadRunner, loadWeapon } from './models';
 import { applyBlade } from './flux';
 import { applyCharacterSkin, applyWeaponFinish } from './finish';
+import { settings } from '../engine/settings';
 import { crateModel } from './chests';
 
 /**
@@ -29,15 +30,16 @@ let stage: Stage | null = null;
 function setup(): Stage {
   if (stage) return stage;
   const canvas = document.createElement('canvas');
-  const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  const low = settings.quality === 'low';
+  const r = new THREE.WebGLRenderer({ canvas, antialias: !low, alpha: true, preserveDrawingBuffer: true });
   r.outputColorSpace = THREE.SRGBColorSpace;
   r.toneMapping = THREE.ACESFilmicToneMapping;
   r.toneMappingExposure = 1.12;
-  r.setPixelRatio(1);
+  r.setPixelRatio(low ? 0.5 : 1);
   r.setClearColor(0x000000, 0);
   const scene = new THREE.Scene();
   const pm = new THREE.PMREMGenerator(r), room = new RoomEnvironment();
-  scene.environment = pm.fromScene(room, 0.04).texture;
+  scene.environment = pm.fromScene(room, 0.04, 0.1, 100, { size: low ? 64 : 256 }).texture;
   room.dispose(); pm.dispose();
   const key = new THREE.DirectionalLight(0xfff1e0, 2.6); key.position.set(2, 3, 4);
   const rim = new THREE.DirectionalLight(0x9cc4ff, 2.2); rim.position.set(-3, 1.5, -2);
@@ -68,9 +70,11 @@ function shoot(s: Stage, model: THREE.Object3D, shape: ThumbShape, margin: numbe
   s.cam.updateProjectionMatrix();
   s.r.setSize(w, h, false);
   s.r.render(s.scene, s.cam);
-  const url = s.r.domElement.toDataURL('image/png');
   s.holder.clear();
-  return url;
+  // Let the browser encode between input events. Cached URLs live for the page lifetime.
+  return new Promise<string>((resolve, reject) => {
+    s.r.domElement.toBlob(blob => blob ? resolve(URL.createObjectURL(blob)) : reject(new Error('Thumbnail encoding failed')));
+  });
 }
 
 /** A gun or knife laid on a diagonal (pointing up and right) so it fills a card instead of a thin strip. */
@@ -118,25 +122,34 @@ async function runnerModel(skin: string, glow: THREE.Material) {
   return turn;
 }
 
-function enqueue(key: string, make: () => Promise<string>) {
+// Only render queued art if a card still needs it. A missing target means an explicit preload.
+const pending = new Map<string, Set<HTMLElement | undefined>>();
+function enqueue(key: string, target: HTMLElement | undefined, make: () => Promise<string>) {
   let p = cache.get(key);
   if (!p) {
     // One render at a time, each in its own task so the menu stays responsive.
-    p = queue.then(() => new Promise(r => setTimeout(r, 0))).then(make);
+    const cards = new Set<HTMLElement | undefined>();
+    pending.set(key, cards);
+    p = queue.then(() => new Promise(r => setTimeout(r, 0))).then(() => {
+      pending.delete(key);
+      if (![...cards].some(card => !card || card.isConnected)) throw new Error('Card removed');
+      return make();
+    });
     queue = p.catch(() => {});
     cache.set(key, p);
     p.catch(() => cache.delete(key));
   }
+  pending.get(key)?.add(target);
   return p;
 }
 
 /** Image URL for a shop item. Emotes have no model and resolve to null. */
-export function itemThumb(kind: ItemKind, id: string, opts: ThumbOpts = {}): Promise<string> | null {
+export function itemThumb(kind: ItemKind, id: string, opts: ThumbOpts = {}, target?: HTMLElement): Promise<string> | null {
   const shape = opts.shape ?? 'square';
   const weapon = opts.weapon ?? 'kestrel', blade = opts.blade ?? 'flux';
   if (kind === 'emote') return null;
   const key = [kind, id, shape, kind === 'finish' ? weapon : '', kind === 'knife' ? blade : ''].join('|');
-  return enqueue(key, async () => {
+  return enqueue(key, target, async () => {
     const s = setup();
     if (kind === 'skin') return shoot(s, await runnerModel(id, s.glow), shape, .04, shape === 'wide' ? .52 : 1);
     if (kind === 'weapon') return shoot(s, await weaponModel(id as WeaponId, undefined, shape), shape, .03);
@@ -147,8 +160,8 @@ export function itemThumb(kind: ItemKind, id: string, opts: ThumbOpts = {}): Pro
 }
 
 /** Crates rendered from the same chests the Battle Royale uses, closed or with the lid thrown open. */
-export function crateThumb(id: CrateId, open = false): Promise<string> {
-  return enqueue(`crate|${id}|${open}`, async () => {
+export function crateThumb(id: CrateId, open = false, target?: HTMLElement): Promise<string> {
+  return enqueue(`crate|${id}|${open}`, target, async () => {
     const s = setup();
     const model = crateModel(id, open);
     const turn = new THREE.Group();

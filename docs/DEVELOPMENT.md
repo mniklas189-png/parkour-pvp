@@ -26,7 +26,12 @@ PW_CHANNEL=chrome npm run smoke
 1. `npm run dev:server`
 2. `npm run dev`, open two browser windows → Play → Private Match → Create room in one, join with the code in the other.
 
-In dev the client connects to `http(s)://<page host>:8787`. Override it with `?server=https://your-server.example` in the URL.
+In dev the client connects to `http(s)://<page host>:8787`. The `?server=https://your-server.example` override applies only to multiplayer. Account requests always use the configured server. To select a different account server, set `VITE_SERVER_URL` before starting Vite or building the client.
+
+## Testing accounts and the shop
+Run both development servers and open **Profile** to create a local account. The development server keeps its data in `apps/server/.data/` by default. To test the PostgreSQL store, use an empty disposable database with `VR_TEST_DATABASE_URL=postgres://… npx vitest run apps/server/test/accounts.test.ts`.
+
+Playwright starts a dedicated preview on port 14173 and a game server on port 18787 with isolated test data. It runs one browser worker at a time to limit contention during software rendering. To check the shop and account flows on desktop and mobile, run `PW_CHANNEL=chrome npm run smoke -- --grep 'shop|account'`.
 
 ## Debugging
 - **F3** in game: movement debug overlay (state, speed, height, pending inputs, draw calls, triangles, resolution scale).

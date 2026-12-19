@@ -17,7 +17,7 @@ export class MenuNavigator {
       if (!d) return;
       const t = e.target as HTMLElement;
       if (t?.tagName === 'INPUT' && (t as HTMLInputElement).type === 'range' && d[1] === 0) return; // let sliders work
-      if (t?.tagName === 'INPUT' && (t as HTMLInputElement).type === 'text') return;
+      if (t?.tagName === 'INPUT' && ['text', 'password'].includes((t as HTMLInputElement).type)) return;
       e.preventDefault();
       this.move(d[0], d[1]);
     });

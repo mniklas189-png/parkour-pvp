@@ -4,7 +4,6 @@ async function boot(page: Page, url = '/') {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(String(e) + ' ' + (e.stack ?? '').split('\n').slice(0, 3).join(' | ')));
   page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
-  // CI runners have no GPU (software rendering): use the Low preset there so frames stay fast.
   // Smoke tests check logic, not visuals: use the Low preset so software-rendered CI stays fast.
   // Synthetic (CDP) mouse moves carry no raw sensor counts, so raw pointer lock would see zero movement.
   await page.addInitScript(() => { if (!localStorage.getItem('vr.settings.v1')) localStorage.setItem('vr.settings.v1', JSON.stringify({ quality: 'low', shadows: false, renderScale: 0.6, version: 2, rawInput: false })); });
@@ -230,6 +229,8 @@ test('match results show the full standings and identify the local player by ID'
 });
 
 test('shop: buy a finish with confirmation and see it equipped', async ({ page }) => {
+  // Keep the 3D preview stationary while testing selection, confirmation and persistence.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   const errors = await boot(page);
   await page.getByRole('button', { name: /Shop/ }).first().click();
   await page.locator('[data-id=catalog]').click();
@@ -248,12 +249,15 @@ test('shop: buy a finish with confirmation and see it equipped', async ({ page }
   await expect(page.locator('.shop-card', { hasText: 'Arctic' })).toContainText(/ON /);
   expect(await page.evaluate(() => document.querySelector('.wpreview canvas') === (window as any).__pv)).toBe(true);
   await expect(page.locator('.chip .cr')).toHaveText('1,200');
+  await expect(page.locator('.shop-card .art.ready').first()).toBeVisible({ timeout: 15_000 });
   const w = await page.evaluate(() => JSON.parse(localStorage.getItem('vr.shop.v1')!));
   expect(w.owned).toContain('finish:arctic');
   expect(w.credits).toBe(1200);
-  // locked shop weapon in the loadout links to the catalog
-  await page.keyboard.press('Escape');
-  await page.keyboard.press('Escape');
+  expect(errors).toEqual([]);
+});
+
+test('loadout: locked weapon opens its catalog entry', async ({ page }) => {
+  const errors = await boot(page);
   await page.getByRole('button', { name: /Loadout/ }).click();
   const firstLocked = page.locator('.wcard.locked').first();
   const lockedTitle = await firstLocked.locator('.wc-name').innerText();
@@ -752,5 +756,65 @@ test('practice guide, shoulder camera and knife inspection', async ({page}, info
   });
   await page.screenshot({path: info.outputPath('spin.jpg')});
   await page.waitForFunction(() => (window as any).__vr.session.showingRunner);
+  expect(errors).toEqual([]);
+});
+
+test('optional account saves progress and restores the local guest on sign-out and deletion', async ({ page }, info) => {
+  const calls: string[] = [];
+  page.on('request', req => { if (req.url().includes('/account/')) calls.push(req.url()); });
+  // An invite may select a game server, but account requests must use the configured one.
+  await boot(page, '/?server=http://127.0.0.1:14173');
+  await page.locator('.identity').click();
+  const panel = page.locator('.acct');
+  const button = (name: string) => panel.getByRole('button', { name, exact: true });
+  const player = page.getByLabel('Player name');
+  const guest = await player.inputValue();
+  const username = 'test_' + info.project.name + info.retry;
+  const password = 'only-for-tests';
+  const submit = async (label: string) => {
+    await button(label).click();
+    await panel.getByLabel('Username', { exact: true }).fill(username);
+    await panel.getByLabel('Password', { exact: true }).fill(password);
+    await button(label).click();
+  };
+  expect(calls).toEqual([]);
+  await submit('Create account');
+  await expect(panel).toContainText('Signed in as ' + username);
+  const saved = page.waitForResponse(r => r.url().endsWith('/account/data') &&
+    r.request().method() === 'PUT' && r.request().postDataJSON().save.name === 'Sky Runner');
+  await page.evaluate(() => (window as any).__vrShop.award(250));
+  await player.fill('Sky Runner');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  expect((await saved).ok()).toBe(true);
+  await page.reload();
+  await expect(page.locator('.acct-mark')).toBeVisible();
+  await page.locator('.identity').click();
+  await button('Sign out').click();
+  await expect(player).toHaveValue(guest);
+  await expect(page.locator('.chip .cr')).toHaveText('1,500');
+  await submit('Create account');
+  await expect(panel.getByRole('status')).toContainText('username is taken');
+  await button('Cancel').click();
+  await submit('Sign in');
+  await expect(player).toHaveValue('Sky Runner');
+  await expect(page.locator('.chip .cr')).toHaveText('1,750');
+  await button('Delete account').click();
+  await panel.getByLabel('Password', { exact: true }).fill(password);
+  await button('Delete for good').click();
+  await expect(button('Create account')).toBeVisible();
+  await expect(player).toHaveValue(guest);
+  await expect(page.locator('.chip .cr')).toHaveText('1,500');
+  expect(calls.every(url => url.startsWith('http://127.0.0.1:18787/account/'))).toBe(true);
+});
+
+test('guests keep playing if the server has accounts disabled', async ({ page }) => {
+  await page.route('**/account/status', route => route.fulfill({ json: { enabled: false } }));
+  const errors = await boot(page);
+  await page.locator('.identity').click();
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.locator('.acct')).toContainText('Accounts aren’t available here');
+  await page.getByRole('button', { name: 'Back' }).click();
+  await page.getByRole('button', { name: /Play/ }).click();
+  await expect(page.getByRole('button', { name: /Vs Bots/ })).toBeVisible();
   expect(errors).toEqual([]);
 });

@@ -46,4 +46,4 @@
 - **Brain:** perception (FOV + line of sight, "who shot me"), A* pathing with periodic replanning, stuck recovery, human-like aim (reaction time, turn-rate limit, tracking noise that grows with target speed and recoil), strafing, range-based weapon handling, and slide-ins with SMGs and shotguns.
 
 ## UI
-The UI is plain DOM + CSS over the canvas. Menus are rebuilt on navigation. The HUD is built once and updated through cached nodes. Settings persist in `localStorage`, and so do profile, stats, trial records and ghosts.
+The UI is plain DOM + CSS over the canvas. Menus are rebuilt on navigation. The HUD is built once and updated through cached nodes. Settings persist in `localStorage`, and so do profile, stats, trial records and ghosts. An optional account (`game/account.ts`) copies the wallet, profile, player name and loadout to the server's `/account/*` endpoints a few seconds after they change, and pulls them again on start and when the tab returns. Each save carries a revision number, so a device with stale progress loads the newer save instead of overwriting it.

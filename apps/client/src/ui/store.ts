@@ -62,7 +62,7 @@ export function itemArt(kind: ItemKind, id: string, cls = 'st-art', opts: ThumbO
     : h('i', { class: 'art-wait swatch', style: `background:${bg ?? '#42464d'}` });
   wrap.append(fallback);
   if (bg && (kind === 'finish' || kind === 'knife')) wrap.append(h('i', { class: 'art-chip', style: `background:${bg}`, title: 'Finish colours' }));
-  itemThumb(kind, id, opts)?.then(url => {
+  itemThumb(kind, id, opts, wrap)?.then(url => {
     const img = h('img', { class: 'art-img', src: url, alt: '', draggable: false });
     img.addEventListener('load', () => { wrap.classList.add('ready'); fallback.remove(); }, { once: true });
     wrap.prepend(img);
@@ -74,7 +74,7 @@ export function itemArt(kind: ItemKind, id: string, cls = 'st-art', opts: ThumbO
 export function crateArt(id: CrateId): HTMLElement {
   const pic = h('span', { class: 'crate-pic', innerHTML: crateSvg(id) });
   const closed = h('img', { class: 'ci-closed', alt: '', draggable: false }), open = h('img', { class: 'ci-open', alt: '', draggable: false });
-  Promise.all([crateThumb(id), crateThumb(id, true)]).then(([a, b]) => {
+  Promise.all([crateThumb(id, false, pic), crateThumb(id, true, pic)]).then(([a, b]) => {
     closed.src = a; open.src = b;
     closed.addEventListener('load', () => pic.classList.add('ready'), { once: true });
     pic.append(closed, open);

@@ -15,3 +15,6 @@ services:
         value: "22"
       - key: MAX_ROOMS
         value: "40"
+      # Player accounts need a database that survives restarts (Render's disk doesn't).
+      # Add DATABASE_URL (e.g. a free Neon Postgres) under Environment in the Render dashboard.
+      # Without it the server runs fine and accounts show as unavailable. See docs/DEPLOYMENT.md.

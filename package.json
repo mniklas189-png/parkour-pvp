@@ -4,7 +4,11 @@
   "version": "0.1.0",
   "description": "VECTOR RUSH — a movement-first browser FPS",
   "type": "module",
-  "workspaces": ["packages/shared", "apps/client", "apps/server"],
+  "workspaces": [
+    "packages/shared",
+    "apps/client",
+    "apps/server"
+  ],
   "scripts": {
     "dev": "npm run dev -w @vr/client",
     "dev:server": "npm run dev -w @vr/server",
@@ -22,6 +26,7 @@
   "devDependencies": {
     "@playwright/test": "^1.57.0",
     "@types/node": "^22.10.0",
+    "@types/pg": "^8.23.1",
     "@types/three": "^0.187.0",
     "@types/ws": "^8.5.13",
     "esbuild": "^0.25.0",

@@ -4,17 +4,21 @@ import {
   DUEL_MAPS, MAPS, World, navFor, Reader, decodeInputs, MSG_INPUT, ClientMsg, PROTOCOL_VERSION, sanitizeChat, makeRoomCode, sanitizeName, WEAPONS, WeaponId, DEFAULT_MATCH, TICK_RATE,
 } from '@vr/shared';
 import { Room, Client, sanitizeCfg, MAX_PLAYERS } from './room';
+import { accountRoutes } from './accounts';
+import { pickStore } from './store';
 
 /**
  * VECTOR RUSH authoritative game server.
  *  - GET /health        liveness probe
  *  - GET /rooms         public room list (server browser)
  *  - WS  /play          game connection
+ *  - /account/*         optional accounts (see accounts.ts)
  */
 const PORT = Number(process.env.PORT) || 8787;
 const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 40;
 const MAX_CLIENTS = Number(process.env.MAX_CLIENTS) || 300;
 const rooms = new Map<string, Room>();
+const accounts = accountRoutes(pickStore());
 let clientCount = 0;
 let nextDuel = 0;
 
@@ -42,6 +46,7 @@ function ensureDefaultRooms() {
 const server = http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Cache-Control', 'no-store');
+  if (accounts(req, res)) return;
   if (req.url === '/health') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok'); return; }
   if (req.url === '/rooms') {
     const list = [...rooms.values()].filter((r) => r.isPublic).map((r) => r.info());

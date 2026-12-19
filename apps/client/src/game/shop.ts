@@ -50,32 +50,46 @@ function resetLoadout(w: Wallet) {
   w.resetRefund = refund;
 }
 
+const fresh = (): Wallet => ({ credits: START_CREDITS, earned: 0, owned: [], fin: {}, blade: 'flux', skin: 'runner', wheel: [...defaultWheel],
+  ver: WALLET_VERSION, daily: { day: 0, streak: 0 }, opened: 0 });
+
+/** Check and migrate a saved wallet (from this device or from an account). */
+function normalize(parsed: any): Wallet {
+  const base = fresh();
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return base;
+  const saved: Wallet = { ...base, ...parsed, ver: Number(parsed.ver) || 1 };
+  if (!Array.isArray(saved.owned) || !Number.isFinite(saved.credits)) return base;
+  saved.owned = saved.owned.filter(k => typeof k === 'string');
+  if (!Number.isFinite(saved.earned)) saved.earned = 0;
+  if (!Number.isFinite(saved.opened)) saved.opened = 0;
+  if (!saved.fin || typeof saved.fin !== 'object') saved.fin = {};
+  if (!saved.daily || !Number.isFinite(saved.daily.day) || !Number.isFinite(saved.daily.streak)) saved.daily = base.daily;
+  if (saved.ver < WALLET_VERSION) {
+    resetLoadout(saved);
+    saved.ver = WALLET_VERSION;
+  }
+  if (!Array.isArray(saved.wheel) || saved.wheel.length !== WHEEL_SIZE || new Set(saved.wheel).size !== WHEEL_SIZE ||
+      !saved.wheel.every(id => EMOTES.some(e => e.id === id && (!e.price || saved.owned.includes('emote:' + id))))) saved.wheel = base.wheel;
+  const model = bladeModel(saved.blade);
+  saved.blade = model.price === 0 || saved.owned.includes(itemKey('blade', model.id)) ? model.id : 'flux';
+  if (typeof saved.skin !== 'string') saved.skin = 'runner';
+  return saved;
+}
+
 function load(): Wallet {
-  const base: Wallet = { credits: START_CREDITS, earned: 0, owned: [], fin: {}, blade: 'flux', skin: 'runner', wheel: [...defaultWheel],
-    ver: WALLET_VERSION, daily: { day: 0, streak: 0 }, opened: 0 };
   try {
     const raw = localStorage.getItem(KEY);
-    if (!raw) return base;
+    if (!raw) return fresh();
     const parsed = JSON.parse(raw);
-    const saved: Wallet = { ...base, ...parsed, ver: Number(parsed.ver) || 1 };
-    if (!Array.isArray(saved.owned) || !Number.isFinite(saved.credits)) return base;
-    if (!saved.daily || !Number.isFinite(saved.daily.day) || !Number.isFinite(saved.daily.streak)) saved.daily = base.daily;
-    if (saved.ver < WALLET_VERSION) {
-      resetLoadout(saved);
-      saved.ver = WALLET_VERSION;
-      // Persist right away so another open tab reads the migrated wallet instead of repeating it.
-      try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* */ }
-    }
-    if (!Array.isArray(saved.wheel) || saved.wheel.length !== WHEEL_SIZE || new Set(saved.wheel).size !== WHEEL_SIZE ||
-        !saved.wheel.every(id => EMOTES.some(e => e.id === id && (!e.price || saved.owned.includes('emote:' + id))))) saved.wheel = base.wheel;
-    const model = bladeModel(saved.blade);
-    saved.blade = model.price === 0 || saved.owned.includes(itemKey('blade', model.id)) ? model.id : 'flux';
+    const saved = normalize(parsed);
+    // Persist a migration right away so another open tab reads the migrated wallet instead of repeating it.
+    if ((Number(parsed?.ver) || 1) < WALLET_VERSION) try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch { /* */ }
     return saved;
-  } catch { return base; }
+  } catch { return fresh(); }
 }
 export const wallet: Wallet = load();
-const listeners = new Set<() => void>();
-export function onWallet(fn: () => void) { listeners.add(fn); return () => listeners.delete(fn); }
+const listeners = new Set<(external?: boolean) => void>();
+export function onWallet(fn: (external?: boolean) => void) { listeners.add(fn); return () => listeners.delete(fn); }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(wallet)); } catch { /* */ }
   for (const f of listeners) f();
@@ -195,7 +209,7 @@ export function equipEmote(id: string, slot: number) {
 if (typeof window !== 'undefined') window.addEventListener('storage', e => {
   if (e.key === KEY) {
     Object.assign(wallet, load());
-    for (const f of listeners) f();
+    for (const f of listeners) f(true);
   }
 });
 
@@ -208,6 +222,19 @@ export function equipBlade(id: string) { if (owns('blade', id)) { wallet.blade =
 export function equipSkin(id: string) { if (owns('skin', id)) { wallet.skin = id; save(); } }
 export const equippedFinish = (w: WeaponId): string => wallet.fin[w] ?? 'factory';
 export const cosmetics = (): Cosmetics => ({ blade: wallet.blade, skin: wallet.skin, fin: { ...wallet.fin } });
+
+/** Swap in another wallet (an account's, or the guest one when signing out). Null starts fresh. */
+export function replaceWallet(data: unknown) {
+  const next = normalize(data);
+  for (const k of Object.keys(wallet)) delete (wallet as unknown as Record<string, unknown>)[k];
+  Object.assign(wallet, next);
+  save();
+}
+/** A plain copy of the wallet for the cloud save. */
+export function walletData(): Record<string, unknown> {
+  const { resetRefund: _, ...rest } = wallet;
+  return JSON.parse(JSON.stringify(rest));
+}
 
 /** The reset notice is shown once. */
 export function clearResetNotice() { delete wallet.resetRefund; save(); }

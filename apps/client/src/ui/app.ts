@@ -27,6 +27,8 @@ import { emoteIcon } from './emoteIcons';
 import { wallet, ownedLoadout, equipBlade, equipEmote, onWallet, owns, buy, price, equipFinish, equipSkin, equippedFinish, weaponUnlocked, ItemKind, clearResetNotice } from '../game/shop';
 import { finishSwatch } from '../render/finish';
 import { storefront, openCrateOverlay, crateLabel, itemArt, StoreHooks } from './store';
+import { account } from '../game/account';
+import { accountPanel } from './accountPanel';
 
 const VERSION = '2.0.0';
 const RESULTS_DELAY_MS = 2000;
@@ -116,6 +118,14 @@ export class App {
     };
     checkLoadout();
     onSettings(checkLoadout);
+    account.onNotice = (msg) => {
+      this.toast(msg, 5000);
+      account.onProgressLoaded();
+    };
+    account.onProgressLoaded = () => {
+      const cur = this.stack.at(-1);
+      if (cur === this.mainMenu || cur === this.profileMenu || cur === this.catalogMenu || cur === this.shopMenu || cur === this.loadoutMenu) this.render();
+    };
     onWallet(() => {
       checkLoadout();
       const current = this.stack.at(-1);
@@ -376,7 +386,9 @@ export class App {
           icon(ICONS.credit), wallet.credits.toLocaleString(), h('small', null, 'CR')),
         h('button', { class: 'identity', onclick: () => this.go(this.profileMenu) },
           h('span', { class: 'portrait' }),
-          h('span', null, h('b', null, settings.playerName), h('small', null, 'LVL ' + lv.level,
+          h('span', null, h('b', null, settings.playerName,
+            account.signedIn && h('i', { class: 'acct-mark', title: `Signed in as ${account.name}`, 'aria-label': 'Signed in', innerHTML: ICONS.cloud })),
+            h('small', null, 'LVL ' + lv.level,
             h('i', { class: 'level-line', style: `--xp:${lv.progress * 100}%` }))))),
       h('div', { class: 'lobby-footer' },
         h('div', { class: 'menu-keys' }, IS_TOUCH ? 'TOUCH CONTROLS' : [
@@ -1052,7 +1064,9 @@ export class App {
     const lv = level(p.xp);
     const stat = (label: string, v: string) => h('div', { class: 'stat-c' }, h('label', null, label), h('b', null, v));
     const fav = Object.entries(p.weaponKills).sort((a, b) => b[1] - a[1])[0];
-    return this.sub('Profile', 'Main / Profile', this.nameEditor(),
+    return this.sub('Profile', 'Main / Profile',
+      accountPanel({ toast: (msg) => this.toast(msg, 4000), onSwapped: () => this.render() }),
+      this.nameEditor(),
       h('div', { class: 'lvl' }, h('span', { class: 'lvl-n' }, `LEVEL ${lv.level}`), h('div', { class: 'lvl-bar' }, h('i', { style: `width:${Math.round(lv.progress * 100)}%` })), h('span', { class: 'mono dim', style: 'font-size:11px' }, `${p.xp} XP`)),
       h('div', { class: 'h2' }, 'Career'),
       h('div', { class: 'stats' },

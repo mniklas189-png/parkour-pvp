@@ -7,7 +7,7 @@ const PORT = 18000 + Math.floor(Math.random() * 1000);
 let proc: ChildProcess;
 
 beforeAll(async () => {
-  proc = spawn(process.execPath, ['--import', 'tsx', 'apps/server/src/index.ts'], { env: { ...process.env, PORT: String(PORT), VR_TEST: '1' }, stdio: 'pipe' });
+  proc = spawn(process.execPath, ['--import', 'tsx', 'apps/server/src/index.ts'], { env: { ...process.env, PORT: String(PORT), VR_TEST: '1', DATABASE_URL: '', VR_DATA_DIR: '', RENDER: 'true' }, stdio: 'pipe' });
   for (let i = 0; i < 100; i++) {
     try { const r = await fetch(`http://localhost:${PORT}/health`); if (r.ok) return; } catch { /* */ }
     await new Promise((r) => setTimeout(r, 100));

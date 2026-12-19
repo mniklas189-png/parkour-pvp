@@ -21,3 +21,4 @@ export * from './net/protocol';
 export * from './cosmetics';
 export * from './crates';
 export * from './social';
+export * from './account';

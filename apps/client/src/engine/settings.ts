@@ -106,7 +106,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 const KEY = 'vr.settings.v1';
-type Listener = (s: Settings) => void;
+type Listener = (s: Settings, external?: boolean) => void;
 const listeners = new Set<Listener>();
 
 function deepMerge<T>(base: T, over: any): T {
@@ -144,7 +144,7 @@ if (!settings.playerName) {
 if (typeof window !== 'undefined') window.addEventListener('storage', e => {
   if (e.key !== KEY || !e.newValue) return;
   Object.assign(settings, load());
-  listeners.forEach(l => l(settings));
+  listeners.forEach(l => l(settings, true));
 });
 
 export function saveSettings() {
