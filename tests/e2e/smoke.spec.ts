@@ -499,7 +499,7 @@ test('shop hub: daily gift, crates, exclusives and the loadout reset', async ({ 
   await page.locator('[data-id=crate-supply]').click();
   await expect(page.locator('.crate-odds')).toContainText('LEGENDARY');
   await page.locator('[data-id=open-crate]').click();
-  await expect(page.locator('.crate-reveal')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.crate-reveal')).toBeVisible({ timeout: 15_000 });
   const won = await page.evaluate(() => { const w = (window as any).__vrShop.wallet; return [w.credits, w.opened, w.owned.length]; });
   expect(won[1]).toBe(1);
   expect(won[0]).toBeGreaterThanOrEqual(1600 - 450);

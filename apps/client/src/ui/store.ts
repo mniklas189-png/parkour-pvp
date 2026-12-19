@@ -1,6 +1,6 @@
 import {
   CATALOG, CRATES, CatalogItem, CrateDef, CrateId, FINISH_BY_ID, FLUX_SKINS, ItemKind, RARITIES, SKIN_BY_ID,
-  crateDef, crateItems, crateOdds,
+  crateDef, crateItems, crateOdds, rollCrate,
 } from '@vr/shared';
 import {
   buyOffer, claimDaily, dailyGift, equipBlade, equipFinish, equipSkin, offers, openCrate, owns, wallet, Offer, CrateResult,
@@ -265,7 +265,42 @@ export function storefront(hooks: StoreHooks): HTMLElement {
   return root;
 }
 
-/** Crate details, then the opening: shake, flash, and the prize card. */
+/** The opening reel: this many tiles, with the prize at REEL_WIN so a few more are still to come after it. */
+const REEL_TILES = 58, REEL_WIN = 51, REEL_MS = 6200;
+/** Stinger played when the reel lands, by the prize's rarity. */
+const STINGER: Record<string, string> = { common: 'reveal_rare', rare: 'reveal_rare', epic: 'reveal_epic', legendary: 'reveal_legendary' };
+const NOTE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 3v10.6A4 4 0 1 0 11 17V7.5h5V3z"/></svg>';
+
+/** Filler items for the reel, weighted by the crate's odds and drawn from at most `unique` different items (each needs a render). */
+function reelFillers(id: CrateId, count: number, unique = 12): CatalogItem[] {
+  const set: CatalogItem[] = [], out: CatalogItem[] = [];
+  for (let n = 0; out.length < count && n < count * 20; n++) {
+    const { item } = rollCrate(id, () => false);
+    if (!set.includes(item)) { if (set.length >= unique) continue; set.push(item); }
+    out.push(item);
+  }
+  while (out.length < count) out.push(set[out.length % Math.max(1, set.length)] ?? crateItems(id)[0]);
+  return out;
+}
+
+/** Start rendering the art for these items, in order, so the reel shows renders instead of placeholders. */
+function warmArt(items: CatalogItem[]) {
+  for (const i of new Set(items)) itemThumb(i.kind, i.id, { blade: wallet.blade })?.catch(() => {});
+}
+
+/** One reel tile: the item's art, a rarity glow and bar, and its name. */
+function reelTile(item: CatalogItem): HTMLElement {
+  const art = item.kind === 'emote' ? h('span', { class: 'art roll-art roll-emote', innerHTML: NOTE_SVG })
+    : itemArt(item.kind, item.id, 'roll-art', { blade: wallet.blade });
+  return h('div', { class: `roll-tile ${item.rarity}`, style: `--rar:${RARITY_COLOR[item.rarity]}` }, art,
+    h('div', { class: 'roll-cap' }, h('small', { class: 'mono' }, KIND_LABEL[item.kind]), h('b', null, item.name)));
+}
+
+/**
+ * Crate details, then the opening: the crate shakes and its latch pops, then a reel of items spins
+ * past a marker, ticking on every tile, and slows to land on the prize (decided before it starts),
+ * then the prize card.
+ */
 export function openCrateOverlay(id: CrateId, hooks: StoreHooks, refresh: () => void = () => {}) {
   document.querySelector('.crate-overlay')?.remove();
   const def = crateDef(id);
@@ -274,7 +309,15 @@ export function openCrateOverlay(id: CrateId, hooks: StoreHooks, refresh: () => 
   root.append(stage);
   hooks.mount().append(root);
   let busy = false;
+  /** Jumps a spinning reel to its end while one is running. */
+  let skipper: (() => void) | null = null;
+  /** Bumped by every opening, so timers and frames from an earlier one stop. */
+  let token = 0, raf = 0;
+  /** Filler items picked ahead of time, so their art can render before the reel needs it. */
+  let fillers: CatalogItem[] | null = null;
+  const warm = () => { fillers = reelFillers(id, REEL_TILES); warmArt(fillers); };
   const close = () => {
+    token++; cancelAnimationFrame(raf);
     window.removeEventListener('keydown', onKey, true);
     root.remove();
     refresh();
@@ -282,6 +325,11 @@ export function openCrateOverlay(id: CrateId, hooks: StoreHooks, refresh: () => 
   const onKey = (e: KeyboardEvent) => {
     // The menu may have been rebuilt underneath (which removes the overlay): stop listening.
     if (!root.isConnected) { window.removeEventListener('keydown', onKey, true); return; }
+    if (skipper && (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter')) {
+      e.stopImmediatePropagation(); e.preventDefault();
+      skipper();
+      return;
+    }
     if (e.code !== 'Escape') return;
     e.stopImmediatePropagation(); e.preventDefault();
     if (!busy) close();
@@ -311,9 +359,10 @@ export function openCrateOverlay(id: CrateId, hooks: StoreHooks, refresh: () => 
         h('div', { class: 'row' }, open, h('button', { class: 'btn', 'data-id': 'crate-close', onclick: close }, 'Close'))));
     hooks.sounds(stage);
     hooks.focus(can ? open : stage.querySelector<HTMLElement>('[data-id=crate-close]')!);
+    if (can) warm();
   };
 
-  const reveal = (res: CrateResult) => {
+  const reveal = (res: CrateResult, fromReel = false) => {
     const { item } = res, color = RARITY_COLOR[item.rarity];
     clear(stage);
     const can = wallet.credits >= def.cost;
@@ -331,9 +380,11 @@ export function openCrateOverlay(id: CrateId, hooks: StoreHooks, refresh: () => 
           h('button', { class: 'btn', 'data-id': 'view-item', onclick: () => { close(); hooks.catalog(item.kind, item.id); } }, res.duplicate ? 'View in catalog' : 'Equip in catalog'),
           h('button', { class: 'btn', 'data-id': 'crate-done', onclick: close }, 'Done')))));
     hooks.sounds(stage);
-    audio.play('kill', .9, item.rarity === 'legendary' ? .8 : 1.1, 'ui');
+    // The reel already played the stinger when it landed.
+    if (!fromReel) audio.play(STINGER[item.rarity], 1, 1, 'ui');
     hooks.changed();
     hooks.focus(stage.querySelector<HTMLElement>('[data-id=crate-done]')!);
+    if (can) warm();
   };
 
   function run() {
@@ -341,20 +392,109 @@ export function openCrateOverlay(id: CrateId, hooks: StoreHooks, refresh: () => 
     const res = openCrate(id);
     if (!res) { hooks.toast('Not enough credits'); return; }
     busy = true;
+    const my = ++token;
+    cancelAnimationFrame(raf);
+    const alive = () => my === token && root.isConnected;
+    const later = (ms: number, fn: () => void) => setTimeout(() => { if (alive()) fn(); }, ms);
     clear(stage);
-    const art = h('div', { class: 'crate-art big' }, crateArt(id));
+    if (settings.reduceMotion) { busy = false; reveal(res); return; }
+
+    // Lay out the reel now: the prize, maybe a better item just past it, and fillers. Its art renders first.
+    const { item } = res;
+    const tiles = (fillers ?? reelFillers(id, REEL_TILES)).slice(0, REEL_TILES);
+    fillers = null;
+    tiles[REEL_WIN] = item;
+    const better = crateItems(id).filter(i => RARITIES.indexOf(i.rarity) > RARITIES.indexOf(item.rarity));
+    if (better.length && Math.random() < .45) tiles[REEL_WIN + 1] = better[Math.floor(Math.random() * better.length)];
+    warmArt([item, tiles[REEL_WIN + 1], ...tiles]);
+
+    // 1. The crate rattles, the latch pops and light bursts out.
+    const art = h('div', { class: 'crate-art big shake quick' }, crateArt(id));
     stage.append(h('div', { class: 'crate-opening' }, h('div', { class: 'crate-glow strong' }), art));
-    const quick = settings.reduceMotion;
-    audio.play('switch', 1, .7, 'ui');
-    if (quick) { busy = false; reveal(res); return; }
-    art.classList.add('shake');
-    setTimeout(() => {
-      // Swap to the open crate (or swing the drawn lid if the render is not ready) and flash.
+    later(560, () => {
       const pic = art.querySelector('.crate-pic');
       pic?.classList.add('open'); pic?.querySelector('.crate-svg')?.classList.add('open');
-      art.classList.add('burst'); audio.play('kill', .5, 1.6, 'ui');
-    }, 950);
-    setTimeout(() => { busy = false; reveal(res); }, 1500);
+      art.classList.add('burst');
+      audio.play('crate_unlock', 1, 1, 'ui');
+    });
+    later(900, () => art.classList.add('away'));
+    later(1180, () => spin(tiles, res, alive, later));
+  }
+
+  /** 2. The reel spins and slows onto the prize at REEL_WIN, landing a little off centre like a real reel. */
+  function spin(tiles: CatalogItem[], res: CrateResult, alive: () => boolean, later: (ms: number, fn: () => void) => void) {
+    const { item } = res;
+    const strip = h('div', { class: 'roll-strip' }, ...tiles.map(reelTile));
+    const view = h('div', { class: 'roll-window' }, strip, h('div', { class: 'roll-marker' }, h('i'), h('i')));
+    const skip = h('button', { class: 'btn small', 'data-id': 'crate-skip' }, 'Skip');
+    const roll = h('div', { class: 'crate-roll', style: `--hot:${RARITY_COLOR[tiles[0].rarity]}` },
+      h('div', { class: 'roll-head mono' }, h('b', null, def.name.toUpperCase()), ' · UNLOCKING'), view, h('div', { class: 'roll-foot' }, skip));
+    clear(stage);
+    stage.append(roll);
+    hooks.sounds(roll);
+    hooks.focus(skip);
+    audio.play('emote_whoosh', .45, 1.25, 'ui');
+
+    const els = Array.from(strip.children) as HTMLElement[];
+    const tileW = els[0].offsetWidth, step = els[1].offsetLeft - els[0].offsetLeft, mid = view.clientWidth / 2;
+    const jitter = (Math.random() * 2 - 1) * tileW * .36;
+    const x0 = view.clientWidth * .12, x1 = mid - (REEL_WIN * step + tileW / 2 + jitter);
+    const blurOk = settings.quality !== 'low';
+    let t0 = performance.now(), last = -1, lastTick = 0, blur = -1, done = false;
+    const at = (x: number) => { strip.style.transform = `translate3d(${x.toFixed(1)}px,0,0)`; };
+    at(x0);
+
+    skipper = () => { t0 = -1e9; };
+    skip.addEventListener('click', () => skipper?.());
+    view.addEventListener('click', () => skipper?.());
+
+    const frame = (now: number) => {
+      if (!alive()) return;
+      const t = Math.min(1, (now - t0) / REEL_MS), skipped = t0 < 0;
+      // Quartic ease-out: very fast at first, then a long crawl onto the prize.
+      const x = x0 + (x1 - x0) * (1 - (1 - t) ** 4), idx = Math.floor((mid - x) / step);
+      at(x);
+      // Motion blur while it races (in tiles per second), in half-pixel steps so it rarely re-rasterizes.
+      const speed = Math.abs(x1 - x0) * 4 * (1 - t) ** 3 / (REEL_MS / 1000) / step;
+      const b = blurOk && !skipped ? Math.min(2.5, Math.floor(speed / 6) * .5) : 0;
+      if (b !== blur) { blur = b; strip.style.filter = b ? `blur(${b}px)` : ''; }
+      if (idx !== last) {
+        els[last]?.classList.remove('hot');
+        els[idx]?.classList.add('hot');
+        // One tick per frame at most, so a slow frame that skips several tiles does not stutter.
+        if (last >= 0 && !skipped && now - lastTick > 26) { audio.play('crate_tick', .6, .97 + Math.random() * .06, 'ui'); lastTick = now; }
+        last = idx;
+        roll.style.setProperty('--hot', RARITY_COLOR[tiles[idx]?.rarity ?? 'common']);
+      }
+      if (t < 1) { raf = requestAnimationFrame(frame); return; }
+      if (!done) { done = true; land(); }
+    };
+    raf = requestAnimationFrame(frame);
+
+    // 3. Landed: the prize lights up in its rarity, the rest dims, then the prize card.
+    const land = () => {
+      skipper = null;
+      skip.disabled = true; skip.classList.add('disabled');
+      strip.style.filter = '';
+      els.forEach(e => e.classList.remove('hot'));
+      els[REEL_WIN].classList.add('win');
+      roll.classList.add('landed', item.rarity);
+      roll.style.setProperty('--hot', RARITY_COLOR[item.rarity]);
+      audio.play(STINGER[item.rarity], 1, 1, 'ui');
+      if (item.rarity === 'epic' || item.rarity === 'legendary') {
+        const n = item.rarity === 'legendary' ? 36 : 18;
+        roll.append(h('div', { class: 'roll-sparks', style: `--rar:${RARITY_COLOR[item.rarity]}` }, ...Array.from({ length: n }, () => {
+          const a = Math.random() * Math.PI * 2, d = 110 + Math.random() * 280;
+          return h('i', { style: `--dx:${(Math.cos(a) * d).toFixed(0)}px;--dy:${(Math.sin(a) * d * .55).toFixed(0)}px;animation-delay:${(Math.random() * .12).toFixed(2)}s` });
+        })));
+      }
+      later(260, () => {
+        // Settle onto the middle of the prize.
+        strip.style.transition = 'transform .5s cubic-bezier(.3, .8, .3, 1)';
+        at(x1 + jitter);
+      });
+      later(item.rarity === 'legendary' ? 1500 : item.rarity === 'epic' ? 1200 : 1000, () => { busy = false; reveal(res, true); });
+    };
   }
 
   details();

@@ -1,9 +1,10 @@
 """Rebuild apps/client/public/sfx/*.mp3 from the downloaded source recordings.
 
-Usage: python build_sfx.py <source-dir> <out-dir>
-Needs numpy and ffmpeg. Sources are the original files from Pixabay / Mixkit / Freesound
+Usage: python build_sfx.py <source-dir> <out-dir> [cue ...]
+Needs numpy and ffmpeg. Sources are the original files from Pixabay / Mixkit / Freesound / Kenney
 (see apps/client/public/sfx/CREDITS.md for ids and licences), named as the sfx-sources
-skill downloads them (e.g. px_352466_Gunshot.mp3).
+skill downloads them (e.g. px_352466_Gunshot.mp3). Name cues after the directories to rebuild only
+those (their sources are then the only ones needed).
 
 Each cue: cut from `at` (then snapped to the first transient), keep at most `dur` seconds,
 short fade-in, fade-out over the last `fade` seconds, peak-normalise to `peak` dBFS, mono 44.1 kHz MP3.
@@ -15,6 +16,7 @@ import numpy as np
 
 SR = 44100
 SRC, OUT = sys.argv[1], sys.argv[2]
+ONLY = set(sys.argv[3:])
 
 # id: (source prefix, at, dur, peak dBFS, fade-out s[, snap to transient])
 CUES = {
@@ -78,10 +80,16 @@ CUES = {
     'emote_chime':   ('mk_600', 0, 1.6, -7, .7),
     'emote_shimmer': ('mk_871', 0, 1.0, -7, .4),
     'emote_catch':   ('mk_2167', 0, .12, -7, .05),
+    # ---- crate opening: a click per item passing the marker, the latch, and a stinger per rarity
+    'crate_tick':    ('kn_uiaudio-click2', 0, .05, -12, .02),
+    'crate_unlock':  ('px_183945', 0, .5, -5, .15),
+    'reveal_rare':   ('mk_254', 0, 1.25, -6, .5),
+    'reveal_epic':   ('mk_2068', 0, 1.2, -5, .5),
 }
 # id: (peak dBFS, [cue spec with the layer's peak relative to the others, ...]) — real recordings mixed together
 LAYERED = {
     'djump': (-6, [('px_382724', 0, .42, 0, .18), ('fs_138477', 0, .15, -6, .06)]),  # whoosh + air-burst puff
+    'reveal_legendary': (-4, [('mk_2067', 0, 1.6, 0, .6), ('mk_2782', 0, 1.6, -7, .9)]),  # bling + distant impact
 }
 # id: (source prefix, start s, end s, integrated loudness LUFS) — stereo music, looped by the engine
 MUSIC = {
@@ -153,13 +161,18 @@ def music(name, prefix, start, end, lufs):
                     '-ar', str(SR), '-ac', '2', '-c:a', 'libmp3lame', '-b:a', '112k', os.path.join(OUT, name + '.mp3')], check=True)
 
 
+def wanted(table):
+    return {k: v for k, v in table.items() if not ONLY or k in ONLY}
+
+
 os.makedirs(OUT, exist_ok=True)
-for name, spec in CUES.items():
-    write(name, cue(*spec))
-for name, spec in LOOPS.items():
-    write(name, loop(*spec))
-for name, (peak, layers) in LAYERED.items():
-    write(name, layered(peak, layers))
-for name, spec in MUSIC.items():
-    music(name, *spec)
-print(f'wrote {len(CUES) + len(LOOPS) + len(LAYERED) + len(MUSIC)} files to {OUT}')
+built = 0
+for name, spec in wanted(CUES).items():
+    write(name, cue(*spec)); built += 1
+for name, spec in wanted(LOOPS).items():
+    write(name, loop(*spec)); built += 1
+for name, (peak, layers) in wanted(LAYERED).items():
+    write(name, layered(peak, layers)); built += 1
+for name, spec in wanted(MUSIC).items():
+    music(name, *spec); built += 1
+print(f'wrote {built} files to {OUT}')

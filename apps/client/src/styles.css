@@ -1038,7 +1038,7 @@ input[type=text]:focus { border-color: var(--blue); }
 .store-tabs button.on { color: #ffd36a; border-bottom-color: #ffd36a; }
 
 /* crate overlay */
-.crate-overlay { position: fixed; inset: 0; z-index: 70; display: flex; overflow-y: auto; background: radial-gradient(ellipse at 50% 38%, color-mix(in srgb, var(--crate) 30%, #0b1020), #04060d 78%); animation: screenIn .2s var(--ease); }
+.crate-overlay { position: fixed; inset: 0; z-index: 70; display: flex; overflow-x: hidden; overflow-y: auto; background: radial-gradient(ellipse at 50% 38%, color-mix(in srgb, var(--crate) 30%, #0b1020), #04060d 78%); animation: screenIn .2s var(--ease); }
 .crate-stage { margin: auto; width: min(1020px, 94vw); display: grid; grid-template-columns: minmax(260px, 1fr) minmax(300px, 1.1fr); gap: 30px; align-items: center; }
 .crate-hero, .crate-opening { position: relative; display: grid; place-items: center; min-height: 300px; }
 .crate-opening { grid-column: 1 / -1; min-height: 420px; }
@@ -1082,6 +1082,53 @@ input[type=text]:focus { border-color: var(--blue); }
 .prize-note { font-size: 12px; letter-spacing: .14em; color: #ffd36a; }
 .prize .row { margin-top: 12px; flex-wrap: wrap; justify-content: center; }
 
+/* crate opening: the crate pops, then a reel of items races past a marker and slows onto the prize */
+.crate-art.shake.quick { animation-duration: .58s; animation-fill-mode: forwards; }
+.crate-art.away { animation: crateAway .32s ease-in forwards; }
+@keyframes crateAway { from { transform: scale(1.12); opacity: 1; } to { transform: translateY(-24px) scale(1.7); opacity: 0; filter: brightness(2.2); } }
+.crate-stage:has(> .crate-roll) { width: min(1240px, 100%); }
+.crate-roll { --tile: 178px; grid-column: 1 / -1; position: relative; display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 30px 0; animation: rollIn .42s cubic-bezier(.2, 1.2, .3, 1); }
+@keyframes rollIn { from { transform: scaleX(.2) scaleY(.6); opacity: 0; filter: brightness(3); } to { transform: none; opacity: 1; } }
+/* backlight in the colour of whatever is under the marker */
+.crate-roll::before { content: ''; position: absolute; left: 50%; top: 50%; width: min(900px, 100%); height: min(460px, 92vh); transform: translate(-50%, -50%); background: radial-gradient(ellipse, color-mix(in srgb, var(--hot) 38%, transparent), transparent 68%); transition: background .15s; pointer-events: none; }
+.roll-head { position: relative; font-size: 11px; letter-spacing: .24em; color: var(--dim); }
+.roll-head b { color: var(--crate); font-weight: 700; }
+.roll-window { position: relative; width: 100%; height: calc(var(--tile) * .9 + 14px); overflow: hidden; cursor: pointer; background: linear-gradient(180deg, #0c1224e6, #05080fee); border-block: 1px solid #ffffff1c; box-shadow: inset 0 10px 24px #000a, inset 0 -10px 24px #000a; -webkit-mask: linear-gradient(90deg, transparent, #000 13%, #000 87%, transparent); mask: linear-gradient(90deg, transparent, #000 13%, #000 87%, transparent); }
+.roll-strip { position: absolute; left: 0; top: 7px; bottom: 7px; display: flex; gap: 6px; will-change: transform; }
+.roll-tile { position: relative; flex: none; width: var(--tile); display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden; background: radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--rar) 34%, transparent), transparent 72%), linear-gradient(180deg, #1b2440, #0d1222); border-bottom: 4px solid var(--rar); transition: filter .25s, opacity .35s; }
+.roll-tile::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, color-mix(in srgb, var(--rar) 30%, transparent), transparent 46%); pointer-events: none; }
+.roll-tile.legendary { background: radial-gradient(ellipse at 50% 42%, color-mix(in srgb, var(--rar) 50%, transparent), transparent 72%), repeating-conic-gradient(from 0deg at 50% 45%, #ffd36a14 0 8deg, transparent 8deg 20deg), linear-gradient(180deg, #2a2316, #130f0a); }
+.roll-art { width: 100%; height: 100%; padding: 8px 12px 0; }
+.roll-art > img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 6px 6px #000a); }
+.roll-art .art-chip { display: none; }
+.roll-emote { color: var(--rar); }
+.roll-emote svg { width: 44%; height: 44%; filter: drop-shadow(0 0 10px var(--rar)); }
+.roll-cap { position: relative; z-index: 1; padding: 2px 9px 6px; text-align: left; min-width: 0; }
+.roll-cap small { display: block; font-size: 8px; letter-spacing: .16em; color: var(--rar); }
+.roll-cap b { display: block; font-size: 15px; font-weight: 700; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roll-tile.hot { filter: brightness(1.3); }
+.roll-marker { position: absolute; left: 50%; top: 0; bottom: 0; z-index: 2; width: 3px; transform: translateX(-50%); background: #ffd34a; box-shadow: 0 0 12px #ffd34a, 0 0 3px #fff; pointer-events: none; }
+.roll-marker i { position: absolute; left: 50%; width: 0; height: 0; margin-left: -10px; border: 10px solid transparent; }
+.roll-marker i:first-child { top: -1px; border-top-color: #ffd34a; }
+.roll-marker i:last-child { bottom: -1px; border-bottom-color: #ffd34a; }
+.roll-foot { position: relative; min-height: 34px; }
+/* landed: the prize lifts and glows in its rarity, everything else fades */
+.crate-roll.landed .roll-tile:not(.win) { opacity: .28; filter: saturate(.3); }
+.crate-roll.landed .roll-foot { visibility: hidden; }
+.roll-tile.win { z-index: 1; box-shadow: inset 0 0 0 2px var(--rar), 0 0 34px var(--rar); animation: winPop .55s cubic-bezier(.2, 1.7, .4, 1) forwards; }
+.roll-tile.win::before { content: ''; position: absolute; inset: 0; z-index: 2; background: linear-gradient(105deg, transparent 30%, #ffffff70 48%, transparent 66%); transform: translateX(-120%); animation: winShine .8s .15s ease-out forwards; pointer-events: none; }
+@keyframes winPop { 0% { transform: scale(1); filter: brightness(2.4); } 100% { transform: scale(1.06); filter: brightness(1.15); } }
+@keyframes winShine { to { transform: translateX(120%); } }
+.crate-roll.landed::after { content: ''; position: absolute; left: 50%; top: 50%; width: 100%; height: 130%; transform: translate(-50%, -50%); background: radial-gradient(ellipse, color-mix(in srgb, var(--hot) 70%, #fff) 0, color-mix(in srgb, var(--hot) 40%, transparent) 18%, transparent 52%); animation: landFlash .7s ease-out forwards; pointer-events: none; mix-blend-mode: screen; }
+@keyframes landFlash { from { opacity: 1; transform: translate(-50%, -50%) scale(.4); } to { opacity: 0; transform: translate(-50%, -50%) scale(1.1); } }
+.crate-roll.landed.epic, .crate-roll.landed.legendary { animation: rollKick .45s ease-out; }
+.crate-roll.landed.legendary { animation: rollKick .6s ease-out; }
+@keyframes rollKick { 15% { transform: translate(-7px, 3px) scale(1.01); } 35% { transform: translate(6px, -4px); } 55% { transform: translate(-4px, 2px); } 75% { transform: translate(2px, -1px); } }
+/* gold sparks fountain out of a legendary */
+.roll-sparks { position: absolute; left: 50%; top: 50%; width: 0; height: 0; z-index: 3; pointer-events: none; }
+.roll-sparks i { position: absolute; width: 6px; height: 6px; border-radius: 50%; background: var(--rar); box-shadow: 0 0 10px var(--rar), 0 0 2px #fff; animation: spark 1.1s cubic-bezier(.15, .7, .3, 1) forwards; }
+@keyframes spark { from { transform: translate(0, 0) scale(1.4); opacity: 1; } to { transform: translate(var(--dx), var(--dy)) scale(.2); opacity: 0; } }
+
 /* catalog extras */
 .wd-note { margin-top: 10px; padding: 6px 10px; font-size: 11px; letter-spacing: .14em; color: #ffb338; border: 1px dashed #ffb33877; background: #ffb33814; }
 .shop .blade-card.owned .wc-eq { color: var(--blue); }
@@ -1115,8 +1162,15 @@ input[type=text]:focus { border-color: var(--blue); }
   .st-cat-foot b { display: none; }
   .loadout-sum > span { display: none; }
 }
+@media (max-width: 740px) {
+  .crate-roll { --tile: 132px; padding: 16px 0; }
+  .roll-cap b { font-size: 12px; }
+}
+@media (max-height: 520px) {
+  .crate-roll { --tile: 118px; gap: 8px; padding: 6px 0; }
+}
 @media (prefers-reduced-motion: reduce) {
-  .st-gift-art, .crate-glow, .crate-flash, .crate-art.shake, .st-streak i.next { animation: none; }
+  .st-gift-art, .crate-glow, .crate-flash, .crate-art.shake, .st-streak i.next, .crate-roll, .roll-tile.win, .roll-tile.win::before, .crate-roll.landed::after { animation: none; }
 }
 
 /* short landscape screens (phones): shrink the shelf and let the page scroll if it still does not fit */

@@ -21,6 +21,7 @@ const SFX_FILES: SfxId[] = [
   'hit', 'hit_head', 'kill', 'hurt', 'impact',
   'ui_hover', 'ui_click', 'count_5', 'count_4', 'count_3', 'count_2', 'count_1', 'launch', 'cp', 'spawn',
   'emote_whoosh', 'emote_charge', 'emote_boom', 'emote_pop', 'emote_beat', 'emote_chime', 'emote_shimmer', 'emote_catch',
+  'crate_tick', 'crate_unlock', 'reveal_rare', 'reveal_epic', 'reveal_legendary',
 ];
 /** Loop files hold one period plus this much overlap, so looping skips any MP3 encoder padding. */
 const LOOP_PAD = 0.25, LOOP_START = 0.1;

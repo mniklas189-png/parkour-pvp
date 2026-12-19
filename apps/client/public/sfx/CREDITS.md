@@ -5,7 +5,7 @@ had their tails capped and faded, were peak-normalised per cue and converted to 
 `tools/sfx/build_sfx.py`; the two loops were made seamless with a crossfade. No attribution is required by any
 of these licences; it is listed here for reference.
 
-Licences: **Pixabay** = Pixabay Content License · **Mixkit** = Mixkit Sound Effects Free License · **CC0** = Creative Commons 0 (public domain, Freesound).
+Licences: **Pixabay** = Pixabay Content License · **Mixkit** = Mixkit Sound Effects Free License · **CC0** = Creative Commons 0 (public domain, Freesound and Kenney).
 
 | File | Source | Licence |
 |---|---|---|
@@ -57,6 +57,11 @@ Licences: **Pixabay** = Pixabay Content License · **Mixkit** = Mixkit Sound Eff
 | emote_chime.mp3 | "Achievement bell" — Mixkit #600 | Mixkit |
 | emote_shimmer.mp3 | "Fairy magic sparkle" — Mixkit #871 | Mixkit |
 | emote_catch.mp3 | "Short slap or clap" — Mixkit #2167 | Mixkit |
+| crate_tick.mp3 | "click2" from the "UI Audio" pack — Kenney (kenney.nl/assets/ui-audio) | CC0 |
+| crate_unlock.mp3 | "Wooden Trunk Latch 2" — Pixabay #183945 | Pixabay |
+| reveal_rare.mp3 | "Unlock new item game notification" — Mixkit #254 | Mixkit |
+| reveal_epic.mp3 | "Achievement completed" — Mixkit #2068 | Mixkit |
+| reveal_legendary.mp3 | "Casino bling achievement" — Mixkit #2067, layered with "Epic impact afar explosion" — Mixkit #2782 | Mixkit |
 
 ## Music
 
