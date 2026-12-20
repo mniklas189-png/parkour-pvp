@@ -5,7 +5,8 @@ import { WEAPONS, WeaponId } from './weapons/defs';
  * Shop catalogue and crate rules (pure data, no randomness unless a roll function is called).
  * Everything that can be owned is a CatalogItem; crates draw from the same list the Catalog shows.
  */
-export type ItemKind = 'weapon' | 'finish' | 'skin' | 'emote' | 'knife' | 'blade';
+export type ArtKind = 'portrait' | 'background';
+export type ItemKind = ArtKind | 'weapon' | 'finish' | 'skin' | 'emote' | 'knife' | 'blade';
 
 export interface CatalogItem {
   kind: ItemKind;
@@ -25,8 +26,29 @@ export function weaponRarity(id: WeaponId): Rarity {
   return price < 700 ? 'common' : price < 1000 ? 'rare' : price < 1500 ? 'epic' : 'legendary';
 }
 
+// A portrait is independent of the playable skin with the same name.
+export const PROFILE_ART: Record<ArtKind, CatalogItem[]> = {
+  portrait: [
+    ...['ash', 'nightfall', 'regent', 'warden', 'oni', 'voltage', 'phantom', 'tundra'].map((id): CatalogItem =>
+      ({ kind: 'portrait', id, name: SKINS.find(s => s.id === id)!.name, price: 0, rarity: 'common' })),
+    { kind: 'portrait', id: 'scout', name: 'Scout', price: 500, rarity: 'rare', crate: 'supply' },
+    { kind: 'portrait', id: 'cinder', name: 'Cinder', price: 900, rarity: 'epic', crate: 'prime' },
+    { kind: 'portrait', id: 'specter', name: 'Specter', price: 900, rarity: 'epic', crate: 'prime' },
+    { kind: 'portrait', id: 'valkyrie', name: 'Valkyrie', price: 1500, rarity: 'legendary', crate: 'apex' },
+  ],
+  background: [
+    { kind: 'background', id: 'afterglow', name: 'Blue Hour', price: 0, rarity: 'common' },
+    { kind: 'background', id: 'urban', name: 'Meridian', price: 0, rarity: 'common' },
+    { kind: 'background', id: 'riptide', name: 'Riptide', price: 500, rarity: 'rare', crate: 'supply' },
+    { kind: 'background', id: 'solstice', name: 'Solstice', price: 500, rarity: 'rare', crate: 'supply' },
+    { kind: 'background', id: 'sundial', name: 'Sundial', price: 900, rarity: 'epic', crate: 'prime' },
+    { kind: 'background', id: 'orbit', name: 'Event Horizon', price: 1500, rarity: 'legendary', crate: 'apex' },
+  ],
+};
+
 /** Every item that costs something or comes from a crate. Starter items are not listed. */
 export const CATALOG: CatalogItem[] = [
+  ...Object.values(PROFILE_ART).flat().filter(i => i.crate),
   ...(Object.keys(WEAPON_PRICES) as WeaponId[]).map((id): CatalogItem =>
     ({ kind: 'weapon', id, name: WEAPONS[id].name, rarity: weaponRarity(id), price: WEAPON_PRICES[id]! })),
   ...FINISHES.filter(f => f.price > 0 || f.crate).map((f): CatalogItem =>
@@ -59,7 +81,7 @@ export interface CrateDef {
 
 export const CRATES: CrateDef[] = [
   { id: 'supply', name: 'Supply Crate', cost: 450, color: '#c4864a', exclusiveOnly: false,
-    blurb: 'Guns, finishes, characters and knives. Most are common or rare, and a few are exclusive to crates.',
+    blurb: 'Guns, finishes, characters, knives, profile pictures and lobby backgrounds.',
     odds: { common: 55, rare: 32, epic: 11, legendary: 2 } },
   { id: 'prime', name: 'Prime Crate', cost: 1100, color: '#5aa8ff', exclusiveOnly: false,
     blurb: 'Rare or better every time. Holds Prime exclusives you cannot buy.',
@@ -75,7 +97,7 @@ const TIER: Record<CrateId, number> = { supply: 0, prime: 1, apex: 2 };
 /** Items a crate can hand out. */
 export function crateItems(id: CrateId): CatalogItem[] {
   const def = crateDef(id), tier = TIER[id];
-  return CATALOG.filter(i => def.exclusiveOnly ? !!i.crate : !i.crate || TIER[i.crate] <= tier);
+  return CATALOG.filter(i => def.odds[i.rarity] > 0 && (def.exclusiveOnly ? !!i.crate : !i.crate || TIER[i.crate] <= tier));
 }
 
 /** Credits returned when a crate drops something already owned. */

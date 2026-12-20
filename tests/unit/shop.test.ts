@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  CATALOG, CRATES, DUPLICATE_REFUND, RARITIES, WEAPON_PRICES, crateItems, crateOdds, crateOnly, itemKey, rollCrate,
+  PROFILE_ART, CATALOG, CRATES, DUPLICATE_REFUND, RARITIES, WEAPON_PRICES, crateItems, crateOdds, crateOnly, itemKey, rollCrate,
   FINISHES, SKINS, FLUX_SKINS, BLADE_MODELS, sanitizeCosmetics,
 } from '@vr/shared';
 
@@ -117,6 +117,37 @@ describe('wallet', () => {
     expect(shop.wallet.credits).toBe(1e6);
     shop.equipSkin('regent');
     expect(shop.wallet.skin).toBe('runner');
+  });
+
+  it('keeps starter art free and grants each locked choice through its advertised crate', async () => {
+    const { shop } = await loadShop();
+    const { profile, replaceProfile, selectArt } = await import('../../apps/client/src/game/profile');
+    shop.wallet.credits = 100000;
+    for (const kind of ['portrait', 'background'] as const) {
+      expect(shop.owns(kind, 'missing')).toBe(false);
+      for (const item of PROFILE_ART[kind]) {
+        const { id, crate, rarity } = item;
+        if (crate) {
+          expect(selectArt(kind, id)).toBe(false);
+          replaceProfile({ [kind]: id, lobbySlot: 2 });
+          expect(profile[kind]).toBe(PROFILE_ART[kind][0].id);
+          expect(profile.lobbySlot).toBe(0);
+          const bucket = crateItems(crate).filter(i => i.rarity === rarity);
+          const odds = crateOdds(crate);
+          const start = odds.slice(0, odds.findIndex(([r]) => r === rarity)).reduce((n, [, pct]) => n + pct, 0);
+          const random = vi.spyOn(Math, 'random').mockReturnValueOnce((start + 0.5) / 100)
+            .mockReturnValueOnce((bucket.findIndex(i => i.kind === kind && i.id === id) + 0.5) / bucket.length);
+          try {
+            expect(shop.openCrate(crate)?.item).toEqual(item);
+          } finally { random.mockRestore(); }
+          if (kind === 'portrait') expect(shop.owns('skin', id)).toBe(false);
+        }
+        expect(selectArt(kind, id)).toBe(true);
+        replaceProfile({ ...profile, lobbySlot: 1 });
+        expect(profile[kind]).toBe(id);
+        expect(profile.lobbySlot).toBe(1);
+      }
+    }
   });
 
   it('pays for a crate, grants a new item and counts it', async () => {

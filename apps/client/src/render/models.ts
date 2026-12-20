@@ -70,26 +70,31 @@ export function weaponIfReady(id: WeaponId): THREE.Group | null {
 }
 
 /** Third-person LOD (decimated in Blender, weapon only) for other players' avatars. */
-const tpCache = new Map<WeaponId, THREE.Group | 'loading'>();
+const tpReady = new Map<WeaponId, THREE.Group>();
+const tpLoading = new Map<WeaponId, Promise<THREE.Group>>();
+export function loadTpWeapon(id: WeaponId): Promise<THREE.Group> {
+  const ready = tpReady.get(id);
+  if (ready) return Promise.resolve(ready);
+  const pending = tpLoading.get(id);
+  if (pending) return pending;
+  const load = isVariant(id) ? loadTpWeapon(baseRig(id)).then(base => variantModel(id, base))
+    : id === 'knife' ? Promise.resolve(fluxKnife(false))
+    : getLoader().loadAsync(`${BASE}models/weapons/${id}_tp.glb`).then(g => {
+      g.scene.traverse(o => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+      return g.scene;
+    });
+  const result = load.then(model => {
+    tpReady.set(id, model);
+    return model;
+  }).finally(() => tpLoading.delete(id));
+  tpLoading.set(id, result);
+  return result;
+}
+
 export function tpWeaponIfReady(id: WeaponId): THREE.Group | null {
-  const c = tpCache.get(id);
-  if (c && c !== 'loading') return c;
-  if (!c) {
-    if (isVariant(id)) {
-      const base = tpWeaponIfReady(baseRig(id));
-      if (!base) return null;
-      const model = variantModel(id,base);
-      tpCache.set(id,model);
-      return model;
-    }
-    if (id === 'knife') { const model = fluxKnife(false); tpCache.set(id, model); return model; }
-    tpCache.set(id, 'loading');
-    getLoader().loadAsync(`${BASE}models/weapons/${id}_tp.glb`).then((g) => {
-      g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { m.castShadow = true; } });
-      tpCache.set(id, g.scene);
-    }).catch(() => tpCache.delete(id));
-  }
-  return null;
+  const model = tpReady.get(id);
+  if (!model && !tpLoading.has(id)) loadTpWeapon(id).catch(() => {});
+  return model ?? null;
 }
 
 /** Player character (Blender, rigid parts on named joints). */

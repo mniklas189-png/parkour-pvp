@@ -64,7 +64,7 @@ interface Avatar extends MoveHistory {
   phase: number;
   deadT: number;
   hitT: number;
-  bodyMats: THREE.Material[];
+  bodyMats: THREE.MeshStandardMaterial[];
   dummy: boolean;
   label?: THREE.Sprite;
   gunModel?: THREE.Object3D;
@@ -174,6 +174,12 @@ function nameSprite(name: string, color: string): THREE.Sprite {
   return s;
 }
 
+// Match the portrait palette in the lobby, where there is no team colour.
+const LOBBY_ACCENTS: Record<string, string> = {
+  nightfall: '#32d8ff', regent: '#ffc34c', warden: '#a6eb53', oni: '#ff304a', voltage: '#ffed34',
+  phantom: '#b084ff', tundra: '#64ffe0', scout: '#ffaf52', specter: '#83bcff', valkyrie: '#ffbc28',
+};
+
 export class PlayerViews {
   readonly group = new THREE.Group();
   readonly fx = new EmoteFx();
@@ -239,7 +245,7 @@ export class PlayerViews {
     lod.addLevel(full, 0);
     lod.addLevel(low, 70);
     root.add(lod);
-    const bodyMats: THREE.Material[] = [];
+    const bodyMats: THREE.MeshStandardMaterial[] = [];
     this.group.add(root);
     return { root, lod, parts, accent, phase: Math.random() * 10, deadT: 0, hitT: 0, bodyMats, dummy, modeled: false, slashV: -1, teamCol: new THREE.Color(), rest: { neckY: 0, neckZ: 0, spineZ: 0, kneeLZ: 0, kneeRZ: 0 } };
   }
@@ -288,6 +294,31 @@ export class PlayerViews {
     const rest = { neckY: parts.neck.rotation.y, neckZ: parts.neck.rotation.z, spineZ: parts.spine.rotation.z, kneeLZ: parts.kneeL.rotation.z, kneeRZ: parts.kneeR.rotation.z };
     const a: Avatar = { root, lod, parts, accent, phase: Math.random() * 10, deadT: 0, hitT: 0, bodyMats: [visor], dummy, modeled: true, skin, model, slashV: -1, teamCol: new THREE.Color(), rest };
     return a;
+  }
+
+  /** Pose the same rig and weapon used in a match for the lobby's single frame. */
+  poseLobby(src: THREE.Group, skin: string, weapon: WeaponId, finish: string) {
+    const a = this.createModeled(src, false, skin);
+    this.avatars.set(0, a);
+    this.syncGun(a, weapon, finish);
+    const p = a.parts;
+    a.root.rotation.y = 1.8;
+    p.hipL.rotation.x = 1.75; p.kneeL.rotation.x = -1.68;
+    p.hipR.rotation.x = -0.42; p.kneeR.rotation.x = -0.93;
+    p.hips.rotation.set(-0.34, -0.44, 0);
+    p.spine.rotation.set(-0.06, 0.53, 0);
+    p.neck.rotation.set(0.28, 0.15, 0);
+    // Bring compact weapons clear of the chest while keeping both grips within reach.
+    if (a.pistol) p.gun.position.set(0, 0.46, -0.57);
+    else p.gun.position.set(0.02, 0.42, -0.33);
+    p.gun.rotation.x = a.pistol ? 0.34 : 0.23;
+    poseArms(p, !!a.pistol);
+    const accent = LOBBY_ACCENTS[skin] ?? '#ff5f16';
+    a.accent.color.set(accent);
+    for (const visor of a.bodyMats) {
+      visor.color.set(accent);
+      visor.emissive.set(accent);
+    }
   }
 
   /** A knife swing; the seed picks which swing, the same one the attacker sees. */
@@ -359,7 +390,7 @@ export class PlayerViews {
       const col = dummy ? '#ffffff' : friendly ? TEAM_COLORS.friend : TEAM_COLORS.enemy;
       a.accent.color.set(col);
       a.teamCol.set(col);
-      for (const m of a.bodyMats) { const sm = m as THREE.MeshStandardMaterial; sm.color.set(col); sm.emissive.set(col); }
+      for (const sm of a.bodyMats) { sm.color.set(col); sm.emissive.set(col); }
       if (a.label) a.label.visible = friendly;
       if (friendly && !a.label && !dummy) { a.label = nameSprite(name, TEAM_COLORS.friend); a.root.add(a.label); }
       a.root.position.set(p.x, p.y, p.z);

@@ -30,6 +30,7 @@ export interface StoreHooks {
 
 export const RARITY_COLOR: Record<string, string> = { common: '#9aa0a8', rare: '#7a9cc0', epic: '#b48ad6', legendary: '#e0a84a' };
 export const KIND_LABEL: Record<ItemKind, string> = {
+  portrait: 'PROFILE PICTURE', background: 'LOBBY BACKGROUND',
   weapon: 'GUN', finish: 'WEAPON FINISH', skin: 'CHARACTER', emote: 'DANCE', knife: 'KNIFE FINISH', blade: 'KNIFE',
 };
 const CRATE_NAME: Record<CrateId, string> = { supply: 'SUPPLY CRATE', prime: 'PRIME CRATE', apex: 'APEX CRATE' };
@@ -377,7 +378,7 @@ export function openCrateOverlay(id: CrateId, hooks: StoreHooks, refresh: () => 
           : item.crate ? h('p', { class: 'prize-note mono' }, `CRATE EXCLUSIVE · ${crateLabel(item.crate)} TIER`) : null,
         h('div', { class: 'row' },
           h('button', { class: `btn primary${can ? '' : ' disabled'}`, 'data-id': 'open-again', disabled: !can, onclick: () => run() }, can ? `Open another · ${def.cost.toLocaleString()} CR` : 'Not enough CR'),
-          h('button', { class: 'btn', 'data-id': 'view-item', onclick: () => { close(); hooks.catalog(item.kind, item.id); } }, res.duplicate ? 'View in catalog' : 'Equip in catalog'),
+          h('button', { class: 'btn', 'data-id': 'view-item', onclick: () => { close(); hooks.catalog(item.kind, item.id); } }, item.kind === 'portrait' ? 'Use picture' : item.kind === 'background' ? 'Use background' : res.duplicate ? 'View in catalog' : 'Equip in catalog'),
           h('button', { class: 'btn', 'data-id': 'crate-done', onclick: close }, 'Done')))));
     hooks.sounds(stage);
     // The reel already played the stinger when it landed.

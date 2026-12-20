@@ -483,7 +483,13 @@ input[type=text]:focus { border-color: var(--blue); }
   justify-content: center;
   isolation: isolate;
   background: linear-gradient(90deg, #060b19df, #0a1021a6 23%, transparent 48%),
-              linear-gradient(0deg,#070e20c4,transparent 19%), url('/afterglow-dusk.webp') 57% 35% / cover #0b1120;
+              linear-gradient(0deg,#070e20c4,transparent 19%), linear-gradient(#07142c42, #07142c75), var(--scene) 57% 35% / cover #0b1120;
+}
+.lobby-runner { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: -1; }
+.lobby-runner canvas {
+  position: absolute; left: 67%; top: 50%; transform: translate(-66%, -50%);
+  width: auto; height: min(63cqw, 106%);
+  filter: drop-shadow(0 10px 14px #02081780);
 }
 .lobby-stack { width: min(32cqw, 54cqh); margin-left: calc(6cqw + env(safe-area-inset-left)); margin-bottom: 4cqh; }
 .wordmark { width: 100%; display: block; margin: 0 0 5.6cqh -.4cqw; filter: drop-shadow(0 5px 1px #05081866); }
@@ -561,6 +567,7 @@ input[type=text]:focus { border-color: var(--blue); }
   .tile .t-ico { width: 22px; height:22px; margin-bottom: 4px; }
 }
 @media (max-aspect-ratio: 5/4) {
+  .lobby-runner canvas { left: 70%; }
   .lobby-stack { width: 40cqw; }
   .lobby .nav-btn { font-size: 3cqw; }
   .lobby .primary { font-size: 4cqw; }
@@ -571,9 +578,13 @@ input[type=text]:focus { border-color: var(--blue); }
   .lobby {
     justify-content: end;
     background: linear-gradient(180deg, #090e20 7%, transparent 15%, transparent 27%, #090e20 47%),
-                url('/afterglow-dusk.webp') 69% 7vh / auto max(42vh, 56.25vw) no-repeat #090e20;
+                linear-gradient(#07142c42, #07142c75), var(--scene) 69% 7vh / auto max(42vh, 56.25vw) no-repeat #090e20;
   }
-  .lobby-stack { width: min(72cqw,42cqh); margin-bottom: 13cqh; }
+  .lobby-runner { top: 7cqh; height: 30cqh; }
+  .lobby-runner canvas {
+    left: 54%; height: 100%;
+  }
+  .lobby-stack { width: min(72cqw,35cqh); margin-bottom: 11cqh; }
   .lobby-nav { width: 100%; }
   .wordmark { margin-bottom: 3cqh; }
   .lobby .nav-btn { font-size: min(6cqw,3cqh); height: 6cqh; }
@@ -949,7 +960,7 @@ input[type=text]:focus { border-color: var(--blue); }
 .chip-portrait { width: 28px; height: 28px; }
 .portrait-picker { margin-bottom: 22px; }
 .portrait-picker h2 { margin: 0 0 10px; font-size: 19px; text-transform: uppercase; letter-spacing: .04em; }
-.portrait-options { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; max-width: 800px; }
+.portrait-options { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; max-width: 1100px; }
 .portrait-option { position: relative; color: #dce7fa; background: #101c33; border: 2px solid #334463; padding: 0; }
 .portrait-option img { display: block; width: 100%; aspect-ratio: 1; }
 .portrait-option span { display: block; padding: 5px 0; font-size: clamp(12px, 1.5vw, 16px); font-weight: 700; }
@@ -959,8 +970,21 @@ input[type=text]:focus { border-color: var(--blue); }
   content: '✓'; position: absolute; right: 0; top: 0; background: var(--signal);
   width: 21px; height: 21px; font: bold 15px/21px sans-serif;
 }
+.background-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.background-grid img { aspect-ratio: 16/9; object-fit: cover; }
+.portrait-option.locked img { opacity: .7; }
+.portrait-option small {
+  display: flex; position: absolute; inset: 0 0 auto; align-items: center; justify-content: center;
+  gap: 4px; background: #070f20df; padding: 3px 0; font-size: 11px; text-transform: uppercase; color: #ffce91;
+}
+.portrait-option i { display: flex; width: 11px; }
+@media (max-width: 1100px) {
+  .portrait-options { grid-template-columns: repeat(6, minmax(0, 1fr)); max-width: 660px; }
+  .background-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (max-width: 680px) {
   .portrait-options { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-width: 400px; }
+  .background-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .name-editor { display:flex; flex-wrap:wrap; align-items:center; gap:12px; padding:16px; background:#142442c9; border-left:3px solid var(--blue); margin:0 0 16px; }
 .name-editor label { display:flex; align-items:center; gap:14px; font-size:19px; font-weight:700; }

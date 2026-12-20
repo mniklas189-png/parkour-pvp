@@ -1,6 +1,6 @@
 import {
   bladeModel, fluxSkin, EMOTES, Cosmetics, FINISH_BY_ID, SKIN_BY_ID, WEAPON_PRICES, WeaponId, WEAPONS, BLADE_MODELS,
-  CATALOG, CatalogItem, CrateId, CrateRoll, ItemKind, crateDef, crateOnly, itemKey, rollCrate,
+  PROFILE_ART, CATALOG, CatalogItem, CrateId, CrateRoll, ItemKind, crateDef, crateOnly, itemKey, rollCrate,
 } from '@vr/shared';
 
 /**
@@ -98,6 +98,7 @@ function save() {
 const key = itemKey;
 /** Listed value, including crate exclusives (which are never sold). */
 export function listPrice(kind: ItemKind, id: string): number {
+  if (kind === 'portrait' || kind === 'background') return PROFILE_ART[kind].find(i => i.id === id)?.price ?? Infinity;
   if (kind === 'knife') return fluxSkin(id).id === id ? fluxSkin(id).price : Infinity;
   if (kind === 'emote') return EMOTES.find(e => e.id === id)?.price ?? 0;
   if (kind === 'weapon') return WEAPON_PRICES[id as WeaponId] ?? 0;

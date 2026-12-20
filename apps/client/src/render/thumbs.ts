@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import type { CrateId, ItemKind, WeaponId } from '@vr/shared';
-import { loadRunner, loadWeapon } from './models';
+import type { ArtKind, CrateId, ItemKind, WeaponId } from '@vr/shared';
+import { PlayerViews } from './players';
+import { loadRunner, loadTpWeapon, loadWeapon } from './models';
 import { applyBlade } from './flux';
 import { applyCharacterSkin, applyWeaponFinish } from './finish';
 import { settings } from '../engine/settings';
@@ -49,6 +50,45 @@ function setup(): Stage {
   const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.01, 100);
   const glow = new THREE.MeshStandardMaterial({ color: '#ff4714', emissive: '#ff4714', emissiveIntensity: 0.5, roughness: 0.2 });
   return (stage = { r, scene, cam, holder, glow });
+}
+
+export function artUrl(kind: ArtKind, id: string) {
+  return import.meta.env.BASE_URL + (kind === 'portrait' ? 'portraits/' : 'backdrops/') + id + '.webp';
+}
+
+// Cache just the current loadout. Switching scenes needs no WebGL work.
+let lastRunner: { key: string; frame: Promise<HTMLCanvasElement> } | undefined;
+let lobbyView: PlayerViews | undefined;
+export function lobbyRunner(skin: string, weapon: WeaponId, finish: string) {
+  const key = [skin, weapon, finish].join('|');
+  if (lastRunner?.key === key) return lastRunner.frame;
+  const frame = Promise.all([loadRunner(), loadTpWeapon(weapon)]).then(([src]) => {
+    // All work on the shared thumbnail stage is synchronous, including the copy.
+    const s = setup();
+    const view = lobbyView ??= new PlayerViews();
+    const camera = new THREE.PerspectiveCamera(49, 16 / 9, 0.01, 100);
+    camera.position.set(2.58 * Math.sin(-0.55), 0.81, 2.58 * Math.cos(-0.55));
+    camera.lookAt(0, 1, 0);
+    camera.rotateZ(-0.17);
+    camera.setViewOffset(1600, 900, -333, 0, 1600, 900);
+    try {
+      view.poseLobby(src, skin, weapon, finish);
+      s.holder.add(view.group);
+      s.r.setSize(1600, 900, false);
+      s.r.render(s.scene, camera);
+      const canvas = document.createElement('canvas');
+      canvas.width = s.r.domElement.width;
+      canvas.height = s.r.domElement.height;
+      canvas.getContext('2d')!.drawImage(s.r.domElement, 0, 0);
+      return canvas;
+    } finally {
+      s.holder.clear();
+      view.clear();
+    }
+  });
+  lastRunner = { key, frame };
+  frame.catch(() => { if (lastRunner?.frame === frame) lastRunner = undefined; });
+  return frame;
 }
 
 /** Turn and tilt the model, then fit an orthographic camera tightly around it. */
@@ -147,6 +187,7 @@ function enqueue(key: string, target: HTMLElement | undefined, make: () => Promi
 export function itemThumb(kind: ItemKind, id: string, opts: ThumbOpts = {}, target?: HTMLElement): Promise<string> | null {
   const shape = opts.shape ?? 'square';
   const weapon = opts.weapon ?? 'kestrel', blade = opts.blade ?? 'flux';
+  if (kind === 'portrait' || kind === 'background') return Promise.resolve(artUrl(kind, id));
   if (kind === 'emote') return null;
   const key = [kind, id, shape, kind === 'finish' ? weapon : '', kind === 'knife' ? blade : ''].join('|');
   return enqueue(key, target, async () => {

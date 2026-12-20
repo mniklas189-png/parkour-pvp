@@ -1,5 +1,16 @@
-export const PORTRAITS = ['ash', 'nightfall', 'regent', 'warden', 'oni', 'voltage', 'phantom', 'tundra'] as const;
-export type Portrait = typeof PORTRAITS[number];
+import { ArtKind, PROFILE_ART } from '@vr/shared';
+import { owns } from './shop';
+
+function available(kind: ArtKind, id: unknown): id is string {
+  return typeof id === 'string' && PROFILE_ART[kind].some(i => i.id === id) && owns(kind, id);
+}
+
+export function selectArt(kind: ArtKind, id: string) {
+  if (!available(kind, id)) return false;
+  profile[kind] = id;
+  saveProfile();
+  return true;
+}
 
 /** Local player profile & statistics (persisted in localStorage). */
 export interface Profile {
@@ -7,11 +18,13 @@ export interface Profile {
   playtime: number; bestStreak: number; weaponKills: Record<string, number>;
   trials: Record<string, { time: number; splits: number[]; date: number }>;
   xp: number;
-  portrait: Portrait;
+  portrait: string;
+  background: string;
+  lobbySlot: 0 | 1;
 }
 
 const KEY = 'vr.profile.v1';
-const fresh = (): Profile => ({ portrait: 'ash', matches: 0, wins: 0, kills: 0, deaths: 0, shots: 0, hits: 0, headshots: 0, playtime: 0, bestStreak: 0, weaponKills: {}, trials: {}, xp: 0 });
+const fresh = (): Profile => ({ portrait: 'ash', background: 'afterglow', lobbySlot: 0, matches: 0, wins: 0, kills: 0, deaths: 0, shots: 0, hits: 0, headshots: 0, playtime: 0, bestStreak: 0, weaponKills: {}, trials: {}, xp: 0 });
 /** Check a saved profile (from this device or from an account). */
 function normalize(data: unknown): Profile {
   const p = fresh();
@@ -19,7 +32,8 @@ function normalize(data: unknown): Profile {
   const d = data as Record<string, unknown>;
   for (const k of Object.keys(p) as (keyof Profile)[]) {
     const v = d[k];
-    if (k === 'portrait') p.portrait = PORTRAITS.find(id => id === v) ?? 'ash';
+    if (k === 'portrait' || k === 'background') { if (available(k, v)) p[k] = v; }
+    else if (k === 'lobbySlot') p.lobbySlot = v === 1 ? 1 : 0;
     else if (typeof p[k] === 'number') { if (Number.isFinite(v)) (p as any)[k] = v; }
     else if (v && typeof v === 'object' && !Array.isArray(v)) (p as any)[k] = v;
   }

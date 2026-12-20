@@ -13,6 +13,39 @@ async function boot(page: Page, url = '/') {
   return errors;
 }
 
+test('lobby follows equipped gear and restores the chosen portrait, background and gun slot', async ({ page }) => {
+  const errors = await boot(page);
+  const frame = () => page.locator('.lobby-runner canvas').evaluate(el => (el as HTMLCanvasElement).toDataURL());
+  const starter = await frame();
+  await page.evaluate(() => {
+    const shop = (window as any).__vrShop;
+    shop.buy('skin', 'ash');
+    shop.equipSkin('ash');
+  });
+  const ash = await frame();
+  expect(ash !== starter).toBe(true);
+  await page.evaluate(() => {
+    const shop = (window as any).__vrShop;
+    shop.buy('finish', 'arctic');
+    shop.equipFinish('kestrel', 'arctic');
+  });
+  const arctic = await frame();
+  expect(arctic !== ash).toBe(true);
+  await page.locator('.identity').click();
+  await expect(page.locator('.portrait-grid button:not(.locked)')).toHaveCount(8);
+  await expect(page.locator('.background-grid button:not(.locked)')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Phantom', exact: true }).click();
+  await page.getByRole('button', { name: 'Meridian', exact: true }).click();
+  await page.getByRole('button', { name: /Sidearm ·/i }).click();
+  await page.reload();
+  await expect(page.locator('.identity img')).toHaveAttribute('src', /phantom\.webp$/);
+  await expect(page.locator('.lobby')).toHaveCSS('background-image', /urban\.webp/);
+  expect(await frame() !== arctic).toBe(true);
+  await page.locator('.identity').click();
+  await expect(page.getByRole('button', { name: /Sidearm ·/i })).toHaveAttribute('aria-pressed', 'true');
+  expect(errors).toEqual([]);
+});
+
 test('main menu navigation works', async ({ page }) => {
   const errors = await boot(page);
   await page.getByRole('button', { name: /Play/ }).click();
