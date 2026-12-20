@@ -20,7 +20,7 @@ import { Transport } from '../net/transport';
 import { audio } from '../audio/audio';
 import { h, clear, fmtTime } from './dom';
 import { ICONS } from './icons';
-import { profile, level, trialPR } from '../game/profile';
+import { profile, level, trialPR, saveProfile, PORTRAITS, Portrait } from '../game/profile';
 import { FrameProfiler } from '../engine/bench';
 import { preloadWeapons } from '../render/models';
 import { emoteIcon } from './emoteIcons';
@@ -31,6 +31,7 @@ import { account } from '../game/account';
 import { accountPanel } from './accountPanel';
 
 const VERSION = '2.0.0';
+const portraitUrl = (id: Portrait) => import.meta.env.BASE_URL + 'portraits/' + id + '.webp';
 const RESULTS_DELAY_MS = 2000;
 const LINUX_FIREFOX = /firefox/i.test(navigator.userAgent) && /linux/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent);
 type Screen = () => HTMLElement;
@@ -346,7 +347,7 @@ export class App {
         h('button', { class: 'back-btn', onclick: () => this.back(), 'aria-label': 'Back', innerHTML: `${ICONS.back}<span>Back</span><kbd>ESC</kbd>` }),
         h('div', null, h('div', { class: 'crumbs' }, crumbs), h('div', { class: 'title' }, title)),
         h('div', { class: 'spacer' }),
-        h('div', { class: 'chip' }, h('span', null, 'RUNNER'), h('b', null, settings.playerName.toUpperCase()), h('span', null, 'LV'), h('b', null, String(lv.level)), h('button', { class: 'cr-link', title: 'How to earn credits', onclick: () => this.openCredits() }, 'CR ', h('b', { class: 'cr' }, wallet.credits.toLocaleString()), ' ?'))),
+        h('div', { class: 'chip' }, h('img', { class: 'chip-portrait', src: portraitUrl(profile.portrait), alt: '' }), h('span', null, 'RUNNER'), h('b', null, settings.playerName.toUpperCase()), h('span', null, 'LV'), h('b', null, String(lv.level)), h('button', { class: 'cr-link', title: 'How to earn credits', onclick: () => this.openCredits() }, 'CR ', h('b', { class: 'cr' }, wallet.credits.toLocaleString()), ' ?'))),
       h('div', { class: 'body' }, ...content.filter(Boolean) as Node[]),
     );
   }
@@ -384,7 +385,7 @@ export class App {
         h('button', { class: 'balance', title: 'How to earn credits', onclick: () => this.openCredits() },
           icon(ICONS.credit), wallet.credits.toLocaleString(), h('small', null, 'CR')),
         h('button', { class: 'identity', onclick: () => this.go(this.profileMenu) },
-          h('span', { class: 'portrait' }),
+          h('img', { class: 'portrait', src: portraitUrl(profile.portrait), alt: '' }),
           h('span', null, h('b', null, settings.playerName,
             account.signedIn && h('i', { class: 'acct-mark', title: `Signed in as ${account.name}`, 'aria-label': 'Signed in', innerHTML: ICONS.cloud })),
             h('small', null, 'LVL ' + lv.level,
@@ -1058,6 +1059,25 @@ export class App {
       h('small',null,'Up to 16 characters. Shown in your next match.'));
   }
 
+  private portraitPicker(): HTMLElement {
+    const choices = PORTRAITS.map(id => {
+      const name = SKINS.find(s => s.id === id)!.name;
+      return h('button', {
+        class: 'portrait-option', 'aria-pressed': String(id === profile.portrait),
+        onclick: () => {
+          if (profile.portrait === id) return;
+          profile.portrait = id;
+          saveProfile();
+          choices.forEach((button, i) => button.setAttribute('aria-pressed', String(PORTRAITS[i] === id)));
+          const chip = this.ui.querySelector<HTMLImageElement>('.chip-portrait');
+          if (chip) chip.src = portraitUrl(id);
+        },
+      }, h('img', { src: portraitUrl(id), alt: '' }), h('span', null, name));
+    });
+    return h('section', { class: 'portrait-picker', 'aria-label': 'Profile picture' },
+      h('h2', null, 'Profile picture'), h('div', { class: 'portrait-options' }, choices));
+  }
+
   private profileMenu(): HTMLElement {
     const p = profile;
     const lv = level(p.xp);
@@ -1066,6 +1086,7 @@ export class App {
     return this.sub('Profile', 'Main / Profile',
       accountPanel({ toast: (msg) => this.toast(msg, 4000), onSwapped: () => this.render() }),
       this.nameEditor(),
+      this.portraitPicker(),
       h('div', { class: 'lvl' }, h('span', { class: 'lvl-n' }, `LEVEL ${lv.level}`), h('div', { class: 'lvl-bar' }, h('i', { style: `width:${Math.round(lv.progress * 100)}%` })), h('span', { class: 'mono dim', style: 'font-size:11px' }, `${p.xp} XP`)),
       h('div', { class: 'h2' }, 'Career'),
       h('div', { class: 'stats' },
@@ -1210,6 +1231,7 @@ export class App {
         const presetKey = Object.entries(TEAM_PRESETS).find(([, v]) => v.friend === settings.teamColors.friend && v.enemy === settings.teamColors.enemy)?.[0] ?? 'default';
         body.append(
           this.nameEditor(),
+      this.portraitPicker(),
           h('div', { class: 'field' }, label('Team colors', 'Colorblind-safe presets for friendlies / enemies'), this.seg([['default', 'Default'], ['deutan', 'Deutan'], ['protan', 'Protan'], ['tritan', 'Tritan']], presetKey, (v) => { settings.teamColors = { ...TEAM_PRESETS[v] }; apply(); }), h('span')),
           slider('Interface scale', 'uiScale', 0.8, 1.4, 0.05, (v) => `${Math.round(v * 100)}%`, S, () => this.applyUiScale(), 'Menus and HUD text size'),
           toggle('High-contrast HUD', 'highContrastHud', S, () => this.hud.applyAccessibility(), 'Solid backing behind HUD text'),
