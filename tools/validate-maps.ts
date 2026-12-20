@@ -2,7 +2,7 @@
  * Map validator (runs in CI):
  *  - floating geometry: every brush must touch the ground or another brush (unless HANGING)
  *  - spawns & trial start must have standing room and ground beneath
- *  - duplicate brushes
+ *  - buried props, obstructed launch pads and duplicate brushes
  *  - checkpoints reachable on the bot nav graph (warning) / nav graph sanity
  */
 import { MAPS, World, BF, buildNavGraph, nearestNode, findPath, HULL_MINS, HULL_STAND, newTrace, Brush, v3 } from '../packages/shared/src/index';
@@ -30,6 +30,21 @@ for (const map of Object.values(MAPS)) {
     for (let j = 0; j < n; j++) if (!supported[j] && touches(w.brushes[i], w.brushes[j])) { supported[j] = 1; queue.push(j); }
   }
   w.brushes.forEach((b, i) => { if (!supported[i]) err(`floating brush #${i} mat=${b.def.mat} at [${b.def.p}] size [${b.def.s}]`); });
+  // Touching surfaces are normal for stacks. Test for penetration against
+  // both sets of face planes so rotated crates and sloped banks are respected.
+  const separated = (a: Brush, b: Brush) => a.planes.some(({ n, d }) =>
+    b.verts.every(v => n.x * v.x + n.y * v.y + n.z * v.z >= d - .08));
+  for (const a of w.brushes) {
+    if (a.flags & BF.DECOR) continue;
+    const trunk = a.def.mat === 'wood' && (a.flags & BF.INVISIBLE);
+    if (!trunk && !(a.flags & BF.JUMPPAD) && !/^(crate|container)(_|$)/.test(a.def.mat)) continue;
+    for (const b of w.brushes) {
+      if (a === b || b.flags & BF.DECOR || !touches(a, b)) continue;
+      if (!separated(a, b) && !separated(b, a)) {
+        err(`embedded ${a.def.mat} #${a.index} at [${a.def.p}] intersects ${b.def.mat} #${b.index}`);
+      }
+    }
+  }
   // duplicates
   const seen = new Map<string, number>();
   w.brushes.forEach((b, i) => {
@@ -47,6 +62,7 @@ for (const map of Object.values(MAPS)) {
   };
   map.spawns.forEach((s, i) => checkSpawn(`spawn ${i}`, s.p));
   if (map.modes.includes('tdm')) for (const t of [0, 1]) if (map.spawns.filter((s) => s.team === t).length < 3) err(`team ${t} has fewer than 3 spawns`);
+  map.duelSpawns?.forEach((s, i) => checkSpawn(`duel spawn ${i}`, s.p));
   if (map.trial) checkSpawn('trial start', map.trial.start.p);
   // nav graph
   const t0 = performance.now();

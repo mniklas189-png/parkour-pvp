@@ -95,8 +95,8 @@ describe('Battle Royale arenas and chest tiers', () => {
     expect(stormAt(420 - 100 * 420 / 285, big).stage).toBe(stormAt(285 - 100).stage);
   });
   it('fits a full lobby: you plus 24 bots', () => expect(ROYALE_MAX).toBe(25));
-  it('replaces Redline Canyon and Azure Keys with two arenas much larger than Caldera', () => {
-    expect(arenas.map(m => m.id).sort()).toEqual(['caldera','sunscar','timberfall']);
+  it('offers five arenas including two much larger than Caldera', () => {
+    expect(arenas.map(m => m.id).sort()).toEqual(['caldera','junction','sundial','sunscar','timberfall']);
     for (const id of ['sunscar','timberfall']) expect(MAPS[id].royale!.half).toBeGreaterThanOrEqual(MAPS.caldera.royale!.half * 1.5);
   });
   for (const map of arenas) {

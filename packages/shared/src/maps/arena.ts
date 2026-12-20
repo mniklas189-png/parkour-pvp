@@ -33,9 +33,10 @@ for (const x of [-30, -20, -10]) {
 }
 half.push(box(-25, 0, -37.5, 1.2, 1.1, 3, 'arena_white'), box(-15, 0, -27.5, 1.2, 1.1, 3, 'arena_white'), box(-5, 0, -37.5, 1.2, 1.1, 3, 'arena_white'));
 // lane roof access from the base: stairs-ramp
-half.push(ramp(-40, 0, -30, 4, 7, 14, 0, 'arena_grey'));
-half.push(box(-40, 0, -21, 4, 7, 4, 'arena_dark'));
-half.push(strip(-40, 7, -19.02, 4, 0.06, 0.05, 'neon_a'));
+half.push(ramp(-40, 0, -30, 4, 7.5, 14, 0, 'arena_grey'));
+half.push(box(-40, 0, -21, 4, 7.5, 4, 'arena_dark'),
+  box(-37, 7, -23, 2, .5, 4, 'arena_dark'));
+half.push(strip(-40, 7.5, -19.02, 4, 0.06, 0.05, 'neon_a'));
 
 // ------------------------------------------------------------ south lane: sky bridges on pylons
 const BY = 6;
@@ -43,8 +44,7 @@ half.push(box(-21, BY - 0.4, 31, 26, 0.4, 4, 'arena_white', BF.NO_WALLRUN));
 for (const x of [-32, -24, -16, -9]) half.push(box(x, 0, 31, 0.8, BY - 0.4, 0.8, 'arena_dark'));
 half.push(box(-21, BY, 29.05, 26, 0.9, 0.1, 'rail', BF.BULLET_PASS));
 half.push(strip(-21, BY - 0.42, 31, 26, 0.04, 0.3, 'neon_b'));
-half.push(ramp(-38, 0, 31, 4, BY, 10, -90, 'arena_grey'));
-half.push(box(-44, 0, 31, 2, BY, 4, 'arena_dark'));
+half.push(ramp(-39, 0, 31, 4, BY, 10, 90, 'arena_grey'));
 // ground cover under the bridges
 half.push(box(-26, 0, 36, 4, 1.3, 1, 'arena_white'), box(-14, 0, 26, 1, 1.3, 4, 'arena_white'), box(-6, 0, 36.5, 3, 2.4, 3, 'arena_grey'));
 
@@ -83,7 +83,7 @@ b.push(box(0, 11, 0, 7, 0.4, 7, 'arena_accent', BF.NO_WALLRUN), strip(0, 11.4, 0
 b.push(...pad(0, 3, 3.2, 18.6, [0, -2.2]), ...pad(0, 3, -3.2, 18.6, [0, 2.2]));
 // mid-lane connectors (centre of north lane roof and sky bridge)
 b.push(box(0, BY - 0.4, 31, 16, 0.4, 4, 'arena_white', BF.NO_WALLRUN), box(0, BY, 29.05, 16, 0.9, 0.1, 'rail', BF.BULLET_PASS));
-b.push(box(0, BY, 33, 3, 2.5, 1, 'arena_grey'));
+b.push(box(0, BY, 32.5, 3, 2.5, 1, 'arena_grey'));
 // orange team-side accents
 const accent = (bs: BrushDef[]) => bs;
 void accent;

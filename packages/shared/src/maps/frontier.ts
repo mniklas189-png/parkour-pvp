@@ -41,14 +41,14 @@ function plan(rows: string, names: string[]): (RingPlan | null)[] {
  * Props (trees, cacti) on open ground: clear of every brush, spawn and chest. Each gets an
  * invisible trunk so it blocks movement; the client draws the visible model at the same spot.
  */
-function props(b: B, ring: Ring, core: V3[], count: number, seed: number, r: number, heights: [number, number],
+function props(b: B, half: number, ring: Ring, core: V3[], count: number, seed: number, r: number, heights: [number, number],
   skip = (_x: number, _z: number) => false): V3[] {
   const world = new World(b), lo = v3(-r, 0, -r), hi = v3(r, 4, r), out: V3[] = [];
   let s = seed;
   const rand = () => (s = s * 16807 % 2147483647) / 2147483647;
   const taken = [...ring.spawns.map(sp => [sp.p[0], sp.p[2], 8] as V3), ...[...ring.chests, ...ring.gold].map(([x, , z]) => [x, z, 4] as V3), ...core];
   for (let tries = 0; out.length < count && tries < count * 30; tries++) {
-    const x = (rand() * 2 - 1) * (BIG_HALF - 8), z = (rand() * 2 - 1) * (BIG_HALF - 8);
+    const x = (rand() * 2 - 1) * (half - 8), z = (rand() * 2 - 1) * (half - 8);
     if (skip(x, z) || world.testBox(v3(x, .05, z), lo, hi) || taken.some(([tx, tz, tr]) => Math.hypot(x - tx, z - tz) < tr + r)) continue;
     const height = Math.round((heights[0] + rand() * (heights[1] - heights[0])) * 10) / 10;
     out.push([x, z, height]);
@@ -116,7 +116,7 @@ function sunscar(): MapDef {
   }
   extra.push([78, 0, 21]);
   b.push(...ring.brushes);
-  const cacti = props(b, ring, [...extra, ...rare].map(([x, , z]) => [x, z, 4] as V3), 170, 3191, 1.6, [2.6, 5],
+  const cacti = props(b, BIG_HALF, ring, [...extra, ...rare].map(([x, , z]) => [x, z, 4] as V3), 170, 3191, 1.6, [2.6, 5],
     (x, z) => Math.abs(x + 76) < 12 && Math.abs(z) < 16 || Math.abs(Math.abs(x) - 48) < 3 && Math.abs(z) < 52 || Math.abs(Math.abs(z) - 48) < 3 && Math.abs(x) < 52);
   return {
     id: 'sunscar', name: 'Sunscar Expanse', tagline: 'A sunbaked desert twice the size of Caldera. Climb the Spire or run the rail.',
@@ -206,7 +206,7 @@ function timberfall(): MapDef {
   extra.push([18, 0, -56], [-20, 0, -78]);
   rare.push([18, 12.1, -70]);
   b.push(...ring.brushes);
-  const trees = props(b, ring, [...extra, ...rare].map(([x, , z]) => [x, z, 4] as V3), 420, 9001, 2.2, [7, 14],
+  const trees = props(b, BIG_HALF, ring, [...extra, ...rare].map(([x, , z]) => [x, z, 4] as V3), 420, 9001, 2.2, [7, 14],
     (x, z) => x > 40 && x < 96 && Math.abs(z) < 100);
   return {
     id: 'timberfall', name: 'Timberfall', tagline: 'A sprawling forest valley. Hold the Keep or lose them in the pines.',
@@ -228,3 +228,78 @@ function timberfall(): MapDef {
 
 export const SUNSCAR = sunscar();
 export const TIMBERFALL = timberfall();
+
+// Short rotations around a stepped sun temple. Four arches lead under the sanctuary.
+function sundial(): MapDef {
+  const half = 168;
+  const ring = buildDistricts(SUN_PALETTE, gridCells(3), plan('F90 S D90 P180 R T O90 Y',
+    ['GATEHOUSE', 'SUN BRIDGE', 'CARAVAN', 'MEDINA', 'OLD WALLS', 'STEPS', 'WATCH', 'SALT FLATS']),
+    5021, { half, core: 42, scatter: 65 });
+  const gates = fourWays({
+    b: [
+      box(0, 0, -17, 14, 5, 10, 'brick_tan'), ramp(0, 0, -28, 7, 5, 12, 0, 'plaster_rust'),
+      box(0, 4.5, -10, 5, .5, 4, 'timber'),
+      box(6, 0, -6, 3, 4.5, 3, 'plaster_rust'),
+      box(14, 0, -14, 4, 8, 4, 'brick_tan'), box(14, 8, -14, 5, .5, 5, 'trim'),
+      ...pad(19, 0, -14, 19, [-5, 0]), box(29, 0, -23, 12, 3, 2, 'reef'),
+      ...wall('x', 9, 32, -36, 0, 5, 1, 'brick_tan', [{ at: 20, w: 6, y1: 4 }]),
+    ],
+    chests: [[5, 5, -17], [25, 0, -28], [9, 0, -6]], gold: [[14, 8.5, -14]],
+  });
+  const b: B = [...field(half, 'sand'), ...ring.brushes, ...gates.b,
+    box(0, 4.5, 0, 16, .5, 16, 'brick_tan'), box(0, 5, 0, 9, 2, 9, 'plaster_rust'),
+    box(0, 7, 0, 6, 2, 6, 'brick_tan'), box(0, 9, 0, 3, 10, 3, 'plaster_rust'),
+    box(0, 19, 0, 3, 2, 3, 'metal_yellow')];
+  const cacti = props(b, half, ring, [], 90, 372, 1.6, [3, 5], (x,z) => Math.max(Math.abs(x),Math.abs(z)) < 42);
+  return {
+    id: 'sundial', name: 'Sundial', tagline: 'A fast desert showdown beneath the sun temple.',
+    modes: ['royale'], brushes: b, spawns: ring.spawns, killY: -18, decor: { cacti },
+    theme: { ...SUNSCAR.theme, skyTop: '#504998', skyHorizon: '#ffac79', sunDir: [.75,.48,.3] },
+    royale: { half, seconds: 240, landmarks: [['TEMPLE', 0, 0], ...ring.landmarks],
+      chests: caches(ring.spawns, [...gates.chests, ...ring.chests], [[0,0,0], ...gates.gold, ...ring.gold]) },
+    menuCam: [[39, 24, 34, 0, 6, 0], [-32, 18, 30, 0, 5, 0], [-40, 22, -30, 0, 6, 0]],
+  };
+}
+
+// A freight line crosses the central station above two open tracks.
+function junction(): MapDef {
+  const half = 260;
+  const ring = buildDistricts(TIMBER_PALETTE, gridCells(5), plan(`
+    Y   D90  S90  -    T
+    O   F    P    R90  D
+    S   R180      O90  S
+    D90 -    T90  F90  Y
+    P   O    S90  D    R`,
+    ['PINNACLES','NORTH DEPOT','VIADUCT','RIDGE','MOTEL','BARRACKS','OLD TOWN','CHAPEL','SIDINGS',
+      'WEST SPAN','FOUNDRY','MILL','EAST SPAN','LUMBER','HILL','FORT','STONE ROW','MARKET','WATCH','TRESTLE','PORT','RUINS']),
+    817, { half, core: 46, scatter: 130 });
+  const b: B = [...field(half, 'yard'), ...ring.brushes, box(0, 7.4, 0, 74, .6, 10, 'concrete_dark')];
+  const extra: V3[] = [], rare: V3[] = [[0, 0, 0]];
+  for (const s of [-1,1]) {
+    b.push(ramp(0, 0, 24*s, 6, 8, 14, s > 0 ? 180 : 0, 'concrete'),
+      box(0, 0, 14*s, 12, 8, 6, 'brick'), box(0, 7.4, 8*s, 6, .6, 6, 'metal'),
+      ...container(14*s, 8, 0, 0, 'container_red'), ...container(21*s, 8, 0, 0, 'container_green'),
+      ...pad(41*s, 0, 0, 19, [-6*s, 0]), strip(0, 8, 1.5*s, 74, .07, .15, 'metal'),
+      strip(0, .01, 7*s, 90, .02, 3, 'asphalt'));
+    extra.push([30*s,8,0], [0,8,14*s], [0,0,36*s]);
+    for (const t of [-1,1]) {
+      b.push(box(10*s, 0, 3*t, 2, 7.4, 2, 'concrete'), box(32*s, 0, 3*t, 2, 7.4, 2, 'concrete'),
+        ...tower(23*s, 22*t, 14, 14, 5, 'brick_dark', { parapet: 0, windows: 'window_warm' }),
+        ramp(23*s, 0, 34*t, 5, 5, 10, t > 0 ? 180 : 0, 'metal_yellow'),
+        ...container(38*s, 0, 18*t, 90, 'container_blue'), crate(13*s, 0, 20*t, 2));
+      extra.push([19*s,0,11*t], [35*s,0,28*t]);
+      rare.push([23*s,5.1,22*t]);
+    }
+  }
+  const trees = props(b, half, ring, [], 330, 3029, 2.2, [7,14], (x,z) => Math.max(Math.abs(x),Math.abs(z)) < 46);
+  return {
+    id: 'junction', name: 'Junction', tagline: 'Hold the elevated freight line in a forest rail town.',
+    modes: ['royale'], brushes: b, spawns: ring.spawns, killY: -18, decor: { trees }, theme: TIMBERFALL.theme,
+    royale: { half, seconds: 375, landmarks: [['STATION', 0, 0], ...ring.landmarks],
+      chests: caches(ring.spawns, [...extra, ...ring.chests], [...rare, ...ring.gold]) },
+    menuCam: [[46, 26, 38, 0, 5, 0], [-44, 18, 22, 0, 6, 0], [-32, 32, -42, 0, 5, 0]],
+  };
+}
+
+export const SUNDIAL = sundial();
+export const JUNCTION = junction();

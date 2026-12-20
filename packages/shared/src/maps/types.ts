@@ -64,6 +64,8 @@ export interface MapDef {
     /** Match length in seconds (default ROYALE_SECONDS). The storm timings stretch to fit. */
     seconds?: number;
   };
+  /** Enclosed duel court half-extents for boundary signage. */
+  court?: [number, number];
   /** 1v1: one fixed spawn per side (otherwise team spawns are used). */
   duelSpawns?: [SpawnDef, SpawnDef];
   trial?: TrialDef;

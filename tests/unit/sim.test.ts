@@ -36,7 +36,8 @@ describe('bot matches (headless)', () => {
     let tk = 0;
     for (let i = 0; i < 60 * 40; i++) {
       sim.step();
-      for (const e of sim.events) if (e.t === EvType.Hit && sim.players.get(e.attacker)?.team === sim.players.get(e.victim)?.team) tk++;
+      // Landing damage records the same player as attacker and victim.
+      for (const e of sim.events) if (e.t === EvType.Hit && e.attacker !== e.victim && sim.players.get(e.attacker)?.team === sim.players.get(e.victim)?.team) tk++;
     }
     expect(tk).toBe(0);
     expect(sim.teamScores[0] + sim.teamScores[1]).toBeGreaterThan(0);

@@ -45,7 +45,7 @@ b.push(clip(0, 0, -55, 112, 60, 1), clip(0, 0, 55, 112, 60, 1), clip(-55, 0, 0, 
 
 // street lamps & parked cars
 for (const t of [-44, -30, 30, 44]) {
-  b.push(...lamp(-14.6, S, t, 'x'), ...lamp(14.6, S, t, '-x'), ...lamp(t, S, -14.6, 'z'), ...lamp(t, S, 14.6, '-z'));
+  b.push(...lamp(-14.6, 0, t, 'x'), ...lamp(14.6, 0, t, '-x'), ...lamp(t, 0, -14.6, 'z'), ...lamp(t, 0, 14.6, '-z'));
 }
 b.push(...car(-21.5, 0, -44, 90, 'car_red'), ...car(-16.5, 0, 30, 90, 'car_white'), ...car(16.6, 0, -30, 90, 'car_blue'), ...car(21.4, 0, 44, 90, 'car_dark'));
 b.push(...car(-44, 0, 16.6, 0, 'car_blue'), ...car(30, 0, -21.5, 0, 'car_white'), ...car(44, 0, 21.4, 0, 'car_red'), ...car(-30, 0, -16.5, 0, 'car_dark'));
@@ -83,7 +83,7 @@ b.push(box(-5, S, -12.5, 2, 1.1, 0.6, 'concrete'), box(6, S, 12.5, 2, 1.1, 0.6, 
   b.push(...wall('x', -12, 12, -26.15, y + H + 0.4, 0.9, 0.3, 'trim', [{ at: 9, w: 3, y1: 0.9 }]));
   b.push(...wall('x', -12, 12, -49.85, y + H + 0.4, 0.9, 0.3, 'trim'));
   b.push(...wall('z', -49.7, -26.3, -11.85, y + H + 0.4, 0.9, 0.3, 'trim', [{ at: -38, w: 3, y1: 0.9 }]));
-  b.push(...wall('z', -49.7, -26.3, 11.85, y + H + 0.4, 0.9, 0.3, 'trim', [{ at: -37.5, w: 2.4, y1: 0.9 }]));
+  b.push(...wall('z', -49.7, -26.3, 11.85, y + H + 0.4, 0.9, 0.3, 'trim', [{ at: -39, w: 2.4, y1: 0.9 }]));
   // interior: columns + market counters
   for (const x of [-6, 6]) for (const z of [-32, -44]) b.push(box(x, y, z, 0.8, H, 0.8, 'concrete'));
   b.push(box(-6, y, -38, 6, 1.0, 1.2, 'wood'), box(6, y, -38, 6, 1.0, 1.2, 'wood'), box(0, y, -32, 1.2, 1.0, 4, 'wood'), box(0, y, -45, 4, 1.0, 1.2, 'wood'));
@@ -95,7 +95,7 @@ b.push(box(-5, S, -12.5, 2, 1.1, 0.6, 'concrete'), box(6, S, 12.5, 2, 1.1, 0.6, 
   b.push(box(2, y + H + 0.4, -38, 6, 0.6, 4, 'metal_dark'), decor(2, y + H + 1.0, -38, 5.4, 0.05, 3.4, 'glass'));
   // exterior stairs up the east side
   b.push(...stairs(13, y, -29, 2, 0.3, 0.5, 18, 180, 'metal'));
-  b.push(box(13, y, -39, 2, 5.4, 1.2, 'metal_dark'));
+  b.push(box(13, y, -39, 2, 5.4, 2, 'metal_dark'));
   // signage
   b.push(strip(0, y + 3.7, -26.0, 8, 0.6, 0.05, 'neon_d'));
 }
@@ -105,9 +105,9 @@ b.push(box(-5, S, -12.5, 2, 1.1, 0.6, 'concrete'), box(6, S, 12.5, 2, 1.1, 0.6, 
   b.push(...tower(-43, -43, 18, 18, 16, 'concrete', { windows: 'window_cool', y: S }));
   b.push(...waterTank(-47, S + 16, -47), ...acUnit(-38, S + 16, -40), box(-40, S + 16, -48, 2.4, 2.6, 2.4, 'plaster'));
   // annex (5 m) with fire-escape stairs and a jump pad aimed at the tower roof
-  b.push(...tower(-31, -31, 8, 8, 5, 'brick_tan', { windows: 'window_warm', y: S, parapet: 0.6 }));
+  b.push(...tower(-30.5, -30.5, 7, 7, 5, 'brick_tan', { windows: 'window_warm', y: S, parapet: 0.6 }));
   b.push(...stairs(-26, S, -25.5, 2, 0.3, 0.5, 17, 180, 'metal'));
-  b.push(...pad(-32.5, S + 5, -32.5, 18.5, [-3.4, -3.4]));
+  b.push(...pad(-32, S + 5.1, -32, 18.5, [-3.4, -3.4]));
   // parking lot strip with cars & dumpsters south of tower
   b.push(...car(-46, S, -28.5, 0, 'car_white'), ...car(-46, S, -25.6, 0, 'car_red'), dumpster(-37, S, -27, 0), crate(-37, S + 1.4, -27, 1.0));
   b.push(box(-51.5, S, -29, 1, 1.2, 9, 'concrete'));
@@ -122,7 +122,7 @@ b.push(box(-5, S, -12.5, 2, 1.1, 0.6, 'concrete'), box(6, S, 12.5, 2, 1.1, 0.6, 
   b.push(box(23.4, S + 4.05, -32.5, 1.2, 0.15, 4, 'metal_dark'), box(23.4, S + 6.45, -35.5, 1.2, 0.15, 3.5, 'metal_dark'));
   b.push(strip(23.95, S + 4.05, -32.5, 0.1, 0.06, 4, 'neon_b'), strip(23.95, S + 6.45, -35.5, 0.1, 0.06, 3.5, 'neon_b'));
   // alley: ledge on B's alley wall + lighting
-  b.push(box(38.6, S + 9.1, -38, 1.2, 0.15, 20, 'metal_dark'));
+  b.push(box(37.4, S + 9.1, -38, 1.2, 0.15, 20, 'metal_dark'));
   for (const z of [-48, -40, -32]) b.push(strip(37.95, S + 3, z, 0.06, 0.2, 4, 'neon_e'), strip(34.05, S + 3.5, z + 3, 0.06, 0.2, 4, 'neon_e'));
   b.push(dumpster(36, S, -50.5, 0, 'container_blue'), crate(35, S, -26, 1.1));
   // rooftops
@@ -132,7 +132,8 @@ b.push(box(-5, S, -12.5, 2, 1.1, 0.6, 'concrete'), box(6, S, 12.5, 2, 1.1, 0.6, 
   b.push(box(50, S + 14.2, -38, 0.4, 4, 18, 'panel_white'), strip(49.78, S + 14.6, -38, 0.05, 3.2, 17, 'neon_c'));
   b.push(...waterTank(44, S + 11, -47));
   // exterior stair along the north edge up to B's roof
-  b.push(...stairs(31.5, S, -53, 1.6, 0.3, 0.5, 40, 90, 'concrete_dark'));
+  b.push(...stairs(30, 0, -53, 2, (S + 11.9) / 40, .5, 40, 90, 'concrete_dark'),
+    box(51, 0, -53, 2, S + 11.9, 2, 'concrete_dark'));
 }
 
 // ------------------------------------------------------------ W: parking structure (ramps, two decks)
@@ -171,7 +172,7 @@ b.push(box(-5, S, -12.5, 2, 1.1, 0.6, 'concrete'), box(6, S, 12.5, 2, 1.1, 0.6, 
 
 // ------------------------------------------------------------ E: stepped office terraces
 {
-  b.push(...tower(39, 0, 26, 24, 4, 'concrete_warm', { windows: 'window_warm', y: S, parapet: 0 }));
+  b.push(...tower(29, 0, 6, 24, 4, 'concrete_warm', { windows: 'window_warm', y: S, parapet: 0 }));
   b.push(...tower(37, 0, 10, 24, 8, 'concrete_warm', { windows: 'window_cool', y: S, parapet: 0 }));
   b.push(...tower(47, 0, 10, 24, 12, 'concrete_warm', { windows: 'window_cool', y: S }));
   // front glass band on tier 1
@@ -210,7 +211,7 @@ b.push(box(-5, S, -12.5, 2, 1.1, 0.6, 'concrete'), box(6, S, 12.5, 2, 1.1, 0.6, 
 {
   const top = S + 7;
   b.push(box(1, top - 0.3, 38, 50, 0.3, 8, 'concrete_dark'));
-  b.push(box(1, top, 34.15, 50, 0.6, 0.3, 'trim'), box(1, top, 41.85, 50, 0.6, 0.3, 'trim'));
+  b.push(...wall('x', -24, 26, 34.15, top, .6, .3, 'trim', [{ at: 7.5, w: 3, y1: .6 }]), box(1, top, 41.85, 50, 0.6, 0.3, 'trim'));
   for (const x of [-18, -6, 6, 18]) b.push(box(x, S, 38, 1.4, top - 0.3 - S, 3, 'concrete'));
   for (const z of [36.4, 39.6]) b.push(decor(1, top, z, 50, 0.12, 0.14, 'metal'));
   // train car (cover + mantle-able roof)
@@ -218,9 +219,9 @@ b.push(box(-5, S, -12.5, 2, 1.1, 0.6, 'concrete'), box(6, S, 12.5, 2, 1.1, 0.6, 
   b.push(strip(-4, top + 3.1, 38, 14, 0.05, 0.3, 'neon_c'));
   b.push(box(14, top, 38, 3, 1.2, 2.2, 'metal_dark'));
   // station stairs + landing from the street
-  b.push(...stairs(-6, S, 31, 3, 0.29, 0.5, 24, 90, 'metal'));
-  b.push(box(7, S, 32.2, 2.8, top - S, 3.6, 'metal_dark'));
-  b.push(box(7, top - 0.3, 32.2, 3, 0.3, 3.6, 'metal'));
+  b.push(...stairs(-6, S, 31, 3, 7 / 24, 0.5, 24, 90, 'metal'));
+  b.push(box(7.5, S, 31.75, 3, top - S - .3, 4.5, 'metal_dark'));
+  b.push(box(7.5, top - 0.3, 31.75, 3, 0.3, 4.5, 'metal'));
   // under-viaduct kiosk & cover
   b.push(box(-12, S, 38, 3, 2.6, 3, 'plaster_rust'), box(12, S, 46, 4, 1.1, 1, 'concrete'), box(-2, S, 46, 1, 1.1, 4, 'concrete'));
   b.push(...tree(8, S, 46, 3.6), ...tree(-8, S, 48, 3.6));
@@ -228,29 +229,33 @@ b.push(box(-5, S, -12.5, 2, 1.1, 0.6, 'concrete'), box(6, S, 12.5, 2, 1.1, 0.6, 
 
 // ------------------------------------------------------------ SE: construction site
 {
-  // scaffold tower (three grated levels) with ramps between them
-  b.push(...catwalk('x', 38, 51, 30, S + 3.2, 6, { mat: 'grate', rail: false }));
-  b.push(...catwalk('x', 38, 51, 30, S + 6.4, 6, { mat: 'grate', rail: false }));
-  b.push(...catwalk('x', 38, 51, 30, S + 9.6, 6, { mat: 'grate', railSides: ['b'] }));
-  b.push(ramp(46, S, 36, 4, 3.0, 6, 180, 'metal_yellow'));
-  b.push(box(46, S, 34.0, 4, 3.0, 2, 'metal_dark', BF.NO_WALLRUN));
-  b.push(box(36.6, S + 3.2, 30, 2.8, 0.2, 6, 'grate', BF.NO_WALLRUN), box(36.6, S, 27.5, 0.25, 3.2, 0.25, 'metal_dark'), box(36.6, S, 32.5, 0.25, 3.2, 0.25, 'metal_dark'));
-  b.push(...stairs(36.6, S + 3.4, 33, 2.6, 0.3, 0.5, 10, 0, 'metal_yellow'));
-  b.push(box(36.6, S + 3.2, 38.5, 2.6, 3.2, 1.0, 'metal_dark'));
-  b.push(ramp(42, S + 6.4, 33.5, 3, 3.2, 1, 0, 'metal_yellow'));
-  b.push(box(42, S + 6.4, 34.6, 3, 3.2, 1.2, 'metal_dark'));
+  // One set of posts per storey. Keep the south edge open for the access ramp and return walk.
+  for (let i = 0; i < 3; i++) {
+    const base = S + i * 3.2;
+    b.push(...catwalk('x', 38, 51, 30, base + 3.2, 6, { groundY: base, rail: i === 2 }));
+  }
+  b.push(ramp(47, S, 37, 3.6, 3.2, 8, 180, 'metal_yellow'));
+  // Switchback with a shared mid-landing. A short bridge also serves the middle floor.
+  b.push(...catwalk('x', 35, 38, 30, S + 3.2, 6, { rail: false, groundY: S }),
+    ...stairs(36.5, S + 3.2, 33, 2.6, 3.2 / 12, .5, 12, 0, 'metal_yellow'),
+    ...catwalk('x', 32, 42, 40.5, S + 6.4, 3, { railSides: ['b'], groundY: S }),
+    ...catwalk('z', 33, 39, 40.5, S + 6.4, 3, { legs: 0 }),
+    ...stairs(33.5, S + 6.4, 39, 2.6, 3.2 / 12, .5, 12, 180, 'metal_yellow'),
+    ...catwalk('x', 32, 38, 30, S + 9.6, 6, { railSides: ['a'], groundY: S + 3.2 }));
+  for (const z of [27.15, 32.85]) b.push(box(32.3, S, z, .25, 3.2, .25, 'metal_dark'));
+  for (const z of [33.3, 38.7]) b.push(box(37.6, S, z, .25, 3.2, .25, 'metal_dark'));
   // container stacks
   b.push(...container(30, S, 46, 0, 'container_red'), ...container(30, S + 2.6, 46, 0, 'container_blue'), ...container(30, S, 43.4, 0, 'container_yellow'));
   b.push(...container(46, S, 48, 90, 'container_green'));
   // sand piles (ramps)
   b.push(ramp(28, S, 33, 5, 1.6, 5, 180, 'sand'), ramp(28, S, 28, 5, 1.6, 5, 0, 'sand'));
   // crane: mast + jib + counterweight
-  b.push(box(50, S, 50, 1.6, 22, 1.6, 'metal_yellow'), box(40, S + 22, 50, 26, 1.2, 1.2, 'metal_yellow'), box(52, S + 20.5, 50, 3, 1.5, 2, 'concrete_dark'));
+  b.push(box(50, S, 50, 1.6, 22, 1.6, 'metal_yellow'), box(40, S + 22, 50, 26, 1.2, 1.2, 'metal_yellow'), box(52, S + 20.5, 50, 2, 1.5, 2, 'concrete_dark'));
   b.push(decor(50, S + 23.2, 50, 0.3, 3, 0.3, 'metal_yellow'), decor(32, S + 21.2, 50, 0.08, 0.8, 0.08, 'metal_dark'));
   // site fence (low, mantle-able) with gaps
   b.push(...wall('x', 24, 52, 24.3, S, 1.4, 0.15, 'metal_dark', [{ at: 30, w: 4, y1: 1.4 }, { at: 44, w: 4, y1: 1.4 }]));
   b.push(...wall('z', 24, 52, 24.3, S, 1.4, 0.15, 'metal_dark', [{ at: 30, w: 4, y1: 1.4 }, { at: 42, w: 4, y1: 1.4 }]));
-  b.push(strip(38, S + 1.4, 24.3, 28, 0.06, 0.17, 'hazard'));
+  for (const [x, w] of [[26, 4], [37, 10], [49, 6]]) b.push(strip(x, S + 1.4, 24.3, w, .06, .17, 'hazard'));
 }
 
 // ------------------------------------------------------------ cross-street bridges between rooftops

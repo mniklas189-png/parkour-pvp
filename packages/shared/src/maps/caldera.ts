@@ -21,7 +21,7 @@ for (const s of [-1,1]) {
   for (const t of [-1,1]) {
     b.push(box(7*s,0,7*t,2,10,2,'plaster_rust'),strip(7*s,0,8.02*t,.52,10,.04,'neon_b'),
       box(14*s,0,13*t,7,2.4,1.4,'panel_white',0,35*s*t),crate(9*s,0,19*t,1.7),
-      box(31*s,0,23*t,14,4.5,2,'concrete_dark',0,-32*s*t),
+      box(29*s,0,19*t,14,4.5,2,'concrete_dark',0,-32*s*t),
       ...container(20*s,0,32*t,0,'container_blue'),crate(24*s,0,31*t,1.6),
       box(12*s,0,52*t,4,3,13,'reef'),box(42*s,0,8*t,10,2.1,3,'reef'),
       ...pad(29*s,0,34*t,18,[-9*s,-9*t]));
@@ -86,7 +86,7 @@ b.push(...ring.brushes);
 // The same trunk positions drive collision and scenery.
 export const PINES: [number,number,number][] = [];
 for (const s of [-1,1]) for (const t of [-1,1]) {
-  for (const [x,z] of [[26,12],[18,26],[8,43],[45,16],[15,63],[76,12],[8,88],[86,42],[87,61],[68,87],[46,86],[23,72],[62,21]]) {
+  for (const [x,z] of [[26,12],[18,26],[8,43],[45,16],[15,63],[76,12],[8,88],[86,42],[87,61],[82,87],[51,86],[23,72],[62,21]]) {
     const height=7+(x+z)%6;
     PINES.push([x*s,z*t,height]);
     b.push(box(x*s,0,z*t,.85,height,.85,'wood',BF.INVISIBLE));

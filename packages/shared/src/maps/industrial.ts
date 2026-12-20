@@ -32,18 +32,21 @@ for (let x = -48; x <= 48; x += 16) { b.push(decor(x, 9, -55.9, 1.2, 0.3, 0.2, '
   b.push(...wall('z', -29.4, 9.4, -14.3, 0, H, T, 'cladding_blue', [{ at: -10, w: 8, y1: 6 }, { at: 4, w: 4, y1: 4 }, { at: -22, w: 3, y0: 6.5, y1: 8 }]));
   // roof with a skylight slot you can drop through
   b.push(box(-44, H, -10, 12, 0.5, 40, 'panel_grey'), box(-21, H, -10, 14, 0.5, 40, 'panel_grey'));
-  b.push(box(-32, H, -27, 10, 0.5, 6, 'metal_dark'), box(-32, H, 7, 10, 0.5, 6, 'metal_dark'));
-  b.push(box(-32, H + 0.5, -10, 10.4, 0.3, 0.3, 'metal_dark'), strip(-32, H - 0.2, -10, 10, 0.1, 28, 'neon_b'));
+  b.push(box(-33, H, -27, 10, 0.5, 6, 'metal_dark'), box(-33, H, 7, 10, 0.5, 6, 'metal_dark'));
+  b.push(box(-33, H + 0.5, -10, 10.4, 0.3, 0.3, 'metal_dark'), strip(-33, H + .8, -10, 10, .05, .2, 'neon_b'));
   // exterior stairs to the roof along the south face
-  b.push(...stairs(-48.5, 0, 11, 1.6, 0.3, 0.5, 42, 90, 'concrete'));
+  b.push(...stairs(-48.5, 0, 10.8, 1.6, 12.5 / 42, 0.5, 42, 90, 'concrete'));
+  b.push(box(-26.5, 0, 10.8, 2, 12.5, 1.6, 'concrete'));
   b.push(...acUnit(-44, H + 0.5, -22), ...acUnit(-20, H + 0.5, 2, 90), box(-22, H + 0.5, -24, 3, 2.6, 3, 'metal'));
   // interior catwalk loop at 5 m (stairs in the NW corner)
   const C = 5;
   b.push(...catwalk('x', -49.4, -14.6, -28.4, C, 2, { railSides: ['b'], legs: 5 }));
   b.push(...catwalk('x', -49.4, -14.6, 8.4, C, 2, { railSides: ['a'], legs: 5 }));
-  b.push(...catwalk('z', -27.4, 7.4, -48.4, C, 2, { railSides: ['b'], legs: 4 }));
+  b.push(...catwalk('z', -27.4, 7.4, -48.4, C, 2, { rail: false, legs: 4 }));
   b.push(...catwalk('z', -27.4, 7.4, -15.6, C, 2, { railSides: ['a'], legs: 4 }));
-  b.push(...stairs(-46.4, 0, -12, 2, 0.29, 0.5, 17, 180, 'metal_yellow'));
+  b.push(...wall('z', -27.4, 7.4, -47.45, C, 1, .1, 'rail', [{ at: -21.5, w: 2, y1: 1 }], BF.BULLET_PASS),
+    box(-46.4, 0, -21.5, 2, C, 2, 'metal_dark'));
+  b.push(...stairs(-46.4, 0, -12, 2, C / 17, 0.5, 17, 180, 'metal_yellow'));
   // storage racks you can climb and run along (3.2 m)
   for (const x of [-40, -32, -24]) {
     b.push(box(x, 0, -10, 1.6, 3.2, 18, 'metal_yellow'));
@@ -70,9 +73,9 @@ for (let x = -48; x <= 48; x += 16) { b.push(decor(x, 9, -55.9, 1.2, 0.3, 0.2, '
   // mezzanine office (y 4) along the east wall
   b.push(box(44.7, 3.7, 10, 9.4, 0.3, 38.8, 'grate', BF.NO_WALLRUN));
   for (const z of [-8.5, 0, 10, 20, 28.5]) b.push(box(40.3, 0, z, 0.4, 3.7, 0.4, 'metal_dark'));
-  b.push(box(40.1, 4, 10, 0.1, 1.0, 38.8, 'rail', BF.BULLET_PASS));
+  b.push(...wall('z', -9.4, 29.4, 40.1, 4, 1, .1, 'rail', [{ at: 18.5, w: 2, y1: 1 }], BF.BULLET_PASS));
   b.push(...stairs(37, 0, 26, 2, 0.31, 0.5, 13, 180, 'metal_yellow'));
-  b.push(box(37, 0, 19, 2, 4.0, 1, 'metal_dark'));
+  b.push(box(38, 3.7, 18.5, 4, .3, 2, 'metal_dark'));
   b.push(...wall('x', 41, 49.4, -2, 4, 3, 0.3, 'panel_grey', [{ at: 44, w: 1.4, y1: 2.4 }]), box(45, 4, 2, 9, 3, 0.3, 'panel_grey'));
   b.push(decor(41.05, 5, 0, 0.06, 1.4, 3.6, 'window_cool'), box(45.2, 7, 0, 8.4, 0.2, 4.3, 'panel_grey'));
   // container rows inside (2-high, with a gap to slide through)
@@ -131,7 +134,7 @@ for (let x = -48; x <= 48; x += 16) { b.push(decor(x, 9, -55.9, 1.2, 0.3, 0.2, '
   // big exhaust stacks + blocks on top of the duct for vertical play
   for (const x of [-30, 0, 30]) { b.push(box(x, IN + TH, z0, 3, 1.4, 3, 'metal_dark'), box(x, IN + TH + 1.4, z0, 2, 14, 2, 'brick_dark'), strip(x, IN + TH + 15.2, z0, 2.02, 0.3, 2.02, 'neon_c')); }
   // a raised walkway north of the duct
-  b.push(...catwalk('x', -46, 46, -51, 3.4, 3, { mat: 'grate', railSides: ['a'], legs: 10 }));
+  b.push(...catwalk('x', -47, 47, -51, 3.4, 3, { mat: 'grate', railSides: ['a'], legs: 10 }));
   b.push(ramp(-48.5, 0, -46, 3, 3.4, 4, 180, 'metal_yellow'), ramp(48.5, 0, -46, 3, 3.4, 4, 180, 'metal_yellow'));
   b.push(box(-48.5, 0, -50.5, 3, 3.4, 5, 'metal_dark'), box(48.5, 0, -50.5, 3, 3.4, 5, 'metal_dark'));
 }
@@ -140,7 +143,7 @@ for (let x = -48; x <= 48; x += 16) { b.push(decor(x, 9, -55.9, 1.2, 0.3, 0.2, '
 {
   b.push(box(10, 0, 36, 50, 1.4, 8, 'concrete'));
   b.push(strip(10, 1.4, 31.98, 50, 0.08, 0.06, 'hazard'));
-  b.push(...stairs(-17, 0, 36, 4, 0.28, 0.5, 5, 90, 'concrete'));
+  b.push(...stairs(-17.5, 0, 36, 4, 0.28, 0.5, 5, 90, 'concrete'));
   for (const x of [-6, 8, 22]) {
     b.push(box(x, 1.1, 46, 2.6, 2.8, 12, 'container_white'), box(x, 0, 42, 2.2, 1.1, 1.5, 'metal_dark'), box(x, 0, 50.5, 2.2, 1.1, 2, 'metal_dark'));
     b.push(strip(x, 3.9, 46, 2.62, 0.05, 12, 'neon_d'));
@@ -151,16 +154,21 @@ for (let x = -48; x <= 48; x += 16) { b.push(decor(x, 9, -55.9, 1.2, 0.3, 0.2, '
 
 // ------------------------------------------------------------ SW: silo cluster with ring catwalk
 {
-  const silos: [number, number][] = [[-44, 30], [-36, 42], [-48, 44]];
+  const silos: [number, number][] = [[-45, 30], [-35, 42], [-48, 44]];
   for (const [x, z] of silos) {
     b.push(box(x, 0, z, 5, 15, 5, 'tank'), box(x, 0, z, 5, 15, 5, 'tank', 0, 45));
     b.push(box(x, 15, z, 3, 1.2, 3, 'metal_dark', 0, 22.5));
     b.push(strip(x, 6.9, z, 5.4, 0.08, 5.4, 'neon_d'));
   }
-  b.push(...catwalk('x', -48, -32, 36, 7, 2.6, { mat: 'grate', legs: 3 }));
-  b.push(...catwalk('z', 30, 46, -40, 7, 2.6, { mat: 'grate', legs: 3 }));
-  b.push(...stairs(-30, 0, 46, 2, 0.29, 0.5, 24, 180, 'metal_yellow'));
-  b.push(box(-30, 0, 33.5, 2, 7, 1.2, 'metal_dark'));
+  // Split the rails and the north/south deck at the crossing.
+  b.push(...catwalk('x', -48, -32, 36, 7, 2.6, { rail: false, legs: 2 }),
+    ...catwalk('z', 30, 34.7, -40, 7, 2.6),
+    ...catwalk('z', 37.3, 46, -40, 7, 2.6));
+  for (const z of [34.75, 37.25]) {
+    b.push(...wall('x', -48, -32, z, 7, 1, .1, 'rail', [{ at: -40, w: 2.6, y1: 1 }], BF.BULLET_PASS));
+  }
+  b.push(...stairs(-30, 0, 49, 2, 7 / 24, 0.5, 24, 180, 'metal_yellow'));
+  b.push(box(-30.5, 0, 36, 3, 7, 2, 'metal_dark'));
   b.push(...container(-24, 0, 50, 0, 'container_green'), crate(-26, 0, 28, 1.4), crate(-24.6, 0, 28, 1.4));
 }
 
@@ -169,7 +177,7 @@ for (let x = -48; x <= 48; x += 16) { b.push(decor(x, 9, -55.9, 1.2, 0.3, 0.2, '
   b.push(...tower(40, -28, 16, 12, 6, 'concrete', { windows: 'window_dark', parapet: 0.9 }));
   b.push(box(36, 6.1, -28, 4, 3.5, 4, 'metal'), box(44, 6.1, -28, 4, 3.5, 4, 'metal'));
   b.push(strip(36, 9.6, -28, 3.2, 0.06, 3.2, 'neon_b'), strip(44, 9.6, -28, 3.2, 0.06, 3.2, 'neon_b'));
-  b.push(...stairs(31, 0, -21, 1.6, 0.3, 0.5, 20, 180, 'metal'));
+  b.push(...stairs(31, 0, -21, 2, .345, .5, 20, 180, 'metal'), box(31, 0, -32, 2, 6.9, 2, 'metal_dark'));
   b.push(dumpster(50, 0, -21, 0), crate(28, 0, -32, 1.2));
 }
 

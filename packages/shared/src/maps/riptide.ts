@@ -9,19 +9,19 @@ for (const s of [-1,1]) {
   const x = s*29, z = s*12, yaw = s*90, team = s < 0 ? 0 : 1;
   b.push(clip(41*s,0,0,2,55,62),clip(0,0,30*s,82,55,2));
   // Staggered beaches and a wooden causeway to the middle.
-  b.push(box(33*s,0,0,14,1.5,50,'sand'),ramp(23*s,0,0,8,1.5,6,yaw,'sand'),
+  b.push(box(33*s,0,0,14,1.5,50,'sand'),box(23*s,0,0,6,1.5,4,'timber'),ramp(23*s,0,-5*s,5,1.5,6,s>0?0:180,'sand'),
     box(16*s,0,0,8,1.5,4,'timber'),box(23*s,0,-s*16,6,1.5,9,'sand'),
     ramp(17*s,0,-s*16,5,1.5,6,yaw,'sand'),
-    box(34*s,1.5,-s*6,7,3.8,4,'reef'),box(28*s,1.5,s*4,4,1.3,3,'reef'),
+    box(33*s,1.5,-s*6,6,3.8,4,'reef'),box(28*s,1.5,s*4,4,1.3,3,'reef'),
     ...[7,19].flatMap(i=>[box(37*s,1.5,-s*i,1.1,5,1.1,'wood'),
       box(37*s,1.5,s*i,.72,7,.72,'wood',BF.INVISIBLE)]));
   // Raised decks, cabin roofs and boarding ramps at opposite corners.
-  b.push(box(10*s,0,z,24,2.4,8,'timber'),box(10*s,0,z+5,20,1.2,1.4,'wood'),
-    box(10*s,0,z-5,20,1.2,1.4,'wood'),box(17*s,2.4,z,6,2.7,6,'plaster'),
+  b.push(box(10*s,0,z,24,2.4,8,'timber'),box(10*s,0,z+4.85*s,20,2.4,1.7,'wood'),
+    box(10*s,0,z-4.85*s,20,1.2,1.7,'wood'),box(17*s,2.4,z,6,2.7,6,'plaster'),
     box(17*s,5.1,z,7,.35,7,'plaster_teal'),box(10*s,2.4,z,1,11,1,'wood'),
     box(8.5*s,5.6,z,.4,6,9.3,'wood',BF.INVISIBLE | BF.HANGING | BF.NO_WALLRUN),
     box(10*s,11.8,z,1,1,11,'wood'),ramp(-5*s,0,z,4,2.4,6,yaw,'timber'),
-    ramp(10*s,0,21*s,5,2.4,10,s>0?180:0,'timber'),
+    ramp(10*s,0,21.85*s,5,2.4,8.3,s>0?180:0,'timber'),
     box(24*s,0,z,4,1.5,4,'timber'),crate(4*s,2.4,z+2,1.4),crate(5.5*s,2.4,z+2,1.4));
   for (const t of [-1,1]) {
     b.push(strip(10*s,1.9,z+t*4.02,24,.24,.05,s>0?'trim':'plaster_rust'),

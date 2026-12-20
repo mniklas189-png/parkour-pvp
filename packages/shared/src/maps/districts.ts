@@ -75,7 +75,7 @@ const depot: Template = (P) => {
     if ((i * 3 + j * 5) % 4 === 1) b.push(...container(x, 2.6, z, yaw, P.containers[(i + j + 1) % P.containers.length]));
   }
   b.push(box(-23, 0, 0, 2, 9, 2, P.accent), box(23, 0, 0, 2, 9, 2, P.accent), box(0, 9, 0, 50, .8, 5, P.deck),
-    ramp(-31, 0, 0, 5, 9, 12, 90, P.deck), ramp(31, 0, 0, 5, 9, 12, -90, P.deck), crate(-12, 0, 5, 1.6), crate(12, 0, -5, 1.6));
+    ramp(-31, 0, 0, 5, 9.8, 12, 90, P.deck), ramp(31, 0, 0, 5, 9.8, 12, -90, P.deck), crate(-12, 0, 5, 1.6), crate(12, 0, -5, 1.6));
   return { b, chests: [[-4, 0, 6], [6, 0, -3], [0, 0, -31]], gold: [[0, 9.8, 0]] };
 };
 
@@ -276,7 +276,8 @@ export function buildDistricts(palette: Palette, cells: [number, number][], plan
       const w = 2.5 + rand() * 4, h = 1.3 + rand() * 2.6, d = 2.5 + rand() * 4;
       out.brushes.push(box(x, 0, z, w, h, d, palette.rock, BF.NO_WALLRUN, Math.floor(rand() * 4) * 45));
     } else {
-      out.brushes.push(crate(x, 0, z, 1.8 + rand()), crate(x + 1.9, 0, z + .4, 1.4), crate(x + .7, 1.4, z + .2, 1.2));
+      const size = 1.8 + rand();
+      out.brushes.push(crate(x, 0, z, size), crate(x + size / 2 + .7, 0, z + .4, 1.4), crate(x, size, z, 1.2));
     }
   }
   return out;

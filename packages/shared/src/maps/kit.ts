@@ -176,10 +176,10 @@ export const strip = (x: number, y: number, z: number, w: number, h: number, d: 
 
 /** Mirror a list of brushes across X=0 and Z=0 (point symmetry), for symmetric arena layouts. */
 export function mirrorXZ(bs: B): B {
-  return bs.map((b) => ({ ...b, p: [-b.p[0], b.p[1], -b.p[2]] as [number, number, number], yaw: ((b.yaw ?? 0) + 180) % 360 }));
+  return bs.map((b) => ({ ...b, p: [-b.p[0], b.p[1], -b.p[2]] as [number, number, number], padDir: b.padDir && [-b.padDir[0], -b.padDir[1]], yaw: ((b.yaw ?? 0) + 180) % 360 }));
 }
 export function mirrorX(bs: B): B {
-  return bs.map((b) => ({ ...b, p: [-b.p[0], b.p[1], b.p[2]] as [number, number, number], yaw: b.yaw ? -b.yaw : (b.shape === 'ramp' ? 0 : undefined) }));
+  return bs.map((b) => ({ ...b, p: [-b.p[0], b.p[1], b.p[2]] as [number, number, number], padDir: b.padDir && [-b.padDir[0], b.padDir[1]], yaw: b.yaw ? -b.yaw : (b.shape === 'ramp' ? 0 : undefined) }));
 }
 
 /** Street lamp: post + arm + emissive head. `dir` points the arm (+x, -x, +z, -z). */

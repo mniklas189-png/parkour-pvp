@@ -44,12 +44,14 @@ export function scenery(map: MapDef) {
   const windowTex = new T.CanvasTexture(windows);
   windowTex.colorSpace = T.SRGBColorSpace;
   windowTex.wrapS = windowTex.wrapT = T.RepeatWrapping;
+  // Keep the skyline grounded even when a jump or preview camera clears the perimeter.
+  block(trim, 0, -1.6, 0, 420, 1, 420, '#243146');
   for (let i = 0; i < 82; i++) {
     const angle = i * 2.4, r = (compact ? 64 : stadium ? 89 : 123) + rand() * 55;
     const x = Math.cos(angle) * r, z = Math.sin(angle) * r;
     const w = 6 + rand() * 12, h = 15 + rand() ** 2 * (compact ? 55 : 87);
     const color = warm ? '#e5c4db' : '#b5dbff';
-    block(buildings, x, h / 2, z, w, h, w * .85, color);
+    block(buildings, x, h / 2 - 1, z, w, h + 2, w * .85, color);
     block(buildings, x, h + 1.5, z, w * .7, 3, w * .55, color);
     if (i % 3) {
       block(trim, x, h + 7, z, .48, 10, .48, '#323857');
@@ -98,15 +100,21 @@ export function scenery(map: MapDef) {
         }
       }
     }
+  } else if (map.court) {
+    const [X, Z] = map.court;
+    for (const s of [-1, 1]) {
+      sign(0, 0, 5, s * (Z - .04), s < 0 ? 0 : Math.PI, 7, 1.65);
+      sign(s < 0 ? 1 : 2, s * (X - .04), 5.55, 0, -s * Math.PI / 2, 6, 1.4);
+    }
   } else if (map.id === 'range') {
     for (const [i, d] of [10, 20, 35, 60, 90].entries()) sign(i + 6, -44, 1.25, -1.28 - d, 0, 1.18, .59);
     sign(4, 20, 1.5, -8.97, 0, 2, .4);
     sign(5, 20, .55, -25.58, 0, 3, .75);
     for (const x of [34, 46]) sign(3, x + (x === 34 ? .52 : -.52), 4, -40, x === 34 ? Math.PI / 2 : -Math.PI / 2, 9, 2);
-    sign(0, -20, 9, -108.95, 0, 30, 7);
+    sign(0, -20, 10, -108.95, 0, 30, 6);
     for (let x = -45; x <= 0; x += 5) block(trim, x, .006, -50, .08, .008, 96, '#ff7829');
   } else if (map.id === 'urban') {
-    sign(0, 47, 12.98, 11.67, 0, 5.2, 1.36);
+    sign(0, 47, 11.18, 12.16, 0, 5.2, 1.36);
     sign(11, 49.71, 16.2, -38, -Math.PI / 2, 16, 3.1);
   }
   for (const b of map.brushes) if ((b.flags ?? 0) & BF.JUMPPAD) {

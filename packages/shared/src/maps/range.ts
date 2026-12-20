@@ -35,7 +35,7 @@ for (const d of dists) {
 // cover pieces in the field (practice peeking)
 b.push(box(-30, 0, -18, 4, 1.2, 1, 'concrete'), box(-10, 0, -28, 1, 2.6, 4, 'concrete'), box(-22, 0, -45, 6, 1.6, 1, 'concrete'));
 // back berm
-b.push(ramp(-20, 0, -102, 50, 6, 10, 180, 'concrete_dark'));
+b.push(ramp(-20, 0, -103, 50, 6, 12, 180, 'concrete_dark'));
 
 const targets: TargetDef[] = [];
 const lanes = [-36, -28, -20, -12, -4];

@@ -429,7 +429,7 @@ export class App {
     const maps = Object.values(MAPS).filter((m) => m.modes.includes(mode));
     return h('div', { class: 'tiles' }, ...maps.map((m, i) => {
       const pr = mode === 'trial' ? trialPR(m.id) : null;
-      const meta = mode === 'trial' && m.trial ? (pr ? `PR ${fmtTime(pr.time)}  ·  ${medal(pr.time, m)}` : `GOLD ${fmtTime(m.trial.gold, false)}`) : MAP_KIND[m.id] ?? '';
+      const meta = mode === 'trial' && m.trial ? (pr ? `PR ${fmtTime(pr.time)}  ·  ${medal(pr.time, m)}` : `GOLD ${fmtTime(m.trial.gold, false)}`) : m.court ? m.court.map(n => 2 * n).join(' × ') + ' M' : m.royale ? 2 * m.royale.half + ' M' : MAP_KIND[m.id] ?? '';
       return h('button', { class: `tile map-card${m.id === sel ? ' sel' : ''}`, onclick: () => { audio.play('ui_click', 1, 1, 'ui'); pick(m.id); } },
         h('img', { alt: '', src: import.meta.env.BASE_URL + 'maps/' + m.id + '.webp' }),
         h('span', { class: 't-ix' }, String(i + 1).padStart(2, '0')), h('span', { class: 't-name' }, m.name), h('span', { class: 't-desc' }, m.tagline), h('span', { class: 't-meta' }, meta));

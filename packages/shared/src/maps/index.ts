@@ -1,4 +1,5 @@
-import { SUNSCAR, TIMBERFALL } from './frontier';
+import { PULSE, HOIST, SOLSTICE, OVERPASS } from './duels';
+import { SUNSCAR, TIMBERFALL, SUNDIAL, JUNCTION } from './frontier';
 import { CALDERA } from './caldera';
 export { PINES } from './caldera';
 import { ORBIT } from './orbit';
@@ -18,6 +19,10 @@ export const MAPS: Record<string, MapDef> = {
   industrial: INDUSTRIAL,
   arena: ARENA,
   crucible: CRUCIBLE,
+  pulse: PULSE,
+  hoist: HOIST,
+  solstice: SOLSTICE,
+  overpass: OVERPASS,
   afterglow: AFTERGLOW,
   sunfall: SUNFALL,
   riptide: RIPTIDE,
@@ -25,6 +30,8 @@ export const MAPS: Record<string, MapDef> = {
   caldera: CALDERA,
   sunscar: SUNSCAR,
   timberfall: TIMBERFALL,
+  sundial: SUNDIAL,
+  junction: JUNCTION,
   range: RANGE,
 };
 export const COMBAT_MAPS = (): MapDef[] => Object.values(MAPS).filter((m) => m.modes.includes('ffa'));
