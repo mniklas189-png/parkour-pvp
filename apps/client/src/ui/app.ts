@@ -18,7 +18,7 @@ import { LocalTransport } from '../net/local';
 import { connectOnline, fetchRooms, serverUrl, JoinRequest } from '../net/online';
 import { Transport } from '../net/transport';
 import { audio } from '../audio/audio';
-import { h, clear, fmtTime, sparks } from './dom';
+import { h, clear, fmtTime } from './dom';
 import { ICONS } from './icons';
 import { profile, level, trialPR } from '../game/profile';
 import { FrameProfiler } from '../engine/bench';
@@ -372,7 +372,6 @@ export class App {
     };
     updateSound();
     return h('div', { class: 'screen lobby' },
-      !settings.reduceMotion && sparks(),
       h('div', { class: 'lobby-stack' },
         h('img', { class: 'wordmark', src: import.meta.env.BASE_URL + 'wordmark.svg', alt: 'Vector Rush' }),
         h('nav', { class: 'lobby-nav', 'aria-label': 'Main menu' },

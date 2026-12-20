@@ -88,4 +88,4 @@ See [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md), [docs/DEPLOYMENT.md](docs/DEPLOY
 
 ## License
 
-The code uses the MIT license. Barlow Condensed and JetBrains Mono are self-hosted via Fontsource under the SIL Open Font License. The game combines Blender models, procedural scenery and sound, and an [AI-generated lobby illustration](art/sunset.md).
+The code uses the MIT license. Barlow Condensed and JetBrains Mono are self-hosted via Fontsource under the SIL Open Font License. The lobby shows the in-game Ash runner carrying a Kestrel above the skybridges on Afterglow.

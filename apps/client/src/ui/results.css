@@ -38,7 +38,7 @@
   z-index: -2;
   background: linear-gradient(90deg, #060d1d 13%, #071021e8 32%, #07102294 49%, transparent 70%),
               linear-gradient(0deg, #050c20ad, transparent 38%),
-              url('/sunset.webp') 14cqw 22% / cover no-repeat;
+              url('/afterglow-lobby.webp') 50% 35% / cover no-repeat;
   filter: saturate(.35) brightness(.7);
 }
 .results-screen.won::before { filter: none; }
@@ -141,7 +141,7 @@
 @container (orientation: portrait) {
   .results-screen::before {
     background: linear-gradient(110deg, #060d1df2, #06112088 52%, transparent),
-                url('/sunset.webp') 46% top / cover;
+                url('/afterglow-lobby.webp') 65% top / cover;
   }
 }
 @container (max-height: 550px) {
