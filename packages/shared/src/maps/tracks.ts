@@ -123,9 +123,11 @@ function switchback(): MapDef {
   deck(b,13,25.5,34,28,12,true);
   arrows(b,-27.8,22,12);
   arrows(b,-23,22,11,0,'neon_b');
-  arrows(b,-26,25.5,-33,-90);
+  arrows(b,-26,25.5,-29,-55);
+  arrows(b,-23,25.5,-31,-90);
   arrows(b,-3,25.5,-32,-90);
-  arrows(b,23,25.5,-32,180);
+  arrows(b,19,25.5,-32,-132);
+  arrows(b,22,25.5,-29,180);
   arrows(b,24.8,25.5,-21,180);
   arrows(b,19,25.5,-20,180,'neon_b');
   arrows(b,22,25.5,24,135);
@@ -138,9 +140,9 @@ function switchback(): MapDef {
     trial:{ start, difficulty:'Medium', gold:19, silver:24, bronze:36, checkpoints:[
       gate(-26,22,20,'Left wall or right steps'),
       gate(-26,22,-10,'Wall run left or hop right',10,false,7),
-      gate(-26,25.5,-32,'Up the ramp, then right',10),
+      gate(-26,25.5,-26.6,'Up the ramp, then right',10),
       gate(-7,25.5,-32,'Slide under the barrier',12,true),
-      gate(22,25.5,-32,'Jump the gap, then turn right',12,true),
+      { ...gate(17,25.5,-32,'Jump the gap, then turn right',14,true), exitYaw:-147 },
       gate(22,25.5,2,'Wall run left or hop right',10,false,7),
       gate(22,25.5,21,'Vault, then cut right',10),
       gate(5,25.5,34,'Right to the finish',11,true),
@@ -175,9 +177,9 @@ function apogee(): MapDef {
       gate(-28,26,43,'Low gravity · Jump late'),
       gate(-28,26,19,'Leap to the blue deck'),
       { ...gate(-28,27.5,-8,'Double jump at the apex'), exitYaw:0 },
-      gate(-16,29.5,-33,'Launch diagonally right',13,false,8),
-      gate(14,31,-33,'Right, then double jump',12,true,7),
-      gate(23,31,-12,'Turn right and stay wide'),
+      gate(-17,29.5,-30,'Launch diagonally right',12,false,8),
+      gate(12,31,-33,'Right, then double jump',12,true,7),
+      gate(20.5,31,-12,'Turn right and stay wide',14),
       { ...gate(17,28,11,'Jump to the right',10,false,8), exitYaw:180 },
       gate(0,29.5,38,'Launch to the finish',14,false,9),
     ] },

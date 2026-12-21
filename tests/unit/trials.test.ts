@@ -107,6 +107,22 @@ describe('medal runs', () => {
 });
 
 describe('trial recovery', () => {
+  it('catches tight racing lines before the turn on Switchback and Apogee', () => {
+    for (const [id, gate, x, z] of [
+      ['switchback', 3, -22, -26.5], // crest of the ramp, right side
+      ['switchback', 5, 17, -26],   // inside line towards the stepping stone
+      ['apogee', 4, -13, -30],      // landing on the launch deck
+      ['apogee', 5, 12, -28],
+      ['apogee', 6, 15, -12],
+    ] as const) {
+      const { p, step, trial } = runner(id);
+      p.trial.active = true;
+      p.trial.next = gate - 1;
+      p.mv.pos = { x, y:trial.checkpoints[gate - 1].p[1], z };
+      expect(step()).toMatchObject({kind:'cp', index:gate - 1});
+    }
+  });
+
   it('keeps dedicated courses out of multiplayer combat rotation', () => {
     for (const course of Object.values(MAPS).filter(m => m.trial?.difficulty)) {
       for (const mode of ['trial', 'ffa', 'tdm', 'duel', 'royale'] as const) {

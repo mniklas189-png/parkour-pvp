@@ -1,6 +1,6 @@
 import { WebSocket } from 'ws';
 import {
-  ROYALE_MAX, ROYALE_MAP, zoneOf, EvType, GameSim, getMap, MatchConfig, DEFAULT_MATCH, Writer, encodeSnapshot, SimEvent, ServerMsg, RoomInfo, WeaponId, MAPS, BotSkill, Cosmetics,
+  RACE_CAPACITY, ROYALE_MAX, ROYALE_MAP, zoneOf, EvType, GameSim, getMap, MatchConfig, DEFAULT_MATCH, Writer, encodeSnapshot, SimEvent, ServerMsg, RoomInfo, WeaponId, MAPS, BotSkill, Cosmetics,
 } from '@vr/shared';
 
 export const MAX_PLAYERS = 12;
@@ -23,6 +23,10 @@ export interface Client {
 const royaleMap = (id?: string) => id && Object.hasOwn(MAPS, id) && MAPS[id].royale ? id : ROYALE_MAP;
 
 export function sanitizeCfg(c: Partial<MatchConfig>): MatchConfig {
+  if (c.mode === 'trial' && (c.race === '1v1' || c.race === 'group')) {
+    const mapId = typeof c.mapId === 'string' && Object.hasOwn(MAPS,c.mapId) && MAPS[c.mapId].trial ? c.mapId : 'slipstream';
+    return { mode:'trial', race:c.race, mapId, bots:0, botSkill:1, timeLimit:Math.max(120, MAPS[mapId].trial!.bronze * 2), scoreLimit:0 };
+  }
   if (c.mode === 'royale') return {
     mode: 'royale', mapId: royaleMap(c.mapId), scoreLimit: 0, timeLimit: zoneOf(MAPS[royaleMap(c.mapId)].royale).seconds, intermission: 12,
     bots: Math.min(ROYALE_MAX, Math.max(0, Math.round(Number(c.bots) || 0))),
@@ -62,14 +66,15 @@ export class Room {
   info(): RoomInfo {
     let humans = 0;
     for (const p of this.sim.players.values()) if (!p.isBot && !p.isDummy) humans++;
-    return { code: this.code, mode: this.cfg.mode, mapId: this.cfg.mapId, players: this.sim.players.size, humans, max: this.max, phase: this.sim.phase, joinable: humans < this.max && (this.cfg.mode !== 'royale' || this.sim.royaleLobby) };
+    return { code: this.code, race:this.cfg.race, mode: this.cfg.mode, mapId: this.cfg.mapId, players: this.sim.players.size, humans, max: this.max, phase: this.sim.phase, joinable: humans < this.max && (!this.cfg.race || this.sim.raceLobby) && (this.cfg.mode !== 'royale' || this.sim.royaleLobby) };
   }
 
   /** Player capacity (a 1v1 room holds exactly two). */
-  get max() { return this.cfg.mode === 'royale' ? ROYALE_MAX : this.cfg.mode === 'duel' ? 2 : MAX_PLAYERS; }
+  get max() { return this.cfg.race ? RACE_CAPACITY[this.cfg.race] : this.cfg.mode === 'royale' ? ROYALE_MAX : this.cfg.mode === 'duel' ? 2 : MAX_PLAYERS; }
   get humanCount() { return this.clients.size; }
 
   join(c: Client, loadout: [WeaponId, WeaponId], cos?: Cosmetics): boolean {
+    if (this.cfg.race && !this.sim.raceLobby) return false;
     if (this.cfg.mode === 'royale' && !this.sim.royaleLobby) return false;
     if (this.clients.size >= this.max) return false;
     // make room by removing a bot if full
@@ -88,8 +93,13 @@ export class Room {
   }
 
   setReady(c: Client, value: boolean) {
-    if (!this.sim.royaleLobby || !this.clients.has(c.id) || value === this.ready.has(c.id)) return;
+    if (!this.clients.has(c.id) || value === this.ready.has(c.id)) return;
+    if (this.cfg.race) {
+      if (!this.sim.raceLobby && this.sim.phase !== 'ended') return;
+      if (value && this.sim.phase === 'ended' && this.humanCount === 1) this.sim.restart();
+    } else if (!this.sim.royaleLobby) return;
     if (value) this.ready.add(c.id); else this.ready.delete(c.id);
+    if (this.cfg.race && this.ready.size === this.humanCount && this.sim.startRace()) this.ready.clear();
     this.broadcastRoster();
   }
 
@@ -106,10 +116,17 @@ export class Room {
     this.clients.delete(c.id);
     this.ready.delete(c.id);
     this.sim.removePlayer(c.id);
+    if (this.cfg.race && this.humanCount === 1) {
+      if (this.sim.phase === 'warmup' || (this.sim.phase === 'ended' && this.ready.size)) {
+        this.sim.restart();
+        this.ready.clear();
+      }
+    }
+    if (this.cfg.race && this.ready.size === this.humanCount && this.sim.startRace()) this.ready.clear();
     c.room = null;
     if (this.clients.size === 0) {
       this.emptySince = Date.now();
-      if (this.cfg.mode === 'royale') {
+      if (this.cfg.race || this.cfg.mode === 'royale') {
         this.sim.restart();
         this.pendingEvents.length = 0;
       }
@@ -155,7 +172,7 @@ export class Room {
 
   broadcastRoster() {
     const list = this.sim.roster();
-    if (this.sim.royaleLobby) for (const p of list) p.ready = this.ready.has(p.id);
+    if (this.sim.royaleLobby || this.cfg.race) for (const p of list) p.ready = this.ready.has(p.id);
     const msg: ServerMsg = { t: 'roster', list };
     const s = JSON.stringify(msg);
     for (const c of this.clients.values()) if (c.ws.readyState === WebSocket.OPEN) c.ws.send(s);

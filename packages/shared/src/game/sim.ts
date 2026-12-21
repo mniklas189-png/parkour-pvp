@@ -10,7 +10,7 @@ import { ROYALE_COUNTDOWN, stormAt, zoneOf } from './royale';
 import { nearbyLoot, exchangeGun, inReach, upgrades, LootChoice, rollLoot, knifeOnly, KIT_LIMIT, KIT_HEALTH, MAX_SHIELD, CHEST_SHIELD, LOOT_TIERS, LootDrop, rollTier, gunSlot, dropAt, takeSupplies, goldGuns, GOLD_KITS, GOLD_SHIELD } from './loot';
 import { rayVsPlayer } from './hitbox';
 import {
-  TrialRun, MatchConfig, PlayerEntity, SimEvent, EvType, InputCmd, Snapshot, NetPlayer, RosterEntry, Phase,
+  TrialRun, RaceRow, RaceState, MatchConfig, PlayerEntity, SimEvent, EvType, InputCmd, Snapshot, NetPlayer, RosterEntry, Phase,
 } from './types';
 import { BotBrain } from '../bots/brain';
 import { NavGraph, buildNavGraph } from '../bots/nav';
@@ -44,6 +44,7 @@ const BOT_NAMES = ['Vesper', 'Kilo', 'Rune', 'Mako', 'Juno', 'Talon', 'Nyx', 'Or
   'Cinder', 'Hollis', 'Pike', 'Saffi', 'Brask', 'Iota', 'Marlow', 'Tamsin', 'Corvo', 'Zephyr'];
 
 const tr = newTrace();
+export const RACE_BUTTONS = BTN.SPRINT | BTN.JUMP | BTN.CROUCH | BTN.HEAL | BTN.USE;
 const tmp = v3(), tmp2 = v3(), rew = v3();
 
 /**
@@ -69,7 +70,7 @@ export function simulateCmd(world: World, mv: PlayerMove, ws: WeaponState, cmd: 
  * Shared by the server and client prediction so both agree tick-for-tick.
  */
 export function inputFrozen(mode: string, phase: Phase, roundT: number): boolean {
-  return phase === 'ended' || (mode === 'royale' && phase === 'warmup') || (mode === 'duel' && phase === 'warmup' && roundT > 0 && roundT <= ROUND_COUNTDOWN);
+  return phase === 'ended' || ((mode === 'royale' || mode === 'trial') && phase === 'warmup') || (mode === 'duel' && phase === 'warmup' && roundT > 0 && roundT <= ROUND_COUNTDOWN);
 }
 
 /**
@@ -148,7 +149,69 @@ export class GameSim {
       for (const t of map.targets) this.addDummy(t.p, t.yaw, t.strafe, t.label);
     }
     if (cfg.mode === 'royale') this.timeLeft = this.cfg.timeLimit = zoneOf(map.royale).seconds;
-    if (cfg.mode === 'royale' || cfg.mode === 'duel') this.phase = 'warmup';
+    if (cfg.race || cfg.mode === 'royale' || cfg.mode === 'duel') this.phase = 'warmup';
+  }
+
+  private raceStart = 0;
+  private raceDeparted: RaceRow[] = [];
+  get raceLobby() { return !!this.cfg.race && this.phase === 'warmup' && this.roundT === 0; }
+
+  startRace() {
+    if (!this.cfg.race || this.players.size < 2 || (!this.raceLobby && this.phase !== 'ended')) return false;
+    this.restart();
+    this.roundT = 3;
+    return true;
+  }
+
+  private advanceRace() {
+    if (this.phase !== 'warmup' || !this.roundT) return;
+    if (this.players.size < 2) { this.roundT = 0; return; }
+    this.roundT = Math.max(0, this.roundT - DT);
+    if (this.roundT > 1e-6) return;
+    this.roundT = 0;
+    this.phase = 'live';
+    this.raceStart = this.tick;
+    for (const p of this.players.values()) {
+      p.trial.active = true;
+      p.trial.startTick = this.tick;
+      p.credits = 0;
+    }
+  }
+
+  private checkRaceFinish() {
+    const total = this.map.trial!.checkpoints.length;
+    const finish = [...this.players.values()].map(p => p.trial.splits[total - 1]);
+    const elapsed = (this.tick - this.raceStart) * DT;
+    const times = finish.concat(this.raceDeparted.map(row => row.splits[total - 1]));
+    const first = Math.min(...times.map(t => t ?? Infinity));
+    this.timeLeft = Math.max(0, Math.min(this.cfg.timeLimit, first + 30) - elapsed);
+    if (this.timeLeft <= 0 || finish.every(t => t !== undefined)) this.phase = 'ended';
+  }
+
+  private raceRow(p: PlayerEntity, left = false): RaceRow {
+    return {id: p.id, name: p.name, left, place: 0, boost: p.trial.boost,
+      recoveries: p.trial.recoveries, splits: p.trial.splits.slice()};
+  }
+
+  private standings(): RaceState {
+    const gates = this.map.trial!.checkpoints;
+    const rows = [...this.players.values()].map(p => this.raceRow(p)).concat(this.raceDeparted.map(row => ({...row})));
+    const remaining = (r: RaceRow) => {
+      const [x,y,z] = gates[r.splits.length].p, pos = this.players.get(r.id)!.mv.pos;
+      return Math.hypot(x-pos.x, y-pos.y, z-pos.z);
+    };
+    const finished = (r: RaceRow) => r.splits.length === gates.length;
+    rows.sort((a,b) => {
+      if (finished(a) && finished(b)) return a.splits.at(-1)! - b.splits.at(-1)!;
+      if (finished(a) || finished(b)) return finished(a) ? -1 : 1;
+      if (a.left || b.left) return Number(a.left) - Number(b.left);
+      return b.splits.length - a.splits.length || remaining(a) - remaining(b);
+    });
+    rows.forEach((row,i) => {
+      const prev = rows[i-1];
+      row.place = prev && finished(row) && prev.splits.at(-1) === row.splits.at(-1) ? prev.place : i+1;
+    });
+    return {startTick:this.raceStart, rows};
   }
 
   get royaleLobby() { return this.cfg.mode === 'royale' && this.phase === 'warmup' && this.roundT === 0; }
@@ -252,6 +315,7 @@ export class GameSim {
   removePlayer(id: number) {
     const p = this.players.get(id);
     if (!p) return;
+    if (this.cfg.race && this.raceStart) this.raceDeparted.push(this.raceRow(p, true));
     this.players.delete(id);
     this.bots.delete(id);
     this.events.push({ t: EvType.Leave, id, name: p.name });
@@ -340,6 +404,7 @@ export class GameSim {
    * so clients' queued inputs from that period can still be processed instead of piling up forever.
    */
   grantCredits(ticks: number) {
+    if (this.cfg.race) return;
     for (const p of this.players.values()) p.credits = Math.min(p.credits + ticks, CREDIT_CAP);
   }
 
@@ -348,7 +413,8 @@ export class GameSim {
     this.events.length = 0;
     this.tick++;
     this.time += DT;
-    if (this.cfg.mode === 'royale' && this.phase !== 'ended') this.updateRoyale();
+    if (this.cfg.race) this.advanceRace();
+    else if (this.cfg.mode === 'royale' && this.phase !== 'ended') this.updateRoyale();
     else if (this.phase === 'live' && this.cfg.timeLimit > 0 && this.cfg.mode !== 'trial' && this.cfg.mode !== 'range') {
       this.timeLeft -= DT;
       if (this.timeLeft <= 0) { this.timeLeft = 0; this.endMatch(); }
@@ -379,7 +445,7 @@ export class GameSim {
       // Token bucket: one command per tick plus 3% tolerance, so a client whose clock runs slightly fast
       // (or a server that stalled) drains its backlog instead of accumulating input lag. Long-term a
       // client can never simulate more than 3% faster than real time (speed-hack bound).
-      p.credits = Math.min(p.credits + CREDIT_RATE, CREDIT_CAP);
+      p.credits = Math.min(p.credits + (this.cfg.race ? 1 : CREDIT_RATE), CREDIT_CAP);
       let n = 0;
       while (p.queue.length > 0 && p.credits >= 1 && (n === 0 || (p.queue.length > JITTER_BUFFER && n < MAX_PER_TICK))) {
         const cmd = p.queue.shift()!;
@@ -402,6 +468,7 @@ export class GameSim {
         if (this.cfg.mode !== 'royale' && this.time - p.lastHurtT > REGEN_DELAY && p.hp < MAX_HEALTH) p.hp = Math.min(MAX_HEALTH, p.hp + REGEN_RATE * DT);
       }
     }
+    if (this.cfg.race && this.phase === 'live') this.checkRaceFinish();
     // lag-compensation history
     for (const p of this.players.values()) {
       const o = (this.tick % HIST) * 5;
@@ -413,16 +480,20 @@ export class GameSim {
     p.ack = cmd.seq;
     p.lastCmd = cmd;
     if (!p.alive) return;
-    // duel countdown freezes both players in their spawn
+    // Countdown and result screens hold runners on their marks.
     const frozen = inputFrozen(this.cfg.mode, this.phase, this.roundT);
     if (this.cfg.mode === 'trial') {
+      if (this.cfg.race) {
+        if (frozen || !p.trial.active) return;
+        cmd.buttons &= RACE_BUTTONS;
+      }
       const pressed = cmd.buttons & ~p.mv.prevButtons;
-      if (pressed & BTN.USE) {
+      if (!this.cfg.race && (pressed & BTN.USE)) {
         this.resetTrial(p);
         p.mv.prevButtons = cmd.buttons;
         return;
       }
-      if ((pressed & BTN.HEAL) && p.trial.active) {
+      if (p.trial.active && (pressed & (this.cfg.race ? BTN.HEAL | BTN.USE : BTN.HEAL))) {
         this.recoverTrial(p, cmd.buttons);
         return;
       }
@@ -643,7 +714,9 @@ export class GameSim {
   restart() {
     this.opened.fill(0);
     this.drops.length = 0;
-    this.phase = this.cfg.mode === 'royale' ? 'warmup' : 'live';
+    this.raceStart = 0;
+    this.raceDeparted = [];
+    this.phase = this.cfg.mode === 'royale' || this.cfg.race ? 'warmup' : 'live';
     this.roundT = 0;
     this.timeLeft = this.cfg.timeLimit;
     this.teamScores = [0, 0];
@@ -651,6 +724,7 @@ export class GameSim {
       if (p.isDummy) continue;
       p.placement = undefined;
       p.kills = p.deaths = p.score = p.shots = p.hits = p.heads = p.damage = p.streak = 0;
+      if (this.cfg.race) { p.queue.length = 0; p.mv.prevButtons = 0; }
       if (!this.isDuel) this.spawn(p);
     }
     if (this.isDuel) {
@@ -706,7 +780,7 @@ export class GameSim {
     p.tiers = [0,0];
     p.shield = p.kits = p.healReady = 0;
     const trial = this.cfg.mode === 'trial';
-    p.ws = this.cfg.mode === 'royale' || (trial && this.map.trial?.difficulty) ? knifeOnly() : newWeaponState(p.loadout[0], p.loadout[1]);
+    p.ws = this.cfg.mode === 'royale' || this.cfg.race || (trial && this.map.trial?.difficulty) ? knifeOnly() : newWeaponState(p.loadout[0], p.loadout[1]);
     if (trial) { p.ws.active = 2; p.ws.switchT = 0; }
     p.hp = MAX_HEALTH;
     p.alive = true;
@@ -726,7 +800,12 @@ export class GameSim {
   /** A miss costs the flight time and any boost, never the gates already earned. */
   private recoverTrial(p: PlayerEntity, buttons: number) {
     const run = p.trial;
-    if (!run.checkpoint) {
+    if (!run.checkpoint && this.cfg.race) {
+      this.spawn(p);
+      p.trial = run;
+      run.recoveries++;
+      this.events.push({ t: EvType.Trial, id:p.id, kind:'recover', index:0, time:(this.tick-run.startTick)*DT });
+    } else if (!run.checkpoint) {
       this.resetTrial(p);
     } else {
       this.stopEmote(p);
@@ -811,6 +890,7 @@ export class GameSim {
     for (const p of this.players.values()) players.push(this.netPlayer(p));
     return {
       tick: this.tick, phase: this.phase, timeLeft: this.timeLeft, roundT: this.roundT, teamScores: [this.teamScores[0], this.teamScores[1]], players,
+      race: this.cfg.race ? this.standings() : undefined,
       loot: this.opened.length ? {
         opened: this.opened.slice(), drops: this.drops.map(d => ({...d})),
         tiers: me ? [...me.tiers] : [0,0], shield: me?.shield ?? 0,

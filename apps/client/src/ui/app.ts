@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  sanitizeName, ROYALE_MAP, ROYALE_SECONDS, ROYALE_MAX, MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, BotSkill,
+  sanitizeName, type RaceFormat, ROYALE_MAP, ROYALE_SECONDS, ROYALE_MAX, MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, BotSkill,
   FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS, EMOTES, FLUX_SKINS, BLADE_MODELS, bladeModel, bladeFinish, CrateId, ArtKind, PROFILE_ART,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
@@ -10,6 +10,7 @@ import { RISKY_KEYS } from '../input/input';
 import { WeaponPreview } from './preview';
 import { MenuNavigator } from './gamepadNav';
 import { Inventory } from './inventory';
+import { raceLabel, raceRoom } from './races';
 import { coursePicker, trialFinish } from './trials';
 import { medal } from './trialHud';
 import { Hud } from './hud';
@@ -220,6 +221,7 @@ export class App {
         return;
       }
       if (e.code !== 'Escape' || this.capturingKey) return;
+      if (this.stack[0] === this.raceMenu) { this.browseTrials(); return; }
       if (this.connecting) { this.connecting.abort(); return; }
       if (this.awaitingLock) { this.togglePause(true); return; }
       if (this.stack.length > 1) { this.back(); return; }
@@ -256,7 +258,8 @@ export class App {
     if (!this.session) return;
     this.profiler?.begin();
     this.session.frame(dt);
-    if (this.session.trialResult && !this.session.paused) this.showTrialFinish();
+    if (this.session.t.cfg.race) this.syncRaceRoom(this.session);
+    else if (this.session.trialResult && !this.session.paused) this.showTrialFinish();
     if (this.session.wantsInventory) {
       const request = this.session.wantsInventory;
       this.session.wantsInventory = false;
@@ -276,7 +279,7 @@ export class App {
   private back() {
     if (this.stack.length > 1) { this.stack.pop(); this.render(); audio.play('ui_click', 1, 0.8, 'ui'); }
     else if (this.session && this.stack[0] === this.pauseMenu) this.requestPlay();
-    else if (this.stack[0] === this.trialEndMenu) this.browseTrials();
+    else if (this.stack[0] === this.trialEndMenu || this.stack[0] === this.raceMenu) this.browseTrials();
   }
   private replace(s: Screen) { this.stack[this.stack.length - 1] = s; this.render(); }
   private home() { this.stack = [this.mainMenu]; this.render(); }
@@ -438,7 +441,7 @@ export class App {
       h('div', { class: 'play-options' },
         option('Vs Bots', 'Free for All, Team Deathmatch or 1v1 offline', ICONS.bot, () => this.selectMode(this.botMode)),
         option('With Friends', 'Room codes, private matches and public rooms', ICONS.user, () => this.go(this.privateMenu)),
-        option('Time Trials', 'Race for gold against your best run', ICONS.timer, () => this.go(this.trialsMenu)),
+        option('Time Trials', 'Solo records, 1v1 and multiplayer races', ICONS.timer, () => this.go(this.trialsMenu)),
         option('Practice', 'Targets and movement training', ICONS.gun, () => this.go(this.practiceMenu))),
     );
   }
@@ -536,8 +539,80 @@ export class App {
     );
   }
 
+  private raceFormat?: RaceFormat;
+  private privateRace = false;
+
   private trialsMenu() {
-    return this.sub('Time Trials', 'Play / Time Trials', coursePicker(id => this.startTrial(id)));
+    const format = this.raceFormat;
+    const choice = (label: string, active: boolean, select: () => void) =>
+      h('button', { 'aria-pressed': String(active), onclick: () => {
+        if (active) return;
+        select();
+        this.render();
+        const focus = [...this.ui.querySelectorAll<HTMLButtonElement>('.race-options button')].find(b => b.textContent === label);
+        if (focus && this.input.device === 'pad') this.nav.focus(focus);
+      } }, label);
+    return this.sub('Time Trials', 'Play / Time Trials',
+      h('div', { class: 'race-options' },
+        h('div', { class: 'race-switch' },
+          choice('Solo', !format, () => this.raceFormat = undefined),
+          choice('1v1', format === '1v1', () => this.raceFormat = '1v1'),
+          choice('Multiplayer', format === 'group', () => this.raceFormat = 'group')),
+        format && h('div', { class: 'race-switch privacy' },
+          choice('Find race', !this.privateRace, () => this.privateRace = false),
+          choice('Private room', this.privateRace, () => this.privateRace = true)),
+        this.joinCode()),
+      !!format && h('p', { class: 'race-help' }, 'Pick a course to ' + (this.privateRace ? 'host a private race' : 'find a public race') +
+        (format === '1v1' ? ' against one opponent.' : ' for 2–8 runners.')),
+      coursePicker(mapId => {
+        if (!format) this.startTrial(mapId);
+        else this.startOnline(this.privateRace
+          ? { kind: 'create', cfg: { mode: 'trial', race: format, mapId }, public: false }
+          : { kind: 'quick', mode: 'trial', race: format, mapId });
+      }, !!format));
+  }
+
+  private syncRaceRoom(s: GameSession) {
+    const snap = s.latest;
+    const waiting = !snap || (snap.phase === 'warmup' && snap.roundT === 0);
+    const open = this.stack[0] === this.raceMenu;
+    if (!waiting && snap.phase !== 'ended' && !s.trialResult) {
+      if (open) {
+        this.hud.show(true);
+        this.input.enabled = true;
+        this.requestPlay();
+      }
+      return;
+    }
+    const key = [snap?.phase, Math.ceil(snap?.timeLeft ?? 0),
+      ...[...s.roster.values()].map(p => p.id + '/' + p.ready),
+      ...snap?.race?.rows.map(p => [p.id, p.splits.length, p.left].join('/')) ?? []].join(',');
+    if (open && key === this.lobbyKey) return;
+    this.lobbyKey = key;
+    if (!open) {
+      this.awaitingLock = false;
+      this.showClickPrompt(false);
+      s.setPaused(true);
+      this.input.enabled = false;
+      this.input.releaseAll();
+      this.input.unlock();
+      this.touch.show(false);
+      this.hud.showBoard(false);
+      this.hud.show(false);
+      this.stack = [this.raceMenu];
+      this.nav.ignoreHeld();
+    }
+    const focus = open && document.activeElement?.classList.contains('race-exit') ? '.race-exit' : '.race-ready';
+    this.render();
+    const button = this.ui.querySelector<HTMLButtonElement>(focus);
+    if (button && this.input.device === 'pad') this.nav.focus(button);
+  }
+
+  private raceMenu() {
+    const s = this.session!;
+    this.raceFormat = s.t.cfg.race;
+    this.privateRace = !s.t.isPublic;
+    return raceRoom(s, this.mapCover(s.t.map.id), invite => this.copyRoom(s.t.roomCode!, invite), () => this.browseTrials());
   }
 
   private startTrial(mapId: string) {
@@ -593,8 +668,8 @@ export class App {
           const locked = !r.joinable;
           list.appendChild(h('button', { class: 'room-row', disabled: locked, onclick: () => this.startOnline({ kind: 'join', code: r.code }) },
             h('i', { style: this.mapCover(map.id) }),
-            h('div', null, h('b', null, map.name), h('small', null, MODE_INFO[r.mode]?.name ?? r.mode, '  ·  ', r.code)),
-            h('div', null, r.humans + ' / ' + r.max, h('small', null, (r.players-r.humans) + ' bots')),
+            h('div', null, h('b', null, map.name), h('small', null, r.race ? raceLabel(r.race) : MODE_INFO[r.mode]?.name ?? r.mode, '  ·  ', r.code)),
+            h('div', null, r.humans + ' / ' + r.max, h('small', null, r.race ? 'runners' : (r.players-r.humans) + ' bots')),
             h('strong', null, locked ? r.humans >= r.max ? 'Full' : 'In game' : 'Join →')));
         }
       } catch {
@@ -705,6 +780,15 @@ export class App {
     }
   }
 
+  private async copyRoom(code: string, invite: boolean) {
+    const link = new URL(location.href);
+    link.searchParams.set('room', code);
+    try {
+      await navigator.clipboard.writeText(invite ? link.href : code);
+      this.toast(invite ? 'Invite link copied' : 'Room code copied');
+    } catch { this.toast('Share this room code · ' + code); }
+  }
+
   private royaleLobby(): HTMLElement {
     const s = this.session!, code = s.t.roomCode!;
     const players = [...s.roster.values()];
@@ -712,14 +796,7 @@ export class App {
     const host = humans[0]?.id;
     const ready = s.roster.get(s.t.localId)?.ready;
     const bots = players.filter(p => p.bot);
-    const copy = async (invite: boolean) => {
-      const link = new URL(location.href);
-      link.searchParams.set('room', code);
-      try {
-        await navigator.clipboard.writeText(invite ? link.href : code);
-        this.toast(invite ? 'Invite link copied' : 'Room code copied');
-      } catch { this.toast('Share this room code · ' + code); }
-    };
+    const copy = (invite: boolean) => this.copyRoom(code, invite);
     return h('div', { class: 'screen br-lobby', style: this.mapCover(s.t.map.id) },
       h('div', {class:'br-panel'},
         h('div', { class: 'br-host' },
@@ -1446,7 +1523,7 @@ export class App {
       this.lastMatch = null;
       t.onDisconnect = (reason) => { if (this.session?.t === t) { this.endSession(); this.home(); this.toast(reason); } };
       this.beginSession(t);
-      if (req.kind === 'create' && t.cfg.mode !== 'royale') this.toast(`Room ${t.roomCode} — share the code or the invite link`, 5000);
+      if (req.kind === 'create' && !t.cfg.race && t.cfg.mode !== 'royale') this.toast(`Room ${t.roomCode} — share the code or the invite link`, 5000);
     } catch (e: any) {
       this.render();
       if (!ctl.signal.aborted) this.toast(e?.message ?? 'Connection failed', 4000);
@@ -1483,11 +1560,12 @@ export class App {
     };
     this.hud.show(true);
     this.touch.show(IS_TOUCH);
-    this.touch.setModeButtons(t.cfg.mode, t.cfg.mode === 'trial' && !!t.map.trial?.difficulty);
+    this.touch.setModeButtons(t.cfg.mode, t.cfg.mode === 'trial' && (!!t.map.trial?.difficulty || !!t.cfg.race), !!t.cfg.race);
     document.body.classList.add('ingame');
     this.input.enabled = true;
     if (settings.fullscreen && !document.fullscreenElement) this.toggleFullscreen(true);
-    if (t.kind === 'online' && t.cfg.mode === 'royale') this.syncRoyaleLobby(s);
+    if (t.cfg.race) this.syncRaceRoom(s);
+    else if (t.kind === 'online' && t.cfg.mode === 'royale') this.syncRoyaleLobby(s);
     else if (!IS_TOUCH) { s.setPaused(true); this.requestPlay(); }
 
   }

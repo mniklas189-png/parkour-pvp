@@ -1,4 +1,4 @@
-import { BOOST_STEP, GATE_SPEED, MAX_BOOST, type MapDef, type TrialDef } from '@vr/shared';
+import { BOOST_STEP, GATE_SPEED, MAX_BOOST, type MapDef, type Snapshot, type TrialDef } from '@vr/shared';
 import { keyLabel, settings } from '../engine/settings';
 import { trialPR } from '../game/profile';
 import type { Device } from '../input/input';
@@ -29,6 +29,10 @@ export class TrialHud {
   private speed = h('div', { class: 'tr-boost' }, this.boost, this.charge);
   private status = h('div', { class: 'tr-status hidden', role: 'status' });
   private best = h('span', { class: 'mono' });
+  private racing = false;
+  private raceKey = '';
+  private places = h('div', { class: 'tr-places' });
+  private countdown = h('div', { class: 'tr-countdown' });
   private board = h('div', { class: 'tr-board hidden' });
   private rows: HTMLElement[] = [];
   readonly root = h('div', { class: 'tr-overlay hidden' },
@@ -37,7 +41,7 @@ export class TrialHud {
         h('div', { class: 'tr-total' }, this.count, this.best),
         this.clock, this.target),
       this.progress, this.cue),
-    this.speed, this.status, this.keys, this.board);
+    this.speed, this.status, this.keys, this.board, this.places, this.countdown);
   private route!: TrialDef;
   private mapId = '';
   private statusUntil = -1;
@@ -46,7 +50,12 @@ export class TrialHud {
   private lastDevice = '';
   private lastMedal = '';
 
-  setMap(map: MapDef | undefined) {
+  setMap(map: MapDef | undefined, racing = false) {
+    this.racing = racing;
+    this.raceKey = '';
+    this.countdown.textContent = '';
+    this.places.replaceChildren();
+    this.root.classList.toggle('online-race', racing);
     this.showBoard(false);
     this.root.classList.toggle('hidden', !map?.trial);
     if (!map?.trial) return;
@@ -77,6 +86,30 @@ export class TrialHud {
       ...this.rows);
   }
 
+  updateRace(s: Snapshot, localId: number) {
+    const { rows, startTick } = s.race!;
+    const cue = s.roundT > 0 ? String(Math.ceil(s.roundT)) : startTick && s.tick - startTick < 42 ? 'GO!' : '';
+    if (this.countdown.textContent !== cue) {
+      this.countdown.textContent = cue;
+      if (cue && !settings.reduceMotion) this.countdown.animate([
+        { transform: 'scale(1.3)', opacity: .5 }, { transform: 'scale(1)', opacity: 1 },
+      ], { duration: 170, easing: 'ease-out' });
+    }
+    const total = this.route.checkpoints.length;
+    const visible = rows.slice(0, 3);
+    const me = rows.find(p => p.id === localId);
+    if (me && !visible.includes(me)) visible[2] = me;
+    const remaining = s.timeLeft <= 30 ? Math.ceil(s.timeLeft) : 0;
+    const key = remaining + ':' + visible.map(p => [p.id, p.place, p.splits.length, p.left].join('/')).join(',');
+    if (key === this.raceKey) return;
+    this.raceKey = key;
+    this.places.replaceChildren(...visible.map(p =>
+      h('div', { class: p.id === localId ? 'me' : '' }, h('b', null, p.place),
+        h('span', null, p.id === localId ? 'YOU' : p.name),
+        h('small', { class: 'mono' }, p.splits.length === total ? 'FIN' : p.left ? 'LEFT' : p.splits.length + '/' + total))));
+    if (remaining) this.places.append(h('strong', null, remaining + 's left'));
+  }
+
   update(time: number, index: number, boost: number, device: Device) {
     const route = this.route;
     const value = fmtTime(time);
@@ -93,7 +126,9 @@ export class TrialHud {
       this.keys.hidden = device === 'touch';
       const keys = device === 'pad' ? ['D-pad ↓', 'R3', 'Back'] :
         [keyLabel(settings.keys.heal), keyLabel(settings.keys.use), keyLabel(settings.keys.scoreboard)];
-      this.keys.replaceChildren(h('kbd', null, keys[0]), 'Last gate', h('kbd', null, keys[1]), 'Restart', h('kbd', null, keys[2]), 'Splits');
+      this.keys.replaceChildren(h('kbd', null, keys[0]), 'Last gate');
+      if (!this.racing) this.keys.append(h('kbd', null, keys[1]), 'Restart');
+      this.keys.append(h('kbd', null, keys[2]), 'Splits');
     }
     const stage = time < 0 ? -2 : index;
     if (this.lastGate !== stage) {
@@ -101,7 +136,7 @@ export class TrialHud {
       this.count.textContent = index + ' / ' + route.checkpoints.length;
       Array.from(this.progress.children).forEach((el, i) => { el.className = i < index ? 'passed' : i === index ? 'next' : ''; });
       this.cue.classList.toggle('ready', time < 0);
-      this.cue.textContent = time < 0 ? 'Move to start' : route.checkpoints[index]?.cue ?? 'Through the gate';
+      this.cue.textContent = time < 0 ? (this.racing ? 'Get ready' : 'Move to start') : route.checkpoints[index]?.cue ?? 'Through the gate';
     }
     if (this.lastBoost !== boost) {
       this.lastBoost = boost;
@@ -126,7 +161,7 @@ export class TrialHud {
   }
 
   recover(index: number, time: number) {
-    this.show(time, 'Back to gate ' + (index+1), 'Clock running', 'back');
+    this.show(time, index < 0 ? 'Back to start' : 'Back to gate ' + (index+1), 'Clock running', 'back');
   }
 
   private show(time: number, label: string, value: string, style: string) {

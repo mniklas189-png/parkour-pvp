@@ -1,17 +1,17 @@
 import type { LootChoice } from '../game/loot';
-import { InputCmd, Snapshot, NetPlayer, SimEvent, EvType, MatchConfig, RosterEntry, Phase } from '../game/types';
+import { InputCmd, type RaceFormat, Snapshot, NetPlayer, SimEvent, EvType, MatchConfig, RosterEntry, Phase } from '../game/types';
 import { PlayerMove, newPlayerMove } from '../movement/types';
 import { WeaponState, newWeaponState } from '../weapons/system';
 import { WEAPON_IDS, WeaponId } from '../weapons/defs';
+import { MOVE } from '../movement/config';
 import { Cosmetics } from '../cosmetics';
 
 /**
  * Wire protocol. Hot-path messages (inputs, snapshots) are compact binary;
  * rare control messages are JSON text frames.
  */
-// Both sides derive collision and chest indices locally. Do not mix the
-// revised Battle Royale supply layout with older clients.
-export const PROTOCOL_VERSION = 20;
+// Race snapshots carry shared timing and standings. Older clients cannot join race rooms.
+export const PROTOCOL_VERSION = 21;
 export const MSG_INPUT = 1;
 export const MSG_SNAPSHOT = 2;
 
@@ -20,7 +20,7 @@ export type ClientMsg =
   | { t: 'loot'; choice: LootChoice }
   | { t: 'create'; cfg: Partial<MatchConfig>; public: boolean; loadout: [WeaponId, WeaponId]; cos?: Cosmetics }
   | { t: 'join'; code: string; loadout: [WeaponId, WeaponId]; cos?: Cosmetics }
-  | { t: 'quick'; loadout: [WeaponId, WeaponId]; cos?: Cosmetics; mode?: 'duel' | 'royale'; mapId?: string }
+  | { t: 'quick'; loadout: [WeaponId, WeaponId]; cos?: Cosmetics; mode?: 'duel' | 'royale' | 'trial'; race?: RaceFormat; mapId?: string }
   | { t: 'loadout'; l: [WeaponId, WeaponId]; cos?: Cosmetics }
   | { t: 'ready'; value: boolean }
   | { t: 'startRoyale' }
@@ -39,7 +39,7 @@ export type ServerMsg =
   | { t: 'ping'; c: number }
   | { t: 'pong'; c: number };
 
-export interface RoomInfo { code: string; mode: string; mapId: string; players: number; humans: number; max: number; phase: Phase; joinable?: boolean }
+export interface RoomInfo { race?: RaceFormat; code: string; mode: string; mapId: string; players: number; humans: number; max: number; phase: Phase; joinable?: boolean }
 
 // ---------------------------------------------------------------- byte buffers
 export class Writer {
@@ -202,6 +202,14 @@ export function encodeSnapshot(w: Writer, s: Snapshot) {
   } else w.u8(0);
   w.u8(Math.min(255, s.events.length));
   for (let i = 0; i < Math.min(255, s.events.length); i++) writeEvent(w, s.events[i]);
+  if (s.race) {
+    w.u32(s.race.startTick); w.u8(s.race.rows.length);
+    for (const p of s.race.rows) {
+      w.u16(p.id); w.str(p.name); w.u8(p.place); w.u8(+p.left); w.u8(p.boost); w.u16(p.recoveries);
+      w.u8(p.splits.length);
+      for (const time of p.splits) w.u32(Math.round(time * MOVE.tickRate));
+    }
+  }
   return w.bytes();
 }
 
@@ -238,7 +246,14 @@ export function decodeSnapshot(r: Reader): Snapshot {
   const ne = r.u8();
   const events: SimEvent[] = [];
   for (let i = 0; i < ne; i++) events.push(readEvent(r));
-  return { tick, phase, timeLeft, roundT, teamScores, players, you, events, loot };
+  const race = r.left ? {
+    startTick: r.u32(),
+    rows: Array.from({length: r.u8()}, () => ({
+      id: r.u16(), name: r.str(), place: r.u8(), left: !!r.u8(), boost: r.u8(), recoveries: r.u16(),
+      splits: Array.from({ length: r.u8() }, () => r.u32() / MOVE.tickRate),
+    })),
+  } : undefined;
+  return { tick, phase, timeLeft, roundT, teamScores, players, you, events, loot, race };
 }
 
 /** Unambiguous room code alphabet (no 0/O, 1/I). */

@@ -241,3 +241,48 @@
 @media (max-width: 740px) {
   .touch.racing .t-top button[aria-label="Inspect"] { display: none; }
 }
+
+/* Race selection, staging and shared clock */
+.race-options { display:flex; gap:14px; align-items:center; flex-wrap:wrap; max-width:1240px; }
+.race-options>.row { margin-left:auto; gap:7px; }
+.race-options>.row>* { height:39px; padding:0 16px; font-size:16px; }
+.race-switch { display:flex; background:#0b1528; border:1px solid #53628088; }
+.race-switch button { padding:9px 22px; color:#b9c9e6; text-transform:uppercase; font-weight:700; font-size:18px; letter-spacing:.045em; }
+.race-switch button:hover { color:white; background:#273657; }
+.race-switch button[aria-pressed=true] { color:#081127; background:#6cecff; }
+.race-switch.privacy button[aria-pressed=true] { background:#ff7849; }
+.race-help { margin-top:10px; font-size:17px; color:#c0d0e9; }
+.race-options ~ .tr-picker { margin-top:16px; }
+.race-room .br-panel { border-top:3px solid #65f6ff; }
+.race-room .br-host h2 { font-size:clamp(34px,4.4vw,60px); margin:6px 0 12px; line-height:1; }
+.race-room .br-member { gap:8px; }
+.race-room .br-member b { flex:1; }
+.race-room .br-member span { font-size:12px; }
+.race-invite>span { font-size:15px; color:#b8c5e1; letter-spacing:.12em; text-transform:uppercase; }
+.race-room .br-code { font-size:38px; line-height:1.15; margin:0 0 10px; }
+.race-final { font-size:clamp(26px,3vw,40px); color:#72f9ff; }
+.race-final small { display:block; font-size:15px; color:#ffdf86; }
+.tr-countdown { position:absolute; top:27%; width:100%; text-align:center; font-style:italic; font-weight:900; font-size:clamp(64px,14vh,142px); color:white; text-shadow:0 4px 0 #ff641c,0 6px 22px #090e23; }
+.tr-places:not(:empty) { position:absolute; left:24px; top:18px; color:#e7f2ff; background:#080f23e6; padding:5px 0; width:min(194px,22vw); }
+.tr-places div { display:flex; align-items:center; padding:2px 9px; gap:9px; font-size:16px; font-weight:600; }
+.tr-places .me { color:#69f3fe; background:#44d7ff21; }
+.tr-places span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; }
+.tr-places small { font-size:11px; }
+.tr-places strong { display:block; text-align:center; color:#ff966f; }
+.online-race .tr-status { top:145px; }
+@media (max-width:1050px), (max-height:530px) {
+  .race-options { gap:6px; }
+  .race-switch button { padding:7px 10px; font-size:15px; }
+  .race-options>.row>* { height:32px; padding:0 10px; font-size:14px; }
+  .race-options>.row input { width:104px!important; }
+  .race-help { font-size:14px; margin-top:5px; }
+  .race-options ~ .tr-picker { margin-top:8px; }
+  .race-room .br-host h2 { font-size:30px; margin:4px 0; }
+  .race-room .br-host p { font-size:15px; margin:8px 0; }
+  .race-room .br-code { font-size:26px; margin-bottom:5px; }
+  .race-room .br-member span { font-size:10px; }
+  .tr-places:not(:empty) { left:10px; top:9px; width:21vw; padding:2px 0; }
+  .tr-places div { font-size:13px; padding:1px 5px; gap:5px; }
+  .tr-places small { font-size:10px; }
+  .online-race .tr-status { top:92px; left:10px; }
+}

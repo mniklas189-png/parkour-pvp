@@ -14,7 +14,7 @@ const classic = courses.filter(m => !m.trial!.difficulty);
 const cover = (map: MapDef) => h('img', { alt: '', src: import.meta.env.BASE_URL + 'maps/' + map.id + '.webp' });
 const icon = (svg: string) => h('i', { 'aria-hidden': 'true', innerHTML: svg });
 
-export function coursePicker(start: (id: string) => void) {
+export function coursePicker(start: (id: string) => void, online = false) {
   function card(map: MapDef) {
     const route = map.trial!, pb = trialPR(map.id);
     const rank = pb ? medal(pb.time, map) : 'GOLD';
@@ -35,7 +35,7 @@ export function coursePicker(start: (id: string) => void) {
     h('div', { class: 'tr-intro' }, h('h2', null, 'Speed courses'),
       h('p', null, 'Hit each gate at ' + GATE_SPEED + ' m/s for +' + BOOST_STEP * 100 + '% speed. Chain ' + MAX_BOOST + ' for +' + MAX_BOOST * BOOST_STEP * 100 + '%.')),
     h('div', { class: 'tr-courses' }, tracks.map(card)),
-    h('div', { class: 'tr-intro' }, h('h2', null, 'Classic routes'), h('p', null, 'Race your best ghost with standard movement.')),
+    h('div', { class: 'tr-intro' }, h('h2', null, 'Classic routes'), h('p', null, online ? 'Standard movement without gate boosts.' : 'Race your best ghost with standard movement.')),
     h('div', { class: 'tr-classic' }, classic.map(card)));
 }
 

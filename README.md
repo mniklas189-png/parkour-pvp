@@ -37,9 +37,13 @@ A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and
 
 Choose **Play → Time Trials**. Start with **Slipstream** for a straight sprint over rails and gaps, try the walls or stepping stones on **Switchback**, then time your double jumps in low gravity on **Apogee**. The seven classic routes keep standard movement and your existing records.
 
-Move to start the clock. Aim for the orange gate, look for the next one in cyan and cross the green finish. On speed courses, hit a gate at 7 m/s or faster to gain 5% speed. Chain four for 20%. A slow crossing or a recovery clears the boost. Falling or pressing **H** puts you back at the last gate with the clock running. Press **F** for a fresh run.
+**Solo** starts the clock when you move. **1v1** pairs two runners and **Multiplayer** supports 2–8. Select **Find race** and a course to match with other runners on that course, or choose **Private room** and share the invite link or room code. Everyone selects **Ready up** for a shared three-second countdown. Wait for your whole group before readying up.
 
-Hold **Tab** to compare splits against your personal best. Finish for 30 CR and earn another 60 CR for a new record. Race your best ghost on the next attempt.
+In an online race, **H** and **F** both recover to the last gate while the clock keeps running. The first finish starts a 30-second deadline for the remaining runners, capped by the course time limit. Equal finish times share a place. Select **Race again** for a rematch. Each finish earns 30 CR. Personal records, ghosts and record bonuses are solo only.
+
+Aim for the orange gate, look for the next one in cyan and cross the green finish. On speed courses, hit a gate at 7 m/s or faster to gain 5% speed. Chain four for 20%. A slow crossing or a recovery clears the boost. Falling or pressing **H** puts you back at the last gate with the clock running. In solo, press **F** for a fresh run.
+
+Hold **Tab** to compare splits against your personal best. In solo, finish for 30 CR and earn another 60 CR for a new record. Race your best ghost on the next attempt.
 
 ## Shop and chests
 
@@ -61,7 +65,7 @@ In Battle Royale, opened chests show the shield and medkits you gained. Pick up 
 | Open chest or view loot / Heal | F / H | Right stick click / D-pad down | OPEN / HEAL |
 | Reload / Swap | R / Q or mouse wheel | X / Y | RLD / SWAP |
 | Primary / Sidearm / Knife | 1 / 2 / 3 | Cycle with Y | Tap a hotbar slot |
-| Restart trial | F | R3 | RESET |
+| Restart solo trial | F | R3 | RESET |
 | Return to last gate | H | D-pad down | GATE |
 | Hold to see trial splits | Tab | Back | SPLITS |
 | Inspect weapon | T | D-pad right | VIEW |

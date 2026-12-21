@@ -1121,3 +1121,71 @@ test('speed course gates, recovery, ghost, medals and instant retry', async ({pa
   await expect(page.locator('[data-course=slipstream]')).toContainText('0:12.950');
   expect(errors).toEqual([]);
 });
+
+test('online time trials match public groups and run a private 1v1 through a rematch', async ({page, browser}, info) => {
+  test.skip(info.project.name !== 'desktop', 'requires two WebGL clients');
+  test.setTimeout(180000);
+  const url = new URL('/?server=http://127.0.0.1:18787', info.project.use.baseURL).href;
+  const guest = await browser.newPage({viewport:{width:844,height:390}, isMobile:true, hasTouch:true});
+  const clients = [page, guest];
+  try {
+    const errors = await boot(page,url), guestErrors = await boot(guest,url);
+    for (const client of clients) {
+      await client.getByRole('button',{name:'Play',exact:true}).click();
+      await client.getByRole('button',{name:/^Time Trials/}).click();
+      await client.getByRole('button',{name:'Multiplayer',exact:true}).click();
+      await client.locator('[data-course=switchback]').click();
+      await expect(client.locator('.race-room')).toBeVisible({timeout:30000});
+    }
+    await expect(page.locator('.br-member')).toHaveCount(2);
+    await expect(guest.locator('.br-code')).toHaveText(await page.locator('.br-code').innerText());
+    for (const client of clients) await client.locator('.race-exit').click();
+
+    await page.getByRole('button',{name:'1v1',exact:true}).click();
+    await page.getByRole('button',{name:'Private room',exact:true}).click();
+    await page.locator('[data-course=slipstream]').click();
+    await expect(page.locator('.br-code')).toBeVisible({timeout:30000});
+    const code = await page.locator('.br-code').innerText();
+    await guest.getByPlaceholder('ROOM CODE').fill(code);
+    await guest.getByRole('button',{name:'Join',exact:true}).click();
+    await expect(guest.locator('.br-member')).toHaveCount(2,{timeout:30000});
+    await guest.locator('.race-ready').click();
+    await expect(page.locator('.br-member .checked')).toHaveCount(1);
+    await page.locator('.race-ready').click();
+    await expect(guest.locator('.tr-countdown')).toHaveText(/^[123]$/);
+    for (const client of clients) {
+      await client.waitForFunction(() => (window as any).__vr.session.latest?.phase === 'live');
+      await client.evaluate(() => (window as any).__vr.resumeNow());
+      await expect(client.locator('.tr-places div')).toHaveCount(2);
+    }
+    await expect(guest.getByRole('button',{name:'gate',exact:true})).toBeVisible();
+    await expect(guest.getByRole('button',{name:'reset',exact:true})).toBeHidden();
+    const starts = await Promise.all(clients.map(client => client.evaluate(() => (window as any).__vr.session.trialStart)));
+    expect(starts[0]).toBeGreaterThan(0);
+    expect(starts[1]).toBe(starts[0]);
+
+    // Steer on the predicted course while the server validates every input and split.
+    for (const client of clients) await client.evaluate(() => {
+      const { input, session } = (window as any).__vr;
+      const jumps = [48.8,15.5,-35.2,-53.2];
+      input.move = () => [0,1];
+      input.buttons = () => {
+        const z = session.mv.pos.z;
+        if (z < jumps[0]) { jumps.shift(); return 5; }
+        return z < 33.4 && z > 27.8 ? 6 : 4;
+      };
+    });
+    for (const client of clients) {
+      await expect(client.locator('.race-ready')).toHaveText('Race again',{timeout:65000});
+      await expect(client.locator('.race-final')).toContainText('+30 CR');
+      await expect(client.locator('.br-member')).toHaveCount(2);
+      expect(await client.evaluate(() => (window as any).__vr.session.trialResult.record)).toBe(false);
+      await client.locator('.race-ready').click();
+    }
+    for (const client of clients) {
+      await client.waitForFunction(start => (window as any).__vr.session.trialStart > start, starts[0]);
+      expect(await client.evaluate(() => (window as any).__vr.session.trialSplits.length)).toBe(0);
+    }
+    expect([...errors,...guestErrors]).toEqual([]);
+  } finally { await guest.close(); }
+});

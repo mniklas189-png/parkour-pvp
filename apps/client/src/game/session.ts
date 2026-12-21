@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import {
   World, PlayerMove, WeaponState, InputCmd, Snapshot, NetPlayer, RosterEntry, EvType, SimEvent, Shot,
   newPlayerMove, newWeaponState, copyPlayerMove, copyWeaponState, simulateCmd, eyeHeight, WEAPONS, WEAPON_IDS,
-  MoveState, MEV, BTN, MAX_BOOST, DEG, clamp, lenXZ, MOVE, MAX_HEALTH, newTrace, MASK_SHOT, currentSpread, activeDef, HitZone, WeaponId,
+  MoveState, MEV, BTN, RACE_BUTTONS, MAX_BOOST, DEG, clamp, lenXZ, MOVE, MAX_HEALTH, newTrace, MASK_SHOT, currentSpread, activeDef, HitZone, WeaponId,
   nearbyLoot, dropTier, LOOT_TIERS, knifeOnly, nextSlot, stormAt, bladeModel, inputFrozen, EMOTES, EMOTE_COOLDOWN, emoteCancelled,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
@@ -160,7 +160,12 @@ export class GameSession {
   trialResult?: TrialResult;
   private peakSpeed = 0;
   private lastBoost = 0;
-  private get trialRun() { return this.t.cfg.mode === 'trial' ? this.t.sim?.players.get(this.t.localId)?.trial : undefined; }
+  private raceCount = 0;
+  private raceRecoveries = 0;
+  private get trialRun() {
+    if (this.t.cfg.race) return this.latest?.race?.rows.find(r => r.id === this.t.localId);
+    return this.t.cfg.mode === 'trial' ? this.t.sim?.players.get(this.t.localId)?.trial : undefined;
+  }
   private get trialTime() {
     return this.trialDone >= 0 ? this.trialDone : this.trialStart >= 0 ? (this.latestTick - this.trialStart) * DT : -1;
   }
@@ -229,6 +234,8 @@ export class GameSession {
       if (map.trial?.difficulty) r.vmCamera.setViewOffset(innerWidth, innerHeight, -innerWidth*.11, -innerHeight*.11, innerWidth, innerHeight);
       this.decor.add(this.checkpoint.box, this.nextGate.box);
       this.positionGates();
+    }
+    if (t.cfg.mode === 'trial' && !t.cfg.race) {
       this.ghost = loadGhost(map.id);
       this.ghostMesh = new THREE.Mesh(runnerSilhouette(), new THREE.MeshBasicMaterial({ color: '#50eaff', transparent: true, opacity: 0.38, depthWrite: false }));
       this.ghostMesh.visible = false;
@@ -308,11 +315,12 @@ export class GameSession {
     }
     for (const id of [...this.interp.keys()]) if (!s.players.find((p) => p.id === id)) { this.interp.delete(id); this.shownAt.delete(id); }
     if (s.you) this.reconcile(s.you);
+    if (s.race) this.syncRace(s);
     for (const e of s.events) this.onEvent(e);
     if (this.trialStart >= 0 && this.trialDone < 0) {
       this.peakSpeed = Math.max(this.peakSpeed, lenXZ(this.mv.vel));
       // One sample every three simulation ticks, independent of render rate and pause duration.
-      if ((s.tick - this.trialStart) % (MOVE.tickRate / GHOST_HZ) === 0 && this.trialTime < GHOST_LIMIT) {
+      if (!s.race && (s.tick - this.trialStart) % (MOVE.tickRate / GHOST_HZ) === 0 && this.trialTime < GHOST_LIMIT) {
         const {x,y,z} = this.mv.pos;
         this.ghostRec.push(+x.toFixed(2), +y.toFixed(2), +z.toFixed(2));
       }
@@ -414,7 +422,7 @@ export class GameSession {
         if (e.id === me) audio.play('spawn', 0.6);
         break;
       case EvType.Trial:
-        if (e.id === me) this.onTrial(e);
+        if (!this.t.cfg.race && e.id === me) this.onTrial(e);
         break;
       case EvType.Phase:
         if (e.phase === 'ended') this.finish(e.winner, e.winnerTeam);
@@ -674,6 +682,36 @@ export class GameSession {
     }
   }
 
+  // Rebuild local progress from authoritative splits even if a snapshot was skipped.
+  private syncRace(s: Snapshot) {
+    const id = this.t.localId, race = s.race!;
+    const row = race.rows.find(r => r.id === id);
+    if (!row || !s.you) return;
+    const event = { t: EvType.Trial, id, index: 0, time: 0 } as const;
+    const reset = !race.startTick && this.trialStart >= 0;
+    const recover = row.recoveries > this.raceRecoveries;
+    this.raceRecoveries = row.recoveries;
+    if (reset || recover) {
+      this.pending.length = 0;
+      copyPlayerMove(this.mv, s.you.mv);
+      if (reset) this.onTrial({ ...event, kind: 'reset' });
+    }
+    const count = Math.ceil(s.roundT);
+    if (count && this.raceCount !== count) audio.play('count_' + count, 1, 1, 'ui');
+    this.raceCount = count;
+    if (!race.startTick) return;
+    if (this.trialStart !== race.startTick) {
+      this.onTrial({ ...event, kind: 'start' });
+      this.trialStart = race.startTick;
+      audio.play('cp', .8, 1.25, 'ui');
+    }
+    for (let index = this.trialSplits.length; index < row.splits.length; index++) {
+      const finish = index + 1 === this.t.map.trial!.checkpoints.length;
+      this.onTrial({ ...event, kind: finish ? 'finish' : 'cp', index, time: row.splits[index] });
+    }
+    if (recover) this.onTrial({ ...event, kind: 'recover', index: row.splits.length - 1, time: this.trialTime });
+  }
+
   private onTrial(e: Extract<SimEvent, { t: EvType.Trial }>) {
     const id = this.t.map.id;
     if (e.kind === 'reset' || e.kind === 'recover') {
@@ -719,7 +757,7 @@ export class GameSession {
     }
     if (this.trialResult) return;
     this.trialDone = e.time;
-    const record = !previous || e.time < previous.time;
+    const record = !this.t.cfg.race && (!previous || e.time < previous.time);
     if (record) {
       recordTrial(id, e.time, this.trialSplits);
       this.ghost = e.time <= GHOST_LIMIT ? this.ghostRec : null;
@@ -838,7 +876,7 @@ export class GameSession {
    * Returns the look-sensitivity multiplier.
    */
   private aimAssist(dt: number, looking: boolean): number {
-    if (!settings.aimAssist || this.input.device === 'kbm') return 1;
+    if (this.t.cfg.race || !settings.aimAssist || this.input.device === 'kbm') return 1;
     const touch = this.input.device === 'touch';
     const ads = this.ws.ads;
     const def = activeDef(this.ws);
@@ -923,6 +961,7 @@ export class GameSession {
       buttons |= [BTN.SLOT1, BTN.SLOT2, BTN.MELEE][this.pendingSlot];
     }
     this.pendingSlot = -1;
+    if (this.t.cfg.race) buttons &= RACE_BUTTONS;
     const renderTick = this.clockTick - this.interpDelay();
     // moving, jumping, crouching or shooting cancels an emote
     if (this.localEmote && (emoteCancelled({ fwd: my, right: mx, buttons }) || !this.alive)) this.stopLocalEmote();
@@ -1195,7 +1234,9 @@ export class GameSession {
         events: this.moveEvents, landSpeed: this.mv.landSpeed,
         mantlePhase: this.mv.mantleDur > 0 ? clamp((this.mv.mantleT - DT + this.acc) / this.mv.mantleDur, 0, 1) : 0,
       } : undefined;
-      list.push({ p, motion, name: this.nameOf(id), friendly: this.isFriendly(id), isLocal: self && !this.localEmote && !this.showingRunner, emote, skin: re?.skin, blade: re?.blade, fin: re?.fin, wall });
+      // All runners start on the same mark. Keep the camera clear when paths overlap.
+      const overlap = !self && !!this.t.cfg.race && this.renderPos.distanceToSquared(p) < 1.44;
+      list.push({ p, motion, name: this.nameOf(id), friendly: !!this.t.cfg.race || this.isFriendly(id), isLocal: overlap || (self && !this.localEmote && !this.showingRunner), emote, skin: re?.skin, blade: re?.blade, fin: re?.fin, wall });
     }
     this.moveEvents = 0;
     this.players.sync(list, dt, this.r.camera);
@@ -1273,6 +1314,7 @@ export class GameSession {
     if (this.t.map.trial && this.t.cfg.mode === 'trial') {
       const gates = this.t.map.trial.checkpoints, index = this.trialSplits.length, cp = gates[index];
       this.positionGates();
+      if (s?.race) this.hud.trial.updateRace(s, this.t.localId);
       this.hud.trial.update(this.trialTime, index, this.trialRun?.boost ?? 0, this.input.device);
       if (cp) {
         v2.set(...cp.p);

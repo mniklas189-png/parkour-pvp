@@ -8,7 +8,27 @@ export type ModeId = 'royale' | 'ffa' | 'tdm' | 'duel' | 'trial' | 'range';
 export type Phase = 'warmup' | 'live' | 'ended';
 export type BotSkill = 0 | 1 | 2;
 
+export type RaceFormat = '1v1' | 'group';
+export const RACE_CAPACITY = { '1v1': 2, group: 8 } as const;
+
+export interface RaceRow {
+  id: number;
+  name: string;
+  splits: number[];
+  boost: number;
+  recoveries: number;
+  left: boolean;
+  place: number;
+}
+
+export interface RaceState {
+  startTick: number;
+  rows: RaceRow[];
+}
+
 export interface MatchConfig {
+  /** Online Time Trials share a start clock and run without weapons or bots. */
+  race?: RaceFormat;
   mode: ModeId;
   mapId: string;
   /** Kills (FFA) or team kills (TDM) to win. */
@@ -135,6 +155,7 @@ export interface Snapshot {
   teamScores: [number, number];
   players: NetPlayer[];
   loot?: LootState;
+  race?: RaceState;
   /** Full private state for the receiving player (prediction & reconciliation). */
   you?: { id: number; ack: number; mv: PlayerMove; ws: WeaponState; hp: number; alive: boolean; respawnT: number };
   events: SimEvent[];

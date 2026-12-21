@@ -94,6 +94,9 @@ wss.on('connection', (ws: WebSocket) => {
           if (!helloed || c.room) return;
           const room = rooms.get(String(m.code ?? '').toUpperCase().trim());
           if (!room) { send({ t: 'error', msg: 'Room not found. Check the code.' }); return; }
+          if (room.cfg.race && !room.sim.raceLobby) {
+            send({ t:'error', msg:'This race has started. Ask for a new race code.' }); return;
+          }
           if (room.cfg.mode === 'royale' && !room.sim.royaleLobby) {
             send({ t: 'error', msg: 'Battle Royale is in progress. Join with this code after the round.' }); return;
           }
@@ -102,6 +105,15 @@ wss.on('connection', (ws: WebSocket) => {
         }
         case 'quick': {
           if (!helloed || c.room) return;
+          if (m.mode === 'trial') {
+            const cfg = sanitizeCfg({mode:'trial', race:m.race === '1v1' ? '1v1' : 'group', mapId:m.mapId});
+            const waiting = [...rooms.values()].filter(r => r.isPublic && r.sim.raceLobby &&
+              r.cfg.race === cfg.race && r.cfg.mapId === cfg.mapId && r.humanCount < r.max)
+              .sort((a,b) => b.humanCount - a.humanCount);
+            const room = waiting[0] ?? createRoom(cfg, true);
+            if (!room || !room.join(c, validLoadout(m.loadout), m.cos)) send({ t:'error', msg:'No race room available.' });
+            break;
+          }
           if (m.mode === 'royale') {
             const cfg = sanitizeCfg({mode:'royale', mapId:m.mapId, bots:12});
             const waiting = [...rooms.values()].filter(r => r.isPublic && r.sim.royaleLobby &&
@@ -122,7 +134,7 @@ wss.on('connection', (ws: WebSocket) => {
             break;
           }
           ensureDefaultRooms();
-          const best = [...rooms.values()].filter((r) => r.isPublic && r.cfg.mode !== 'duel' && r.cfg.mode !== 'royale' && r.humanCount < r.max).sort((a, b) => b.humanCount - a.humanCount)[0];
+          const best = [...rooms.values()].filter((r) => r.isPublic && !r.cfg.race && r.cfg.mode !== 'duel' && r.cfg.mode !== 'royale' && r.humanCount < r.max).sort((a, b) => b.humanCount - a.humanCount)[0];
           if (!best || !best.join(c, validLoadout(m.loadout), m.cos)) send({ t: 'error', msg: 'No room available.' });
           break;
         }
@@ -194,7 +206,7 @@ function loop() {
   if (wall - lastHousekeeping > 5000) {
     lastHousekeeping = wall;
     for (const [code, r] of rooms) {
-      if (!r.clients.size && r.cfg.mode === 'duel' && !r.cfg.bots) rooms.delete(code);
+      if (!r.clients.size && (r.cfg.race || (r.cfg.mode === 'duel' && !r.cfg.bots))) rooms.delete(code);
       else if (r.clients.size === 0 && wall - r.emptySince > 60_000 && wall - r.createdAt > 60_000 && !(r.isPublic && [...rooms.values()].filter((x) => x.isPublic && x.cfg.mode === r.cfg.mode).length <= 1)) rooms.delete(code);
     }
   }

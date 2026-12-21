@@ -95,11 +95,11 @@ export class TouchControls {
     this.applyGyro();
   }
 
-  setModeButtons(mode: string, track = false) {
+  setModeButtons(mode: string, track = false, race = false) {
     this.track = track;
     this.bag.hidden = mode !== 'royale';
     const action = this.btnEls.get('use')!;
-    action.style.display = mode === 'range' || mode === 'trial' || mode === 'royale' ? '' : 'none';
+    action.style.display = mode === 'range' || (mode === 'trial' && !race) || mode === 'royale' ? '' : 'none';
     action.textContent = mode === 'range' ? 'GUIDE' : mode === 'royale' ? 'OPEN' : 'RESET';
     action.setAttribute('aria-label',action.textContent.toLowerCase());
     const heal = this.btnEls.get('heal')!;

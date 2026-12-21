@@ -30,7 +30,7 @@ export async function fetchRooms(timeoutMs = 45000): Promise<RoomInfo[]> {
   } finally { clearTimeout(t); }
 }
 
-export type JoinRequest = { kind: 'create'; cfg: Partial<MatchConfig>; public: boolean } | { kind: 'join'; code: string } | { kind: 'quick'; mode?: 'duel' | 'royale'; mapId?: string };
+export type JoinRequest = { kind: 'create'; cfg: Partial<MatchConfig>; public: boolean } | { kind: 'join'; code: string } | { kind: 'quick'; mode?: 'duel' | 'royale' | 'trial'; race?: MatchConfig['race']; mapId?: string };
 
 /**
  * Connects to the authoritative server and resolves once we've been placed in a room.
@@ -58,7 +58,7 @@ export function connectOnline(name: string, loadout: [WeaponId, WeaponId], req: 
       const cos = cosmetics();
       if (req.kind === 'create') send({ t: 'create', cfg: req.cfg, public: req.public, loadout, cos });
       else if (req.kind === 'join') send({ t: 'join', code: req.code, loadout, cos });
-      else send({ t: 'quick', loadout, cos, mode: req.mode, mapId: req.mapId });
+      else send({ t: 'quick', loadout, cos, mode: req.mode, race:req.race, mapId: req.mapId });
     };
     ws.onerror = () => { clearTimeout(timer); reject(new Error('Could not reach the game server.')); };
     ws.onmessage = (ev) => {

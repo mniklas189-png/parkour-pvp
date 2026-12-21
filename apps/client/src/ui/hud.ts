@@ -268,9 +268,9 @@ export class Hud {
       list.length = 0;
     }
     clear(this.els.notices);
-    this.trial.setMap(mode === 'trial' ? map : undefined);
+    this.trial.setMap(mode === 'trial' ? map : undefined, online && mode === 'trial');
     this.root.classList.toggle('racing', mode === 'trial');
-    this.root.classList.toggle('track', mode === 'trial' && !!map.trial?.difficulty);
+    this.root.classList.toggle('track', mode === 'trial' && (online || !!map.trial?.difficulty));
     this.els.range.classList.toggle('hidden', mode !== 'range');
     this.els.top.classList.toggle('hidden', mode === 'trial' || mode === 'range' || mode === 'royale');
     clear(this.feed);
