@@ -108,12 +108,12 @@ export const ARENA: MapDef = {
   trial: {
     start: { p: [-44, 2, 0], yaw: -90 },
     checkpoints: [
-      { p: [-47.5, 6.5, 0], s: [5, 3, 10] },        // own sniper nest (pad)
-      { p: [-18, 7.5, -32], s: [36, 3, 16] },       // north lane roof
-      { p: [0, 11.4, 0], s: [7, 3, 7] },            // sky disc
-      { p: [24, 7, 12], s: [5, 3, 5] },             // far floating platform
-      { p: [0, BY, 31], s: [16, 3, 4] },            // sky bridge
-      { p: [44, 2, 0], s: [12, 3, 26] },            // enemy base
+      { p: [-47.5, 6.5, 0], s: [5, 3, 10], cue: 'Launch up to the nest' },        // own sniper nest (pad)
+      { p: [-18, 7.5, -32], s: [36, 3, 16], cue: 'Reach the north roof' },       // north lane roof
+      { p: [0, 11.4, 0], s: [7, 3, 7], cue: 'Land on the sky disc' },            // sky disc
+      { p: [24, 7, 12], s: [5, 3, 5], cue: 'Jump to the floating deck' },             // far floating platform
+      { p: [0, BY, 31], s: [16, 3, 4], cue: 'Cross the sky bridge' },            // sky bridge
+      { p: [44, 2, 0], s: [12, 3, 26], cue: 'Drop into the far base' },            // enemy base
     ],
     gold: 34, silver: 44, bronze: 58,
   },

@@ -45,8 +45,8 @@ export const ORBIT: MapDef = {
     palette:{ arena_floor:'#7c88af',arena_dark:'#202443',arena_accent:'#6353a4',arena_grey:'#403c67',neon_a:'#fa65e2',neon_b:'#3ffaff' },
   },
   trial:{ start:{p:[-25,6,0],yaw:-90},gold:13,silver:19,bronze:29,checkpoints:[
-    {p:[0,8.6,0],s:[10,8,10]},{p:[23,6,0],s:[8,7,10]},{p:[16,6,16],s:[7,6,7]},
-    {p:[0,6,23],s:[8,6,6]},{p:[-16,6,16],s:[7,6,7]},{p:[-25,6,0],s:[8,6,8]},
+    {p:[0,8.6,0],s:[10,8,10], cue: 'Launch to the core'},{p:[23,6,0],s:[8,7,10], cue: 'Jump to the far side'},{p:[16,6,16],s:[7,6,7], cue: 'Turn right onto the ring'},
+    {p:[0,6,23],s:[8,6,6], cue: 'Follow the ring'},{p:[-16,6,16],s:[7,6,7], cue: 'Stay on the outer edge'},{p:[-25,6,0],s:[8,6,8], cue: 'Finish on the launch deck'},
   ]},
   menuCam:[[29,18,24,0,6,-2],[-29,17,24,0,5,0],[-29,19,-24,0,5,0],[29,14,-24,0,5,0]],
 };

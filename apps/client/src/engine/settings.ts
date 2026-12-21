@@ -175,3 +175,10 @@ export const TEAM_PRESETS: Record<string, { friend: string; enemy: string }> = {
 };
 
 export function keyLabel(code: string) { return code.replace(/^Key|^Digit/, '').replace('ControlLeft', 'L-CTRL').replace('ControlRight', 'R-CTRL').replace('ShiftLeft', 'L-SHIFT').replace('ShiftRight', 'R-SHIFT').replace('AltLeft', 'L-ALT').replace('Space', 'SPACE').toUpperCase(); }
+
+/** A short pulse for touch screens that support vibration. */
+export function haptic(ms: number) {
+  if (settings.haptics && IS_TOUCH && navigator.vibrate) {
+    try { navigator.vibrate(ms); } catch { /* Vibration may be disabled by the browser. */ }
+  }
+}

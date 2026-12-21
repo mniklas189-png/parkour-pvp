@@ -1,6 +1,6 @@
 # VECTOR RUSH
 
-A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and double-jump through nine hand-built maps, outgun adaptive bots offline, chase time-trial records, or play private matches with friends over an authoritative server.
+A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and double-jump through hand-built maps, outgun adaptive bots offline, chase time-trial records, or play private matches with friends over an authoritative server.
 
 **Play:** https://mniklas189-png.github.io/parkour-pvp/
 
@@ -33,6 +33,20 @@ A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and
 
 ![Flux knife and hotbar in Crucible](docs/screenshot.jpg)
 
+## Time Trials
+
+Choose **Play → Time Trials**. Start with **Slipstream** for a straight sprint over rails and gaps, try the walls or stepping stones on **Switchback**, then time your double jumps in low gravity on **Apogee**. The seven classic routes keep standard movement and your existing records.
+
+Move to start the clock. Aim for the orange gate, look for the next one in cyan and cross the green finish. On speed courses, hit a gate at 7 m/s or faster to gain 5% speed. Chain four for 20%. A slow crossing or a recovery clears the boost. Falling or pressing **H** puts you back at the last gate with the clock running. Press **F** for a fresh run.
+
+Hold **Tab** to compare splits against your personal best. Finish for 30 CR and earn another 60 CR for a new record. Race your best ghost on the next attempt.
+
+## Shop and chests
+
+Scroll the shelf with the wheel, drag it or swipe. Release anywhere to browse, or use the tabs to jump straight to a category. Opening a crate saves the reward immediately. **Skip**, **Space**, **Enter** or **Esc** fast-forward the reveal. Reduced motion goes directly to the reward. You can equip a new item from that screen.
+
+In Battle Royale, opened chests show the shield and medkits you gained. Pick up a weapon or close the bag immediately. The match stays live.
+
 ## Controls (default)
 
 | Action | Keyboard/Mouse | Gamepad | Touch |
@@ -48,6 +62,8 @@ A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and
 | Reload / Swap | R / Q or mouse wheel | X / Y | RLD / SWAP |
 | Primary / Sidearm / Knife | 1 / 2 / 3 | Cycle with Y | Tap a hotbar slot |
 | Restart trial | F | R3 | RESET |
+| Return to last gate | H | D-pad down | GATE |
+| Hold to see trial splits | Tab | Back | SPLITS |
 | Inspect weapon | T | D-pad right | VIEW |
 | Emote wheel | Tap or hold B, then use the mouse or 1–8 | Hold D-pad up (right stick) | EMO button |
 | Chat | Enter | — | CHAT button |

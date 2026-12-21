@@ -26,9 +26,10 @@ export const $ = <T extends HTMLElement = HTMLElement>(sel: string, root: Parent
 export function clear(el: HTMLElement) { while (el.firstChild) el.removeChild(el.firstChild); }
 export function fmtTime(s: number, ms = true) {
   if (s < 0) s = 0;
-  const m = Math.floor(s / 60), sec = Math.floor(s % 60);
+  const ticks = ms ? Math.round(s * 1000) : Math.floor(s) * 1000;
+  const m = Math.floor(ticks / 60000), sec = Math.floor(ticks / 1000) % 60;
   const base = `${m}:${sec.toString().padStart(2, '0')}`;
-  return ms ? `${base}.${Math.floor((s % 1) * 1000).toString().padStart(3, '0')}` : base;
+  return ms ? `${base}.${(ticks % 1000).toString().padStart(3, '0')}` : base;
 }
 
 export function sparks() {

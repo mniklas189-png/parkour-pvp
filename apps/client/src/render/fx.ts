@@ -106,6 +106,23 @@ export class Effects {
     this.tracerLife[i] = 1;
   }
 
+  /** A short upward spray for gates and chest lids. Shares the existing particle pool. */
+  burst(x: number, y: number, z: number, color: string, count: number, radius = .5) {
+    col.set(color);
+    for (let k = 0; k < count * this.density; k++) {
+      const i = this.pIdx++ % MAX_PARTICLES, n = i * 3;
+      const a = Math.random() * Math.PI * 2, speed = 1 + Math.random() * 2.4;
+      this.pPos[n] = x + radius * Math.cos(a);
+      this.pPos[n+1] = y + Math.random() * .24;
+      this.pPos[n+2] = z + radius * Math.sin(a);
+      this.pVel[n] = speed * Math.cos(a);
+      this.pVel[n+1] = 2 + Math.random() * 4.2;
+      this.pVel[n+2] = speed * Math.sin(a);
+      this.pLife[i] = this.pMaxLife[i] = .34 + Math.random() * .44;
+      this.pCol[n] = col.r; this.pCol[n+1] = col.g; this.pCol[n+2] = col.b;
+    }
+  }
+
   impact(at: THREE.Vector3, normal: THREE.Vector3, kind: 'world' | 'player' | 'head', decal = true) {
     const n = Math.round((kind === 'world' ? 7 : 10) * this.density);
     for (let k = 0; k < n; k++) {

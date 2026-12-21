@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { ThemeDef } from '@vr/shared';
 import { settings, QUALITY_PRESETS } from './settings';
-import { createSky } from '../render/sky';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
@@ -23,6 +22,8 @@ export class Renderer {
   readonly ambient = new THREE.AmbientLight(0xffffff, 0.3);
   readonly vmSun = new THREE.DirectionalLight(0xffffff, 2);
   readonly vmHemi = new THREE.HemisphereLight(0xffffff, 0x444444, 1);
+  private shadowRight = new THREE.Vector3();
+  private shadowUp = new THREE.Vector3();
   private sunDir = new THREE.Vector3(0.4, 0.8, 0.3).normalize();
   private dynScale = 1;
   private frameEma = 1 / 60;
@@ -58,25 +59,35 @@ export class Renderer {
     this.gl.shadowMap.enabled = shadows;
     this.gl.shadowMap.type = THREE.PCFShadowMap;
     this.sun.castShadow = shadows;
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
     if (shadows) {
       this.sun.shadow.mapSize.set(q.shadowMap, q.shadowMap);
       const cam = this.sun.shadow.camera;
       const ext = settings.quality === 'ultra' ? 70 : 50;
       cam.left = -ext; cam.right = ext; cam.top = ext; cam.bottom = -ext; cam.near = 1; cam.far = 400;
       cam.updateProjectionMatrix();
-      this.sun.shadow.bias = -0.0004;
-      this.sun.shadow.normalBias = 0.04;
-      this.sun.shadow.map?.dispose();
-      (this.sun.shadow as any).map = null;
+      this.sun.shadow.bias = -0.00016;
+      this.sun.shadow.radius = settings.quality === 'ultra' ? 2 : 1.4;
+      this.sun.shadow.normalBias = 0.03;
     }
     this.dynScale = 1;
     this.buildPost();
+    // Ultra draws the scene again for normals. Its second pass can use
+    // the same shadow map as the colour pass.
+    this.gl.shadowMap.autoUpdate = !this.gtao;
     this.resize();
   }
 
-  /** High/Ultra: GTAO ambient occlusion + subtle bloom through an MSAA HDR target. Low/Medium render directly. */
+  /** High and Ultra share the bloom pass. Only Ultra draws ambient occlusion. */
   private buildPost() {
-    this.composer?.passes.forEach(p => p.dispose());
+    // These materials are omitted from the bundled Three.js pass disposal methods.
+    this.gtao?.gtaoMaterial.dispose();
+    this.gtao?.blendMaterial.dispose();
+    this.composer?.passes.forEach(pass => {
+      if (pass instanceof UnrealBloomPass) pass.materialHighPassFilter.dispose();
+      pass.dispose();
+    });
     this.composer?.dispose();
     this.composer = null; this.gtao = null;
     const hq = settings.quality === 'high' || settings.quality === 'ultra';
@@ -94,25 +105,29 @@ export class Renderer {
       c.addPass(g);
       this.gtao = g;
     }
-    if (settings.bloom) c.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.2, 0.4, 0.96));
+    if (settings.bloom) c.addPass(new UnrealBloomPass(new THREE.Vector2(w, h), 0.145, 0.3, 1.14));
     c.addPass(new OutputPass());
     this.composer = c;
   }
 
-  applyTheme(theme: ThemeDef) {
+  applyTheme(theme: ThemeDef, sky: THREE.Mesh) {
     const q = QUALITY_PRESETS[settings.quality];
     this.scene.fog = new THREE.Fog(theme.fog, theme.fogNear * q.fogScale, theme.fogFar * q.fogScale);
     this.scene.background = new THREE.Color(theme.fog);
     this.sunDir.set(...theme.sunDir).normalize();
+    this.shadowRight.set(0, 1, 0).cross(this.sunDir);
+    if (this.shadowRight.lengthSq() < 1e-8) this.shadowRight.set(1, 0, 0);
+    this.shadowRight.normalize();
+    this.shadowUp.crossVectors(this.sunDir, this.shadowRight);
     this.sun.color.set(theme.sun); this.sun.intensity = theme.sunIntensity;
     this.hemi.color.set(theme.hemiSky); this.hemi.groundColor.set(theme.hemiGround); this.hemi.intensity = theme.hemiIntensity;
-    this.ambient.color.set(theme.hemiSky); this.ambient.intensity = theme.hemiIntensity * 0.75;
-    this.vmSun.color.set(theme.sun).lerp(new THREE.Color('#ffffff'), 0.6); this.vmSun.intensity = 3.2;
+    this.ambient.color.set(theme.hemiSky); this.ambient.intensity = theme.hemiIntensity * 0.52;
+    this.vmSun.color.set(theme.sun).lerp(new THREE.Color('#ffffff'), 0.6);
     this.vmSun.position.copy(this.sunDir).multiplyScalar(5).add(new THREE.Vector3(1, 0, 2));
     this.vmHemi.color.set(theme.hemiSky).lerp(new THREE.Color('#dde3ea'), 0.6); this.vmHemi.groundColor.set(theme.hemiGround).lerp(new THREE.Color('#555a60'), 0.5); this.vmHemi.intensity = 1.2;
     this.vmSun.intensity = 2.2;
     this.gl.toneMappingExposure = theme.exposure;
-    this.buildEnvironment(theme);
+    this.buildEnvironment(theme, sky);
   }
 
   /**
@@ -120,12 +135,12 @@ export class Renderer {
    * theme's ground colour) is prefiltered with PMREM and used as the environment for world and weapons.
    * Gives metals real reflections and lifts shadowed areas with correctly coloured bounce light.
    */
-  private buildEnvironment(theme: ThemeDef) {
+  private buildEnvironment(theme: ThemeDef, sky: THREE.Mesh) {
     if (!this.pmrem) this.pmrem = new THREE.PMREMGenerator(this.gl);
     const s = new THREE.Scene();
-    const sky = createSky(theme);
-    sky.scale.setScalar(0.05);
-    s.add(sky);
+    // The temporary sky shares the live print and shader. The session
+    // owns both resources and disposes them when the player leaves.
+    s.add(sky.clone());
     const ground = new THREE.Mesh(new THREE.CircleGeometry(40, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: new THREE.Color(theme.hemiGround).multiplyScalar(1.4) }));
     ground.position.y = -2;
     s.add(ground);
@@ -135,7 +150,6 @@ export class Renderer {
     this.vmScene.environment = this.envRT.texture;
     this.scene.environmentIntensity = theme.envIntensity ?? 0.55;
     this.vmScene.environmentIntensity = 1.0;
-    sky.geometry.dispose(); (sky.material as THREE.Material).dispose();
     ground.geometry.dispose(); ground.material.dispose();
   }
 
@@ -176,9 +190,13 @@ export class Renderer {
     if (!this.sun.castShadow) { this.sun.position.copy(this.sunDir).multiplyScalar(100); this.sun.target.position.set(0, 0, 0); return; }
     const ext = this.sun.shadow.camera.right * 2;
     const texel = ext / this.sun.shadow.mapSize.x;
-    const sx = Math.round(x / texel) * texel, sz = Math.round(z / texel) * texel, sy = Math.round(y / texel) * texel;
-    this.sun.target.position.set(sx, sy, sz);
-    this.sun.position.set(sx + this.sunDir.x * 150, sy + this.sunDir.y * 150, sz + this.sunDir.z * 150);
+    // Quantise in the light's image plane. Snapping world X/Y/Z still makes
+    // diagonal edges swim as the player runs along or up a wall.
+    const center = this.sun.target.position.set(x, y, z);
+    const u = center.dot(this.shadowRight), v = center.dot(this.shadowUp);
+    center.addScaledVector(this.shadowRight, Math.round(u / texel) * texel - u);
+    center.addScaledVector(this.shadowUp, Math.round(v / texel) * texel - v);
+    this.sun.position.copy(center).addScaledVector(this.sunDir, 150);
     this.sun.target.updateMatrixWorld();
   }
 
@@ -239,6 +257,7 @@ export class Renderer {
 
   render() {
     this.gl.info.reset();
+    if (this.gtao) this.gl.shadowMap.needsUpdate = this.sun.castShadow;
     if (this.composer) this.composer.render();
     else { this.gl.clear(); this.gl.render(this.scene, this.camera); }
     if (this.drawViewmodel) {

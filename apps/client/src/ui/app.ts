@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  sanitizeName, ROYALE_MAP, ROYALE_SECONDS, ROYALE_MAX, MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, MapDef, BotSkill,
+  sanitizeName, ROYALE_MAP, ROYALE_SECONDS, ROYALE_MAX, MAPS, getMap, MatchConfig, ModeId, WEAPONS, PRIMARIES, SECONDARIES, WeaponId, BotSkill,
   FINISHES, SKINS, WEAPON_PRICES, WEAPON_IDS, EMOTES, FLUX_SKINS, BLADE_MODELS, bladeModel, bladeFinish, CrateId, ArtKind, PROFILE_ART,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
@@ -10,10 +10,12 @@ import { RISKY_KEYS } from '../input/input';
 import { WeaponPreview } from './preview';
 import { MenuNavigator } from './gamepadNav';
 import { Inventory } from './inventory';
+import { coursePicker, trialFinish } from './trials';
+import { medal } from './trialHud';
 import { Hud } from './hud';
 import { matchOutcome, resultsScreen } from './results';
 import { TouchControls } from './touch';
-import { GameSession, MatchResult } from '../game/session';
+import { GameSession, MatchResult, type ChestPickup } from '../game/session';
 import { LocalTransport } from '../net/local';
 import { connectOnline, fetchRooms, serverUrl, JoinRequest } from '../net/online';
 import { Transport } from '../net/transport';
@@ -28,7 +30,7 @@ import { emoteIcon } from './emoteIcons';
 import { wallet, ownedLoadout, equipBlade, equipEmote, onWallet, owns, buy, price, equipFinish, equipSkin, equippedFinish, weaponUnlocked, ItemKind, clearResetNotice } from '../game/shop';
 import { finishSwatch } from '../render/finish';
 import { wallpaper, WALLPAPER_DESCRIPTIONS } from './wallpaper';
-import { storefront, scrollAtEdges, openCrateOverlay, crateLabel, itemArt, StoreHooks } from './store';
+import { storefront, shopScroll, openCrateOverlay, crateLabel, itemArt, StoreHooks } from './store';
 import { account } from '../game/account';
 import { accountPanel } from './accountPanel';
 
@@ -138,11 +140,13 @@ export class App {
       if (e.key === 'vr.shop.v1' && this.stack.at(-1) === this.catalogMenu) { this.shopConfirm = null; this.render(); }
     });
     this.nav = new MenuNavigator(uiRoot);
+    this.nav.onPadInput = () => { if (!IS_TOUCH) this.input.device = 'pad'; };
+    uiRoot.addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') this.input.device = 'kbm'; });
     this.applyUiScale();
     this.nav.onBack = () => {
-      // B closes an open crate (once it has finished opening) instead of leaving the shop behind it.
+      // B skips the opening or dismisses the prize without leaving the shop.
       const crate = document.querySelector('.crate-overlay');
-      if (crate) { crate.querySelector<HTMLElement>('[data-id=crate-close], [data-id=crate-done]')?.click(); return; }
+      if (crate) { crate.querySelector<HTMLElement>('[data-id=crate-close], [data-id=crate-done], [data-id=crate-skip]')?.click(); return; }
       if (this.inventory) this.closeInventory();
       else if (this.connecting) this.connecting.abort();
       else this.back();
@@ -210,6 +214,11 @@ export class App {
     this.touch.onInspect = () => this.session?.vm.inspect();
     this.touch.onEmote = () => { if (!this.session) return; this.touch.clearAim(); if (this.session.wheelOpen) this.session.closeWheel(false); else this.session.openWheel(); };
     window.addEventListener('keydown', (e) => {
+      if (this.stack[0] === this.trialEndMenu) {
+        if (e.code === settings.keys.use && !e.repeat) { e.preventDefault(); this.replayTrial(); }
+        else if (e.code === 'Escape') this.browseTrials();
+        return;
+      }
       if (e.code !== 'Escape' || this.capturingKey) return;
       if (this.connecting) { this.connecting.abort(); return; }
       if (this.awaitingLock) { this.togglePause(true); return; }
@@ -247,9 +256,11 @@ export class App {
     if (!this.session) return;
     this.profiler?.begin();
     this.session.frame(dt);
+    if (this.session.trialResult && !this.session.paused) this.showTrialFinish();
     if (this.session.wantsInventory) {
+      const request = this.session.wantsInventory;
       this.session.wantsInventory = false;
-      this.openInventory();
+      this.openInventory(request === true ? undefined : request);
     }
     if (this.inventory && !this.session.alive) this.closeInventory();
     this.inventory?.update();
@@ -265,16 +276,20 @@ export class App {
   private back() {
     if (this.stack.length > 1) { this.stack.pop(); this.render(); audio.play('ui_click', 1, 0.8, 'ui'); }
     else if (this.session && this.stack[0] === this.pauseMenu) this.requestPlay();
+    else if (this.stack[0] === this.trialEndMenu) this.browseTrials();
   }
   private replace(s: Screen) { this.stack[this.stack.length - 1] = s; this.render(); }
   private home() { this.stack = [this.mainMenu]; this.render(); }
   private render() {
+    const shelf = this.ui.querySelector<HTMLElement>('.store-rail');
+    if (!this.stack.includes(this.shopMenu)) this.shopOffset = 0;
+    else if (shelf) this.shopOffset = shelf.scrollLeft;
     this.preview?.dispose(); this.preview = null;
     clear(this.ui);
     const s = this.stack[this.stack.length - 1];
     if (s) {
       const el = s.call(this);
-      el.querySelectorAll('button').forEach((b) => b.addEventListener('pointerenter', () => audio.play('ui_hover', 1, 1, 'ui')));
+      this.uiSounds(el);
       this.ui.appendChild(el);
       // keep controller focus usable: focus the first primary control when using a pad
       if (this.input.device === 'pad') { const f = el.querySelector<HTMLElement>('.nav-btn, .tile, .wcard, .back-btn, button'); if (f) this.nav.focus(f); }
@@ -284,7 +299,7 @@ export class App {
 
   private inventory?: Inventory;
 
-  private openInventory() {
+  private openInventory(chest?: ChestPickup) {
     const s = this.session;
     if (this.inventory || !s?.alive || s.paused || s.ended || s.latest?.phase !== 'live'
       || !s.latest.loot || this.hud.chatting || this.awaitingLock) return;
@@ -295,7 +310,7 @@ export class App {
     this.input.releaseAll();
     this.touch.show(false);
     this.hud.showBoard(false);
-    this.inventory = new Inventory(s, slot=>this.closeInventory(slot));
+    this.inventory = new Inventory(s, slot=>this.closeInventory(slot), chest);
     this.ui.appendChild(this.inventory.root);
     if (this.input.device==='pad') this.nav.focus(this.inventory.root.querySelector<HTMLElement>('.inv-close')!);
   }
@@ -404,10 +419,6 @@ export class App {
         document.fullscreenEnabled && h('button', { class: 'utility', onclick: () => this.toggleFullscreen(), 'aria-label': 'Toggle fullscreen', title: 'Toggle fullscreen', innerHTML: ICONS.expand })));
   }
 
-  /**
-   * Play: three big "play now" cards, then three doors to everything else
-   * (bot matches, rooms with friends, practice). Every former tile is still one or two clicks away.
-   */
   private playMenu(): HTMLElement {
     const pick = (fn: () => void) => () => { audio.play('ui_click', 1, 1, 'ui'); fn(); };
     const feature = (name: string, desc: string, meta: string, cover: string, icon: string, fn: () => void, hot = false) =>
@@ -427,15 +438,15 @@ export class App {
       h('div', { class: 'play-options' },
         option('Vs Bots', 'Free for All, Team Deathmatch or 1v1 offline', ICONS.bot, () => this.selectMode(this.botMode)),
         option('With Friends', 'Room codes, private matches and public rooms', ICONS.user, () => this.go(this.privateMenu)),
-        option('Practice', 'Practice range and time trials', ICONS.timer, () => this.go(this.practiceMenu))),
+        option('Time Trials', 'Race for gold against your best run', ICONS.timer, () => this.go(this.trialsMenu)),
+        option('Practice', 'Targets and movement training', ICONS.gun, () => this.go(this.practiceMenu))),
     );
   }
 
   private mapTiles(mode: ModeId, sel: string, pick: (id: string) => void) {
     const maps = Object.values(MAPS).filter((m) => m.modes.includes(mode));
     return h('div', { class: 'tiles' }, ...maps.map((m, i) => {
-      const pr = mode === 'trial' ? trialPR(m.id) : null;
-      const meta = mode === 'trial' && m.trial ? (pr ? `PR ${fmtTime(pr.time)}  ·  ${medal(pr.time, m)}` : `GOLD ${fmtTime(m.trial.gold, false)}`) : m.court ? m.court.map(n => 2 * n).join(' × ') + ' M' : m.royale ? 2 * m.royale.half + ' M' : MAP_KIND[m.id] ?? '';
+      const meta = m.court ? m.court.map(n => 2 * n).join(' × ') + ' M' : m.royale ? 2 * m.royale.half + ' M' : MAP_KIND[m.id] ?? '';
       return h('button', { class: `tile map-card${m.id === sel ? ' sel' : ''}`, onclick: () => { audio.play('ui_click', 1, 1, 'ui'); pick(m.id); } },
         h('img', { alt: '', src: import.meta.env.BASE_URL + 'maps/' + m.id + '.webp' }),
         h('span', { class: 't-ix' }, String(i + 1).padStart(2, '0')), h('span', { class: 't-name' }, m.name), h('span', { class: 't-desc' }, m.tagline), h('span', { class: 't-meta' }, meta));
@@ -521,10 +532,51 @@ export class App {
       h('div', { class: 'tiles' },
         h('button', { class: 'tile', onclick: () => { audio.play('ui_click', 1, 1, 'ui'); this.startLocal({ mode: 'range', mapId: 'range', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1, infiniteAmmo: true }); } },
           h('span', { class: 't-ico', innerHTML: ICONS.gun }), h('span', { class: 't-name' }, 'Practice Range'), h('span', { class: 't-desc' }, 'Targets at marked distances and a guided movement course.'), h('span', { class: 't-meta' }, 'TRAINING · INFINITE AMMO'))),
-      h('div', { class: 'h2' }, 'Time trials'),
-      h('div', { class: 'lede' }, `Hit each highlighted zone in order. Move to start and ${IS_TOUCH ? 'tap RESET' : 'press ' + keyLabel(settings.keys.use)} to restart. Race your best run as a ghost.`),
-      this.mapTiles('trial', '', (id) => this.startLocal({ mode: 'trial', mapId: id, scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1 })),
+      coursePicker(id => this.startTrial(id)),
     );
+  }
+
+  private trialsMenu() {
+    return this.sub('Time Trials', 'Play / Time Trials', coursePicker(id => this.startTrial(id)));
+  }
+
+  private startTrial(mapId: string) {
+    this.endSession();
+    this.startLocal({ mode: 'trial', mapId, scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1 });
+  }
+
+  private browseTrials() {
+    this.endSession();
+    this.stack = [this.mainMenu, this.playMenu, this.trialsMenu];
+    this.render();
+  }
+
+  private showTrialFinish() {
+    const s = this.session!;
+    s.setPaused(true);
+    this.input.enabled = false;
+    this.input.releaseAll();
+    this.input.unlock();
+    this.hud.showBoard(false);
+    this.hud.show(false);
+    this.touch.show(false);
+    this.stack = [this.trialEndMenu];
+    this.nav.ignoreHeld();
+    this.render();
+    this.ui.querySelector<HTMLButtonElement>('.tr-actions .primary')?.focus({ preventScroll: true });
+  }
+
+  private trialEndMenu() {
+    const s = this.session!;
+    return trialFinish(s.t.map, s.trialResult!, this.input.device, () => this.replayTrial(), id => this.startTrial(id), () => this.browseTrials());
+  }
+
+  private replayTrial() {
+    const s = this.session;
+    if (!s || s.t.cfg.mode !== 'trial') return;
+    s.restartTrial();
+    this.hud.show(true);
+    this.requestPlay();
   }
 
   private browserMenu(): HTMLElement {
@@ -794,8 +846,13 @@ export class App {
   }
 
   /** Hover/click sounds for buttons created after the screen was rendered. */
+  private readonly hoverSound = (e: PointerEvent) => {
+    if (e.pointerType === 'touch' || (e.currentTarget as HTMLElement).closest('.gliding, .dragging')) return;
+    audio.play('ui_hover', 1, 1, 'ui');
+  };
   private uiSounds(root: HTMLElement) {
-    root.querySelectorAll('button').forEach((b) => { if (!(b as any).__snd) { (b as any).__snd = 1; b.addEventListener('pointerenter', () => audio.play('ui_hover', 1, 1, 'ui')); } });
+    // A stable listener also covers buttons built before the parent screen mounts.
+    root.querySelectorAll('button').forEach(b => b.addEventListener('pointerenter', this.hoverSound));
   }
 
   /** After an in-place rebuild, give controller focus back to the item that had it. */
@@ -853,9 +910,10 @@ export class App {
     mount: () => this.ui,
     focus: (el) => { el.focus(); if (this.input.device === 'pad') this.nav.focus(el); },
   };
+  private shopOffset = 0;
   private shopMenu(): HTMLElement {
-    const screen = this.sub('Shop', 'Main / Shop', storefront(this.storeHooks));
-    scrollAtEdges(screen, screen.querySelector<HTMLElement>('.store-rail')!);
+    const screen = this.sub('Shop', 'Main / Shop', storefront(this.storeHooks, this.shopOffset));
+    shopScroll(screen, screen.querySelector<HTMLElement>('.store-rail')!);
     return screen;
   }
 
@@ -1075,7 +1133,7 @@ export class App {
       h('div', { class: 'loadout shop' },
         h('div', { style: 'display:flex;flex-direction:column;min-height:0' }, tabsEl, listEl),
         h('div', { class: 'wdetail' }, pv, detailEl)));
-    scrollAtEdges(el, listEl);
+    shopScroll(el, listEl);
     requestAnimationFrame(showPreview);
     return el;
   }
@@ -1227,7 +1285,7 @@ export class App {
         break;
       }
       case 'keys': {
-        const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['slot3', 'Knife'], ['inspect', 'Inspect weapon'], ['camera', 'Switch camera'], ['emote', 'Emote wheel'], ['chat', 'Chat'], ['inventory','Battle Royale inventory'], ['use', 'View loot / restart trial'], ['heal', 'Use medkit'], ['scoreboard', 'Scoreboard']];
+        const names: [keyof Keybinds, string][] = [['forward', 'Forward'], ['back', 'Back'], ['left', 'Left'], ['right', 'Right'], ['jump', 'Jump / double jump'], ['crouch', 'Crouch / slide'], ['sprint', 'Sprint'], ['reload', 'Reload'], ['swap', 'Swap weapon'], ['slot1', 'Primary'], ['slot2', 'Sidearm'], ['slot3', 'Knife'], ['inspect', 'Inspect weapon'], ['camera', 'Switch camera'], ['emote', 'Emote wheel'], ['chat', 'Chat'], ['inventory','Battle Royale inventory'], ['use', 'View loot / restart trial'], ['heal', 'Medkit / last trial gate'], ['scoreboard', 'Scoreboard']];
         const counts = new Map<string, number>();
         for (const [k] of names) counts.set(settings.keys[k], (counts.get(settings.keys[k]) ?? 0) + 1);
         const risky = names.filter(([k]) => RISKY_KEYS.has(settings.keys[k]));
@@ -1340,9 +1398,9 @@ export class App {
         h('button', { class: 'btn small', onclick: () => { navigator.clipboard?.writeText(`${location.origin}${location.pathname}?room=${code}`); this.toast('Invite link copied'); } }, 'Copy invite')) : null,
       h('div', { class: 'nav' },
         navBtn('Resume', () => this.requestPlay(), true),
-        navBtn('Loadout', () => this.go(this.loadoutMenu)),
+        s.t.cfg.mode === 'trial' ? navBtn('Courses', () => this.browseTrials()) : navBtn('Loadout', () => this.go(this.loadoutMenu)),
         navBtn('Settings', () => this.go(this.settingsMenu)),
-        s.t.kind === 'local' && s.t.cfg.mode !== 'range' ? navBtn(s.t.cfg.mode === 'trial' ? 'Restart run' : 'Restart match', () => { if (s.t.cfg.mode === 'trial') { this.requestPlay(); s.restartTrial(); } else this.restartLocal(); }) : null,
+        s.t.kind === 'local' && s.t.cfg.mode !== 'range' ? navBtn(s.t.cfg.mode === 'trial' ? 'Restart run' : 'Restart match', () => { if (s.t.cfg.mode === 'trial') this.replayTrial(); else this.restartLocal(); }) : null,
         document.fullscreenEnabled ? navBtn(document.fullscreenElement ? 'Exit fullscreen' : 'Fullscreen', () => { this.toggleFullscreen(); this.render(); }) : null,
         navBtn('Leave match', () => this.leave()),
       ),
@@ -1425,14 +1483,13 @@ export class App {
     };
     this.hud.show(true);
     this.touch.show(IS_TOUCH);
-    this.touch.setModeButtons(t.cfg.mode);
+    this.touch.setModeButtons(t.cfg.mode, t.cfg.mode === 'trial' && !!t.map.trial?.difficulty);
     document.body.classList.add('ingame');
     this.input.enabled = true;
     if (settings.fullscreen && !document.fullscreenElement) this.toggleFullscreen(true);
     if (t.kind === 'online' && t.cfg.mode === 'royale') this.syncRoyaleLobby(s);
     else if (!IS_TOUCH) { s.setPaused(true); this.requestPlay(); }
 
-    if (t.cfg.mode === 'trial') this.hud.banner('MOVE TO START · ' + (IS_TOUCH ? 'TAP RESET' : keyLabel(settings.keys.use) + ' TO RESET'), 2500);
   }
 
   private endSession() {
@@ -1491,7 +1548,8 @@ export class App {
    */
   private requestPlay() {
     if (!this.session) return;
-    if (IS_TOUCH || this.input.device === 'touch' || this.input.locked) { this.resumeNow(); return; }
+    const padTrial = this.session.t.cfg.mode === 'trial' && this.input.device === 'pad';
+    if (IS_TOUCH || this.input.device === 'touch' || this.input.locked || padTrial) { this.resumeNow(); return; }
     this.awaitingLock = true;
     this.hideUi();
     this.input.lock();
@@ -1504,6 +1562,7 @@ export class App {
     this.showClickPrompt(false);
     this.hideUi();
     this.input.releaseAll();
+    if (s.t.cfg.mode === 'trial' && this.input.device === 'pad') this.input.releaseMenuButtons();
     this.input.enabled = true;
     s.setPaused(false);
     this.touch.show(IS_TOUCH);
@@ -1538,9 +1597,4 @@ export class App {
     if (document.fullscreenElement) kb.lock(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE', 'KeyR', 'KeyT', 'KeyF', 'KeyC', 'Tab', 'Space', 'ControlLeft', 'AltLeft', 'Digit1', 'Digit2']).catch(() => {});
     else kb.unlock?.();
   }
-}
-
-function medal(t: number, m: MapDef): string {
-  if (!m.trial) return '';
-  return t <= m.trial.gold ? 'GOLD' : t <= m.trial.silver ? 'SILVER' : t <= m.trial.bronze ? 'BRONZE' : '—';
 }

@@ -1,7 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { GameSim, MAPS, Writer, Reader, encodeSnapshot, decodeSnapshot, encodeInputs, decodeInputs, MSG_SNAPSHOT, MSG_INPUT } from '@vr/shared';
+import { EvType, GameSim, MAPS, Writer, Reader, encodeSnapshot, decodeSnapshot, encodeInputs, decodeInputs, MSG_SNAPSHOT, MSG_INPUT } from '@vr/shared';
 
 describe('protocol', () => {
+  it('preserves the trial event order, gate and recovery time', () => {
+    const sim = new GameSim(MAPS.slipstream, { mode: 'trial', mapId: 'slipstream', scoreLimit: 0, timeLimit: 0, bots: 0, botSkill: 1 });
+    const me = sim.addPlayer('Tester');
+    const events = (['start','cp','recover','finish','reset'] as const).map((kind,i) =>
+      ({ t: EvType.Trial, id: me.id, kind, index: i % 2, time: i * 1.25 } as const));
+    const r = new Reader(encodeSnapshot(new Writer(), sim.snapshotFor(me.id, events)).slice());
+    expect(r.u8()).toBe(MSG_SNAPSHOT);
+    expect(decodeSnapshot(r).events).toEqual(events);
+  });
+
   it('snapshot round-trips exactly for prediction state', () => {
     const sim = new GameSim(MAPS.arena, { mode: 'ffa', mapId: 'arena', scoreLimit: 30, timeLimit: 300, bots: 0, botSkill: 1 });
     const me = sim.addPlayer('Tester');

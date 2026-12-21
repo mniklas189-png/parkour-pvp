@@ -74,6 +74,19 @@ export function recordTrial(mapId: string, time: number, splits: number[]) {
   saveProfile();
 }
 export function saveGhost(mapId: string, data: number[]) { try { localStorage.setItem('vr.ghost.' + mapId, JSON.stringify(data)); } catch { /* */ } }
-export function loadGhost(mapId: string): number[] | null { try { const r = localStorage.getItem('vr.ghost.' + mapId); return r ? JSON.parse(r) : null; } catch { return null; } }
+export const GHOST_HZ = 20;
+export const GHOST_LIMIT = 900;
+export function loadGhost(mapId: string): number[] | null {
+  const best = trialPR(mapId);
+  if (!best || !Number.isFinite(best.time) || best.time > GHOST_LIMIT) return null;
+  try {
+    const raw = localStorage.getItem('vr.ghost.' + mapId);
+    if (!raw) return null;
+    const path = JSON.parse(raw);
+    // Ghosts are device-local. Account sync may have supplied a different personal best.
+    if (!Array.isArray(path) || path.length % 3 || Math.abs(path.length/3 - best.time*GHOST_HZ) > 1) return null;
+    return path.every(Number.isFinite) ? path : null;
+  } catch { return null; }
+}
 
 export function level(xp: number) { let l = 1, need = 1000, x = xp; while (x >= need) { x -= need; l++; need = Math.round(need * 1.15); } return { level: l, progress: x / need }; }

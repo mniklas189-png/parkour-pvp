@@ -5,9 +5,11 @@
  */
 export class MenuNavigator {
   private prev = 0;
+  private ignored = 0;
   private repeatT = 0;
   enabled = true;
   onBack: () => void = () => {};
+  onPadInput: () => void = () => {};
 
   constructor(private root: HTMLElement) {
     window.addEventListener('keydown', (e) => {
@@ -66,13 +68,16 @@ export class MenuNavigator {
     if (best) this.focus(best);
   }
 
+  /** A jump or slide held across the finish line must not activate a menu button. */
+  ignoreHeld() { this.ignored = 0xff; this.prev = 0; }
+
   /** Poll from the frame loop while menus are open. */
   poll(dt: number) {
     if (!this.enabled || !this.root.firstChild) return;
     const pads = navigator.getGamepads?.() ?? [];
     let gp: Gamepad | null = null;
     for (const p of pads) if (p?.connected && p.mapping === 'standard') { gp = p; break; }
-    if (!gp) return;
+    if (!gp) { this.ignored = this.prev = 0; return; }
     const b = (i: number) => !!gp!.buttons[i]?.pressed;
     let bits = 0;
     const ax = gp.axes[0] ?? 0, ay = gp.axes[1] ?? 0;
@@ -84,7 +89,10 @@ export class MenuNavigator {
     if (b(1)) bits |= 32;
     if (b(4)) bits |= 64;
     if (b(5)) bits |= 128;
+    this.ignored &= bits;
+    bits &= ~this.ignored;
     const pressed = bits & ~this.prev;
+    if (pressed) this.onPadInput();
     const held = bits & 15;
     this.repeatT -= dt;
     const dir = pressed & 15 ? pressed & 15 : held && this.repeatT <= 0 ? held : 0;

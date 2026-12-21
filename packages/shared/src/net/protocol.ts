@@ -9,7 +9,9 @@ import { Cosmetics } from '../cosmetics';
  * Wire protocol. Hot-path messages (inputs, snapshots) are compact binary;
  * rare control messages are JSON text frames.
  */
-export const PROTOCOL_VERSION = 19;
+// Both sides derive collision and chest indices locally. Do not mix the
+// revised Battle Royale supply layout with older clients.
+export const PROTOCOL_VERSION = 20;
 export const MSG_INPUT = 1;
 export const MSG_SNAPSHOT = 2;
 
@@ -140,7 +142,7 @@ function readWs(r: Reader, s: WeaponState) {
 
 // ---------------------------------------------------------------- snapshots
 const PHASES: Phase[] = ['warmup', 'live', 'ended'];
-const TRIAL_KINDS = ['start', 'cp', 'finish', 'reset'] as const;
+const TRIAL_KINDS = ['start', 'cp', 'finish', 'reset', 'recover'] as const;
 
 function writeEvent(w: Writer, e: SimEvent) {
   w.u8(e.t);

@@ -1,3 +1,4 @@
+import { TRACKS } from './tracks';
 import { PULSE, HOIST, SOLSTICE, OVERPASS } from './duels';
 import { SUNSCAR, TIMBERFALL, SUNDIAL, JUNCTION } from './frontier';
 import { CALDERA } from './caldera';
@@ -33,6 +34,7 @@ export const MAPS: Record<string, MapDef> = {
   sundial: SUNDIAL,
   junction: JUNCTION,
   range: RANGE,
+  ...Object.fromEntries(TRACKS.map(m => [m.id, m])),
 };
 export const COMBAT_MAPS = (): MapDef[] => Object.values(MAPS).filter((m) => m.modes.includes('ffa'));
 export const DUEL_MAPS = (): MapDef[] => Object.values(MAPS).filter((m) => m.modes.includes('duel'));

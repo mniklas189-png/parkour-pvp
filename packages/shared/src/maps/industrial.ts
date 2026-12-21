@@ -204,13 +204,13 @@ export const INDUSTRIAL: MapDef = {
   trial: {
     start: { p: [-44, 0, 5], yaw: 0 },
     checkpoints: [
-      { p: [-32, 3.2, -10], s: [2, 3, 18] },        // run the middle rack
-      { p: [-31, 5, -28.4], s: [36, 3, 2.4] },      // north catwalk
-      { p: [0, 0, -44], s: [4, 1.3, 2.2] },         // slide through the vent
-      { p: [0, 4.3 + 2.6, 4], s: [6, 3, 2.4] },     // land on the hanging container
-      { p: [0, 15.4, 12], s: [5, 3, 6] },           // gantry high road
-      { p: [32, 10.5, 10], s: [30, 4, 30] },        // east warehouse roof
-      { p: [8, 1.4, 36], s: [20, 3, 8] },           // finish on the loading dock
+      { p: [-32, 3.2, -10], s: [2, 3, 18], cue: 'Run the middle rack' },        // run the middle rack
+      { p: [-31, 5, -28.4], s: [36, 3, 2.4], cue: 'Climb to the catwalk' },      // north catwalk
+      { p: [0, 0, -44], s: [4, 1.3, 2.2], cue: 'Slide through the vent' },         // slide through the vent
+      { p: [0, 4.3 + 2.6, 4], s: [6, 3, 2.4], cue: 'Land on the hanging container' },     // land on the hanging container
+      { p: [0, 15.4, 12], s: [5, 3, 6], cue: 'Climb the gantry' },           // gantry high road
+      { p: [32, 10.5, 10], s: [30, 4, 30], cue: 'Cross to the warehouse roof' },        // east warehouse roof
+      { p: [8, 1.4, 36], s: [20, 3, 8], cue: 'Drop to the loading dock' },           // finish on the loading dock
     ],
     gold: 58, silver: 75, bronze: 100,
   },

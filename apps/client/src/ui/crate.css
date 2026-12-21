@@ -1,0 +1,174 @@
+/* Crate details */
+.crate-overlay {
+  container: chest / size;
+  --light: var(--prize, var(--crate));
+  position: fixed; inset: 0; z-index: 70; display: flex; overflow: hidden auto; touch-action: pan-y;
+  background: radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--light) 28%, #10172a), #050a15 78%);
+  animation: screenIn .2s var(--ease);
+}
+.crate-overlay::before {
+  content: ''; position: fixed; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(119deg, transparent 0 74px, #ffffff08 74px 75px, transparent 75px 112px, #ffffff05 112px 141px);
+  mask-image: linear-gradient(90deg, black, transparent 42% 58%, black);
+}
+.crate-stage { margin: auto; width: min(1040px, 94%); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 30px; align-items: center; padding: 18px 0; }
+.crate-hero, .crate-opening { position: relative; display: grid; place-items: center; }
+.crate-art { width: min(400px, 94%); position: relative; }
+.crate-art svg { width: 90%; }
+.crate-glow {
+  position: absolute; width: 120%; aspect-ratio: 1; pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--crate) 58%, transparent), transparent 67%);
+  animation: cratePulse 3s ease-in-out infinite;
+}
+.crate-hero::before, .prize-orbit {
+  content: ''; width: 89%; aspect-ratio: 1; position: absolute; border-radius: 50%; pointer-events: none;
+  border: 1px solid color-mix(in srgb, var(--light) 46%, transparent);
+  outline: 1px dashed color-mix(in srgb, var(--light) 25%, transparent); outline-offset: 7px;
+  mask: linear-gradient(black, transparent 35% 65%, black);
+}
+@keyframes cratePulse { 50% { transform: scale(1.12); opacity: .7; } }
+.crate-info { display: flex; flex-direction: column; gap: 11px; min-width: 0; position: relative; }
+.crate-crumb { display: flex; justify-content: space-between; font-size: 11px; letter-spacing: .16em; color: var(--dim); }
+.crate-crumb b { color: #ffd374; }
+.crate-info h2 { font-size: clamp(36px, 5vw, 62px); font-weight: 800; font-style: italic; line-height: .96; color: var(--crate); text-transform: uppercase; }
+.crate-info p { font-size: 18px; color: #d7e1fb; line-height: 1.25; max-width: 470px; }
+.crate-odds { display: grid; gap: 7px; padding: 14px 0; border-block: 1px solid var(--line2); }
+.crate-odds > div { display: grid; grid-template-columns: 90px 1fr 39px; align-items: center; gap: 10px; }
+.crate-odds span { font-size: 11px; letter-spacing: .14em; color: var(--rar); }
+.crate-odds i { height: 7px; background: #ffffff14; transform: skew(-20deg); }
+.crate-odds b { display: block; height: 100%; background: var(--rar); }
+.crate-odds em { font-style: normal; font-size: 12px; text-align: right; }
+.crate-info .crate-meta { font-size: 11px; letter-spacing: .06em; color: var(--fg2); }
+.crate-strip { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); gap: 6px; margin: 3px 0; }
+.crate-strip > span { aspect-ratio: 1; min-height: 0; padding: 4px; background: radial-gradient(ellipse, color-mix(in srgb,var(--rar) 38%, transparent),#0b1230cc); border-bottom: 2px solid var(--rar); }
+.crate-strip > .own { box-shadow: inset 0 0 0 1px #59f39a88; }
+.crate-info .row { margin-top: 6px; flex-wrap: wrap; }
+
+/* The hinge and latch use the same scene lighting as the shelf models. */
+.crate-stage:has(> :is(.crate-opening, .crate-roll, .crate-reveal)) { width: 100%; display: flex; flex-direction: column; gap: 0; overflow: clip; padding: 0; min-height: 100%; justify-content: center; }
+.crate-opening { width: min(77cqmin, 640px); aspect-ratio: 1; }
+.crate-opening .roll-strip { display: none; }
+.crate-frame { position: relative; width: 100%; height: 100%; overflow: hidden; animation: crateLift 1.06s var(--ease) both; }
+.crate-frame img, .crate-frame canvas { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; }
+.crate-opening .crate-glow { width: 145%; animation: crateLift 1s ease-out both; }
+@keyframes crateLift {
+  0% { transform: translateY(3%) scale(.78); opacity: .2; }
+  46% { transform: scale(.95); opacity: 1; }
+  65% { transform: scale(1.06); }
+  82% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1.27); opacity: 0; }
+}
+.crate-opening.unlocked::after {
+  content: ''; position: absolute; width: 160%; aspect-ratio: 1; pointer-events: none;
+  background: radial-gradient(ellipse closest-side, #fff8df 0%, var(--light) 10%, transparent 75%);
+  mix-blend-mode: screen; animation: crateFlare .6s ease-out both;
+}
+@keyframes crateFlare { from { opacity: 0; transform: scale(1,.01); } 28% { opacity: .94; } to { opacity: 0; transform: scale(1.2); } }
+.crate-skip { position: fixed; bottom: 6%; right: 5%; z-index: 5; min-width: 100px; }
+.crate-shards { position: absolute; top: 50%; left: 50%; pointer-events: none; }
+.crate-shards i {
+  position: absolute; width: 5px; height: 14px; background: var(--light); box-shadow: 0 0 10px var(--light);
+  animation: crateSpark 1s cubic-bezier(.15,.72,.24,1) both;
+}
+.crate-shards i:nth-child(3n) { width: 6px; height: 6px; background: white; }
+.crate-opening .crate-shards i { animation-duration: .52s; }
+@keyframes crateSpark {
+  0% { transform: rotate(var(--turn)) scale(0); opacity: 0; }
+  14% { opacity: 1; }
+  to { transform: translate(var(--dx),var(--dy)) rotate(calc(var(--turn) + 2rad)) scale(.35); opacity: 0; }
+}
+
+/* The reel is centred in CSS, including while resizing. */
+.crate-roll { --tile: clamp(120px, 27vmin, 224px); --gap: 9px; position: relative; width: 100%; text-align: center; animation: rollIn .28s var(--ease); }
+@keyframes rollIn { from { transform: scale(.85); opacity: 0; } }
+.roll-head { margin: 0 auto 28px; letter-spacing: .3em; font-weight: 700; font-size: clamp(11px, 2vmin, 15px); text-transform: uppercase; }
+.roll-head::before, .roll-head::after { content: ''; display: inline-block; vertical-align: middle; margin: 0 18px; width: 7vw; height: 2px; background: var(--hot); }
+.roll-window { position: relative; height: calc(var(--tile) * 1.25); overflow: hidden; cursor: pointer; mask-image: linear-gradient(90deg, transparent, black 15% 85%, transparent); }
+.roll-strip {
+  position: absolute; left: 50%; top: 10%; bottom: 10%; display: flex; gap: var(--gap); will-change: transform;
+  transform: translate3d(calc((var(--tile) + var(--gap)) * var(--position, 3) * -1 - var(--tile) / 2), 0, 0);
+}
+.roll-tile {
+  position: relative; flex: none; width: var(--tile); display: grid; grid-template-rows: minmax(0, 1fr) auto; overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--rar) 64%, #09101f); border-bottom: 4px solid var(--rar);
+  background: radial-gradient(ellipse at 50% 35%, color-mix(in srgb, var(--rar) 42%, #14203b), #0c152a 76%);
+  opacity: .76; transition: transform .12s, opacity .12s;
+}
+.roll-tile.legendary { background: repeating-conic-gradient(from 0deg at 50% 45%, #ffd36a14 0 7deg, transparent 7deg 20deg), linear-gradient(#885519, #211732); }
+.roll-tile.hot { opacity: 1; transform: scale(1.035); }
+.roll-art { width: 100%; height: 100%; padding: 10px 10px 0; }
+.roll-art .art-img { transition: none; }
+.roll-art .art-chip, .prize-art .art-chip { display: none; }
+.roll-emote { color: var(--rar); }
+.roll-emote svg { width: 44%; height: 44%; }
+.roll-cap { padding: 3px 9px 7px; text-align: center; min-width: 0; }
+.roll-cap small { font-size: 9px; letter-spacing: .13em; color: var(--rar); }
+.roll-cap b { display: block; font-size: clamp(14px, 2.5vmin, 20px); font-weight: 700; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roll-marker { position: absolute; left: 50%; top: 0; bottom: 0; z-index: 2; width: 2px; background: linear-gradient(white, transparent 28% 72%, white); pointer-events: none; }
+.roll-marker i { position: absolute; left: 50%; margin-left: -13px; border: 13px solid transparent; filter: drop-shadow(0 0 5px var(--hot)); }
+.roll-marker i:first-child { top: 1%; border-top-color: white; }
+.roll-marker i:last-child { bottom: 1%; border-bottom-color: white; }
+.landed .roll-head { color: var(--hot); }
+.landed .roll-tile:not(.win) { opacity: .18; }
+.roll-tile.win { z-index: 1; box-shadow: 0 0 34px var(--rar); animation: winPop .4s var(--ease) forwards; }
+@keyframes winPop { 0% { filter: brightness(2); } 50% { transform: scale(1.16); } 100% { transform: scale(1.09); } }
+
+/* Reward */
+.crate-reveal { display: grid; justify-items: center; text-align: center; width: 100%; gap: clamp(8px,2vh,18px); padding: 14px 0; }
+.prize { position: relative; display: grid; justify-items: center; gap: 7px; }
+.prize-tag, .prize-rank, .prize-note, .prize-balance { font-size: clamp(10px,1.65vmin,13px); letter-spacing: .16em; text-transform: uppercase; }
+.prize-tag { background: var(--prize); color: #0a1021; padding: 5px 20px; font-weight: bold; clip-path: polygon(7% 0,100% 0,93% 100%,0 100%); z-index: 1; }
+.prize-art { position: relative; display: grid; place-items: center; width: min(88cqw, 700px); height: clamp(138px,48cqh,495px); }
+.prize-art::before { content: ''; position: absolute; width: 120%; height: 130%; background: radial-gradient(closest-side, color-mix(in srgb, var(--prize) 68%, transparent), transparent); }
+.prize-rays {
+  width: min(112vmin, 960px); aspect-ratio: 1; position: absolute; pointer-events: none; opacity: .24;
+  background: repeating-conic-gradient(from 15deg, var(--prize) 0deg 4deg, transparent 4deg 15deg, var(--prize) 15deg 16deg, transparent 16deg 25deg);
+  mask-image: radial-gradient(closest-side, #000 10%,transparent 100%); animation: prizeSpin 55s linear infinite;
+}
+.prize-orbit { width: auto; height: 101%; mask: linear-gradient(90deg,black,transparent 30% 70%,black); }
+.prize-art .st-art.big { width: 100%; height: 100%; animation: prizeIn .58s cubic-bezier(.16,.88,.22,1.22) both; }
+.prize-art.kind-background .art-img { width: 86%; border: 2px solid var(--prize); height: auto; max-height: 92%; object-fit: cover; }
+.prize-art.kind-portrait .art-img { height: 88%; }
+.prize-art .art-img { filter: drop-shadow(0 20px 20px #000b) drop-shadow(0 0 16px color-mix(in srgb, var(--prize) 44%, transparent)); transition-duration: .1s; }
+.legendary .prize-rays { opacity: .43; }
+@keyframes prizeSpin { to { transform: rotate(360deg); } }
+@keyframes prizeIn { from { transform: translateY(12%) scale(.37) rotate(-8deg); } }
+.prize h2 { position: relative; font: italic 800 clamp(38px, 8vmin, 84px)/.98 var(--display); text-transform: uppercase; text-shadow: 0 4px 0 #0005; }
+.prize-rank { position: relative; color: var(--prize); white-space: pre; font-weight: bold; }
+.prize-rank span { display: inline-flex; gap: 4px; margin-right: 10px; }
+.prize-rank i { transform: skew(-16deg); background: currentColor; width: 6px; height: 10px; }
+.prize-note { position: relative; color: #e6ecff; letter-spacing: .08em; }
+.prize-actions { position: relative; justify-content: center; flex-wrap: wrap; }
+.prize-balance { color: var(--dim); letter-spacing: .08em; font-size: 10px; }
+.crate-overlay.still, .crate-overlay.still *, .crate-overlay.still *::before { animation: none; transition: none; }
+
+@container chest (max-height: 550px) {
+  .crate-stage { gap: 14px; padding: 10px 0; }
+  .crate-info { gap: 6px; }
+  .crate-info h2 { font-size: 34px; }
+  .crate-info p { font-size: 14px; }
+  .crate-info .crate-meta { font-size: 9px; }
+  .crate-odds { gap: 3px; padding: 6px 0; }
+  .crate-strip { max-width: 360px; }
+  .crate-reveal { gap: 7px; padding: 6px 0; }
+  .prize { gap: 3px; }
+  .prize-art { height: clamp(84px, 100cqh - 177px, 42cqh); }
+  .prize h2 { font-size: 33px; }
+  .prize-actions .btn { height: 38px; min-height: 38px; padding: 0 14px; font-size: 14px; }
+}
+@container chest (max-height: 340px) {
+  .crate-stage { padding: 5px 0; }
+  .crate-art { width: min(85%, 92cqh); }
+  .crate-info { gap: 3px; }
+  .crate-info h2 { font-size: 26px; }
+  .crate-info .row { margin-top: 2px; }
+  .crate-info .btn { min-height: 34px; height: 34px; font-size: 15px; padding: 0 12px; }
+  .crate-odds { padding: 3px 0; gap: 1px; }
+  .crate-strip { max-width: 258px; }
+  .prize-actions { gap: 6px; }
+  .prize-actions .btn { padding-inline: 8px; }
+}
+@media (max-width: 630px) and (orientation: portrait) {
+  .crate-stage { grid-template-columns: 1fr; gap: 8px; }
+  .crate-art { width: 45vw; }
+}

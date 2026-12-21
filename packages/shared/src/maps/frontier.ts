@@ -93,9 +93,9 @@ function sunscar(): MapDef {
       ramp(62, 0, -40, 8, 7.3, 14, 180, 'reef'), ramp(40, 0, -62, 8, 7.3, 14, 90, 'reef'),
       ...tower(68, -68, 10, 10, 5, 'plaster', { y: 7.3, windows: 'window_warm', roof: 'timber' }), ...waterTank(55, 7.3, -71),
       box(-30, 0, -70, 6, 3, 5, 'reef', BF.NO_WALLRUN, 45), box(30, 0, -28, 5, 2.2, 4, 'reef', BF.NO_WALLRUN),
-      crate(-6, 0, -56, 1.8), crate(18, 0, -40, 1.6), crate(-16, 0, -36, 1.4), crate(36, 0, -86, 2),
+      crate(-25, 0, -51, 1.2), crate(14, 0, -45, 1.3), crate(-10, 0, -22, 1.1), crate(73, 0, -79, 1.25),
     ],
-    chests: [[0, 0, -38], [-30, 0, -56], [12, 0, -58], [10, 4, -17], [62, 0, -28], [80, 0, -86]],
+    chests: [[-8.3, 0, -22], [-23.2, 0, -51], [12.2, 0, -45], [10, 4, -15.6], [70, 0, -45], [71.3, 0, -79]],
     gold: [[56, 7.3, -56]],
   });
   b.push(...side.b);
@@ -108,13 +108,13 @@ function sunscar(): MapDef {
   // West oasis: a shallow pool ringed by palm stumps and a lookout hut.
   b.push(box(-76, 0, 0, 16, .06, 24, 'lagoon', BF.DECOR), box(-76, 0, -15, 18, .6, 4, 'sand'), box(-76, 0, 15, 18, .6, 4, 'sand'),
     ...tower(-90, 0, 6, 10, 4, 'timber', { parapet: 0, roof: 'timber' }), ...pad(-90, 0, 9, 15, [0, -3]));
-  extra.push([-68, 0, 10], [-90, 4.1, -2]);
+  extra.push([-85.65, 0, 10.5], [-90, 4.1, -2]);
   // East solar farm: rows of tilted panels on posts to slide beneath.
   for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
     const x = 66 + i * 8, z = -14 + j * 14;
     b.push(box(x, 0, z, .4, 1.4, .4, 'metal'), box(x, 1.4, z, 5, .25, 9, 'panel_dark', BF.HANGING));
   }
-  extra.push([78, 0, 21]);
+  extra.push([82, 0, 19.5]);
   b.push(...ring.brushes);
   const cacti = props(b, BIG_HALF, ring, [...extra, ...rare].map(([x, , z]) => [x, z, 4] as V3), 170, 3191, 1.6, [2.6, 5],
     (x, z) => Math.abs(x + 76) < 12 && Math.abs(z) < 16 || Math.abs(Math.abs(x) - 48) < 3 && Math.abs(z) < 52 || Math.abs(Math.abs(z) - 48) < 3 && Math.abs(x) < 52);
@@ -164,9 +164,9 @@ function timberfall(): MapDef {
       ramp(0, 0, -31, 8, 3, 14, 0, 'reef'), ramp(0, 3, -20, 6, 3, 6, 0, 'reef'),
       ...wall('x', -14, 14, -14, 6, 4, .8, 'brick_dark', [{ at: 0, w: 4, y1: 3.2 }]),
       ...tower(-14, -14, 5, 5, 7, 'brick_dark', { y: 6, roof: 'roof' }),
-      crate(-8, 6, -10, 1.6), crate(9, 3, -20, 1.4),
+      crate(-8, 6, -12.4, 1.2), crate(9, 3, -18.5, 1.15),
     ],
-    chests: [[8, 6, -8], [-14, 3, -20]], gold: [],
+    chests: [[-6.3, 6, -12.4], [10.8, 3, -18.5]], gold: [],
   });
   b.push(...keep.b, ...pad(0, 6, -9, 18, [0, 3]));
   const extra: V3[] = [...keep.chests], rare: V3[] = [[0, 16.1, 0]];
@@ -177,7 +177,7 @@ function timberfall(): MapDef {
     b.push(ramp(39.5, 0, z, 6, 2.5, 9, 90, 'reef'), ramp(91.5, 0, z, 6, 2.5, 7, -90, 'reef'), box(61.5, 0, z + 8, 3, 1.25, 4, 'reef'),
       box(70.5, 0, z - 8, 3, 1.25, 4, 'reef'));
   }
-  extra.push([66, 0, -30], [66, 0, 30], [52, 2.5, -45], [80, 2.5, 45]);
+  extra.push([62, 0, -59], [70, 0, 59], [56, 2.5, -60], [76, 2.5, 60]);
   rare.push([66, 2.5, 0]);
   // Sawmill and its log piles.
   b.push(...tower(-60, -62, 20, 12, 6, 'timber', { parapet: 0, windows: 'window_warm', roof: 'roof' }),
@@ -186,24 +186,24 @@ function timberfall(): MapDef {
   for (const [x, z] of [[-70, -44], [-52, -42], [-78, -70]]) {
     for (let k = 0; k < 3; k++) b.push(box(x, k * 1.1, z, 9, 1.1, 3.3 - k * 1.1, 'wood', BF.NO_WALLRUN));
   }
-  extra.push([-60, 6.1, -62], [-60, 0, -48], [-82, 0, -56]);
+  extra.push([-60, 6.1, -62], [-69, 0, -47.5], [-72, 0, -59]);
   // Log yard with a crane.
   b.push(box(-60, 0, 50, 2, 11, 2, 'metal_yellow'), box(-54, 11, 50, 14, .8, 2, 'metal_yellow', BF.HANGING), ...pad(-60, 0, 45, 18, [0, 4]),
     ...container(-72, 0, 62, 90, 'container_green'), ...container(-46, 0, 66, 0, 'container_red'), ...container(-46, 2.6, 66, 0, 'container_yellow'));
   for (const [x, z] of [[-74, 40], [-48, 46], [-62, 74]]) {
     for (let k = 0; k < 3; k++) b.push(box(x, k * 1.1, z, 3.3 - k * 1.1, 1.1, 9, 'wood', BF.NO_WALLRUN));
   }
-  extra.push([-62, 0, 58], [-46, 5.2, 66]);
+  extra.push([-68, 0, 62], [-46, 5.2, 66]);
   rare.push([-60, 11.8, 50]);
   // Barn, silo and hay bales north of the keep.
   b.push(...tower(15, 70, 16, 12, 7, 'plaster_rust', { parapet: 0, windows: 'window_warm', roof: 'timber' }), ramp(15, 0, 56, 6, 7, 16, 0, 'timber'),
     box(-12, 0, 72, 6, 14, 6, 'metal'), box(-12, 14, 72, 7, .6, 7, 'metal_dark'), ...pad(-12, 0, 63, 21, [0, 3]),
-    crate(2, 0, 58, 1.8, 'crate_green'), crate(30, 0, 62, 1.8, 'crate_green'), crate(4, 0, 84, 1.4, 'crate_green'));
-  extra.push([15, 7.1, 72], [0, 0, 64], [28, 0, 82]);
+    crate(4.5, 0, 66, 1.3, 'crate_green'), crate(25, 0, 72, 1.25, 'crate_green'), crate(7.5, 0, 78, 1.2, 'crate_green'));
+  extra.push([15, 7.1, 72], [4.5, 0, 67.8], [25, 0, 73.8]);
   // Fire watchtower to the south.
   b.push(...tower(18, -70, 6, 6, 12, 'timber', { parapet: 0, roof: 'timber' }), box(18, 12.1, -72.85, 6, .9, .3, 'trim'), box(18, 12.1, -67.15, 6, .9, .3, 'trim'),
     box(20.85, 12.1, -70, .3, .9, 5.4, 'trim'), ...pad(11, 0, -70, 22, [3, 0]), box(30, 0, -60, 6, 2.4, 4, 'reef', BF.NO_WALLRUN, 45));
-  extra.push([18, 0, -56], [-20, 0, -78]);
+  extra.push([18, 0, -65], [-7, 0, 72]);
   rare.push([18, 12.1, -70]);
   b.push(...ring.brushes);
   const trees = props(b, BIG_HALF, ring, [...extra, ...rare].map(([x, , z]) => [x, z, 4] as V3), 420, 9001, 2.2, [7, 14],
@@ -244,7 +244,7 @@ function sundial(): MapDef {
       ...pad(19, 0, -14, 19, [-5, 0]), box(29, 0, -23, 12, 3, 2, 'reef'),
       ...wall('x', 9, 32, -36, 0, 5, 1, 'brick_tan', [{ at: 20, w: 6, y1: 4 }]),
     ],
-    chests: [[5, 5, -17], [25, 0, -28], [9, 0, -6]], gold: [[14, 8.5, -14]],
+    chests: [[4.8, 5, -17], [29, 0, -25.3], [8.8, 0, -6]], gold: [[14, 8.5, -14]],
   });
   const b: B = [...field(half, 'sand'), ...ring.brushes, ...gates.b,
     box(0, 4.5, 0, 16, .5, 16, 'brick_tan'), box(0, 5, 0, 9, 2, 9, 'plaster_rust'),
@@ -281,13 +281,13 @@ function junction(): MapDef {
       ...container(14*s, 8, 0, 0, 'container_red'), ...container(21*s, 8, 0, 0, 'container_green'),
       ...pad(41*s, 0, 0, 19, [-6*s, 0]), strip(0, 8, 1.5*s, 74, .07, .15, 'metal'),
       strip(0, .01, 7*s, 90, .02, 3, 'asphalt'));
-    extra.push([30*s,8,0], [0,8,14*s], [0,0,36*s]);
+    extra.push([25.6*s,8,0], [3.8*s,8,14*s], [8*s,0,15*s]);
     for (const t of [-1,1]) {
       b.push(box(10*s, 0, 3*t, 2, 7.4, 2, 'concrete'), box(32*s, 0, 3*t, 2, 7.4, 2, 'concrete'),
         ...tower(23*s, 22*t, 14, 14, 5, 'brick_dark', { parapet: 0, windows: 'window_warm' }),
         ramp(23*s, 0, 34*t, 5, 5, 10, t > 0 ? 180 : 0, 'metal_yellow'),
-        ...container(38*s, 0, 18*t, 90, 'container_blue'), crate(13*s, 0, 20*t, 2));
-      extra.push([19*s,0,11*t], [35*s,0,28*t]);
+        ...container(38*s, 0, 18*t, 90, 'container_blue'), crate(14.4*s, 0, 20*t, 1.25));
+      extra.push([14.4*s,0,21.8*t], [35.5*s,0,18*t]);
       rare.push([23*s,5.1,22*t]);
     }
   }

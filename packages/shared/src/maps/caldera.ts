@@ -20,9 +20,9 @@ for (const s of [-1,1]) {
     box(0,6,21*s,8,1,1,'plaster_rust'),box(21*s,6,0,1,1,7,'plaster_rust'));
   for (const t of [-1,1]) {
     b.push(box(7*s,0,7*t,2,10,2,'plaster_rust'),strip(7*s,0,8.02*t,.52,10,.04,'neon_b'),
-      box(14*s,0,13*t,7,2.4,1.4,'panel_white',0,35*s*t),crate(9*s,0,19*t,1.7),
+      box(14*s,0,13*t,7,2.4,1.4,'panel_white',0,35*s*t),crate(8*s,0,19*t,1.2),
       box(29*s,0,19*t,14,4.5,2,'concrete_dark',0,-32*s*t),
-      ...container(20*s,0,32*t,0,'container_blue'),crate(24*s,0,31*t,1.6),
+      ...container(20*s,0,32*t,0,'container_blue'),crate(24*s,0,31*t,1.15),
       box(12*s,0,52*t,4,3,13,'reef'),box(42*s,0,8*t,10,2.1,3,'reef'),
       ...pad(29*s,0,34*t,18,[-9*s,-9*t]));
   }
@@ -33,7 +33,7 @@ b.push(box(0,5.3,0,17,.7,17,'panel_white',BF.HANGING),box(0,6,0,5,7,5,'metal_dar
 // North-west village. A cut through the lodge leads to the rooftops.
 for (const [x,z,h] of [[-70,-37,7],[-55,-35,4],[-39,-54,8],[-36,-71,5],[-58,-75,6],[-75,-66,10]]) {
   b.push(...tower(x,z,11,12,h,h>6?'plaster_teal':'plaster_rust',{windows:'window_warm',roof:'snow'}),
-    crate(x+6.6,0,z,2));
+    crate(x+6.6,0,z,1.25));
 }
 for (const s of [-1,1]) {
   b.push(...wall('x',-61,-45,-54+6*s,0,5,.55,'timber',[{at:-53,w:4,y1:3.8}],BF.HANGING),
@@ -59,7 +59,7 @@ b.push(box(-55,0,56,48,4,44,'reef'),box(-55,4,56,48,.25,44,'snow'),
   box(-58,10.25,57,7,3,7,'metal_dark'),box(-58,13.25,57,11,1,11,'metal_yellow'),
   ...pad(-42,4.25,57,19,[-8,0]),...pad(-56,0,82,16,[0,-9]));
 for(const z of [40,72]) b.push(...container(-64,4.25,z,0,'container_yellow'),
-  crate(-44,4.25,z,2.5));
+  crate(-44,4.25,z,1.3));
 
 // South-east ice field with a ravine and sloped banks.
 for (const s of [-1,1]) {
@@ -105,7 +105,11 @@ for (let n=0,tries=0;n<170 && tries<4000;tries++) {
 export const CALDERA: MapDef = {
   id: ROYALE_MAP, name:'Caldera', tagline:'A frozen valley. Four districts. One survivor.',
   spawns:ring.spawns, brushes:b, modes:['royale'], killY:-20,
-  royale:{half:H,chests:caches(ring.spawns, [[-53,0,-54],[-34,0,-34],[-50,0,-26],[25,0,-50],[51,0,-51],[-39,4.25,44],[-52,4.25,69],[55,0,55],[41,5,72],[-30,0,-9],[30,0,9],[15,0,-34],[51,0,27],[-24,0,24],[-14,0,69],[44,0,-11],[-61,0,13],[5,0,-77],[-77,0,-12],[0,6,13],...ring.chests],
+  royale:{half:H,chests:caches(ring.spawns, [
+      // Lodge, rail yard, dome terrace, ice crossing, station and outskirts.
+      [-53,0,-54],[-47,0,-35],[-39,0,-46],[27,0,-51],[51,0,-51],[-44,4.25,42],[-44,4.25,70],
+      [51,0,48],[41,5,72],[-20,0,-8],[20,0,8],[17,0,-34],[46,0,11.3],[-23,0,29],[-15.6,0,52],
+      [44,0,-11],[-48,0,32],[-28,0,-71],[-72,0,-29],[0,6,13],...ring.chests],
     [[0,0,0],[-65,10.35,57],[69,5,47],[60,0,-42],...ring.gold]),
     landmarks:[["LODGE",-52,-53],["YARD",53,-53],["DOME",-54,56],["ICE",53,56],...ring.landmarks]},
   theme:{

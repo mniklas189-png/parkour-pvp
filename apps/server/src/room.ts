@@ -28,11 +28,12 @@ export function sanitizeCfg(c: Partial<MatchConfig>): MatchConfig {
     bots: Math.min(ROYALE_MAX, Math.max(0, Math.round(Number(c.bots) || 0))),
     botSkill: c.botSkill === 0 || c.botSkill === 2 ? c.botSkill : 1,
   };
-  const mapId = typeof c.mapId === 'string' && MAPS[c.mapId] && MAPS[c.mapId].modes.includes((c.mode as any) ?? 'ffa') ? c.mapId : DEFAULT_MATCH.mapId;
   const mode = c.mode === 'tdm' ? 'tdm' : c.mode === 'duel' ? 'duel' : 'ffa';
   const duel = mode === 'duel';
+  const mapId = typeof c.mapId === 'string' && Object.hasOwn(MAPS, c.mapId) && MAPS[c.mapId].modes.includes(mode)
+    ? c.mapId : duel ? 'crucible' : DEFAULT_MATCH.mapId;
   return {
-    mode, mapId: duel && !(typeof c.mapId === 'string' && MAPS[c.mapId]?.modes.includes('duel')) ? 'crucible' : mapId,
+    mode, mapId,
     scoreLimit: duel ? Math.max(3, Math.min(10, Math.round(Number(c.scoreLimit) || 5))) : Math.max(5, Math.min(100, Math.round(Number(c.scoreLimit) || (mode === 'tdm' ? 50 : 25)))),
     timeLimit: Math.max(120, Math.min(1800, Math.round(Number(c.timeLimit) || 600))),
     // duels always keep a bot sparring partner until a human opponent arrives

@@ -283,12 +283,12 @@ export const URBAN: MapDef = {
   trial: {
     start: { p: [0, S + 1.2, 2.5], yaw: 90 },
     checkpoints: [
-      { p: [-38, S + 8, -6], s: [12, 4, 10] },       // parking deck 3
-      { p: [0, S + 5.4, -38], s: [20, 4, 20] },      // market hall roof
-      { p: [36, S + 2, -38], s: [4, 6, 6] },         // through the alley
-      { p: [47, S + 12, 0], s: [10, 4, 20] },        // office top tier
-      { p: [-4, S + 10.1, 38], s: [14, 4, 3] },      // train roof
-      { p: [0, S + 1.2, 0], s: [10, 4, 10] },        // finish on the stage
+      { p: [-38, S + 8, -6], s: [12, 4, 10], cue: 'Climb the parking deck' },       // parking deck 3
+      { p: [0, S + 5.4, -38], s: [20, 4, 20], cue: 'Cross to the market roof' },      // market hall roof
+      { p: [36, S + 2, -38], s: [4, 6, 6], cue: 'Run through the alley' },         // through the alley
+      { p: [47, S + 12, 0], s: [10, 4, 20], cue: 'Climb the office tower' },        // office top tier
+      { p: [-4, S + 10.1, 38], s: [14, 4, 3], cue: 'Land on the train roof' },      // train roof
+      { p: [0, S + 1.2, 0], s: [10, 4, 10], cue: 'Drop onto the stage' },        // finish on the stage
     ],
     gold: 62, silver: 80, bronze: 105,
   },

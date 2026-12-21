@@ -1,5 +1,5 @@
 import { bladeModel, gunSlot, inReach, KIT_LIMIT, LOOT_TIERS, MAX_SHIELD, WEAPONS, type WeaponId } from '@vr/shared';
-import type { GameSession } from '../game/session';
+import type { ChestPickup, GameSession } from '../game/session';
 import { wallet } from '../game/shop';
 import { h, clear } from './dom';
 import { settings } from '../engine/settings';
@@ -28,10 +28,21 @@ export class Inventory {
   private meters=h('div',{class:'inv-meters mono'});
   private key='';
   readonly root:HTMLElement;
-  constructor(private session:GameSession, private close:(slot?:number)=>void) {
-    this.root=h('div',{class:'screen inventory',role:'dialog','aria-label':'Inventory'},
+  constructor(private session:GameSession, private close:(slot?:number)=>void, private chest?:ChestPickup) {
+    const title = chest ? (chest.gold ? 'Gold chest' : 'Chest opened') : 'Inventory';
+    const supplies = chest && [
+      chest.shield && '+' + chest.shield + ' shield',
+      chest.kits && '+' + chest.kits + (chest.kits === 1 ? ' medkit' : ' medkits'),
+    ].filter(Boolean).join('  ·  ');
+    this.root=h('div',{class:'screen inventory' + (chest ? ' from-chest' : '') + (settings.reduceMotion ? ' still' : ''),
+      style:'--chest:' + (chest?.gold ? '#ffca50' : '#65ebff'),role:'dialog','aria-label':'Inventory'},
       h('div',{class:'inv-panel'},
-        h('header',null,h('div',null,h('small',null,'Battle Royale  /  Match live'),h('h2',null,'Inventory')),
+        h('header',null,
+          h('div',{class:'inv-title'},
+            chest && h('i',{class:'inv-chest','aria-hidden':'true',
+              style:`background-image:url("${import.meta.env.BASE_URL}crates/loot-${chest.gold ? 'apex' : 'supply'}.webp")`}),
+            h('div',null,h('small',null,'Battle Royale  /  Match live'),h('h2',null,title))),
+          chest && h('strong',{class:'inv-gains mono',role:'status'},supplies || 'Supplies full'),
           this.meters,h('button',{class:'btn small inv-close',onclick:()=>close()},'Done')),
         h('div',{class:'inv-columns'},
           h('section',null,h('h3',null,'Carrying'),this.gear),
@@ -39,16 +50,22 @@ export class Inventory {
         h('footer',null,'A swap leaves your old gun here. Found gear lasts for this match.',
           h('span',{class:'mono'},'Inventory  ·  '+settings.keys.inventory.replace(/^Key/,'')))));
     this.update();
+    if (chest && !settings.reduceMotion) this.nearby.classList.add('inv-unlock');
   }
 
   update() {
     const s=this.session, loot=s.latest?.loot;
     if (!loot) return;
     const drops=loot.drops.filter(d=>inReach(s.world,s.mv.pos,d));
+    if (this.chest?.uid) {
+      const i = drops.findIndex(d => d.uid === this.chest!.uid);
+      if (i > 0) drops.unshift(...drops.splice(i, 1));
+    }
     const key=JSON.stringify([s.ws.slots,s.ws.mags,s.ws.active,loot.tiers,loot.kits,loot.shield,drops]);
     this.meters.textContent=Math.ceil(s.hp)+' HP    '+loot.shield+' SHIELD    '+loot.kits+'/'+KIT_LIMIT+' MEDKITS';
     if (key===this.key) return;
     this.key=key;
+    this.nearby.classList.remove('inv-unlock');
     clear(this.gear); clear(this.nearby);
     s.ws.slots.forEach((id,slot)=>{
       this.gear.append(item(id,slot,loot.tiers[slot] ?? 0,s.ws.mags[slot],

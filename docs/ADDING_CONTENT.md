@@ -18,6 +18,8 @@ To make an item **crate exclusive**, set `crate: 'supply' | 'prime' | 'apex'` (t
 
 Wallet saves carry a `ver`. When a change must rewrite existing players' saves once (as the crate release did to loadouts), bump `WALLET_VERSION` and extend the migration in `load()`.
 
+The shop plays the crate lid animation from local WebP sheets. After changing the model in `apps/client/src/render/chests.ts` or the motion in `render/thumbs.ts`, run `PW_CHANNEL=chrome node tools/render-crates.mjs` to rebuild `apps/client/public/crates/` and cache the inventory previews in `apps/client/src/render/rewards/`. Add `--items` to refresh only the still images after a catalog change. The game can render the motion live while the sheet is loading and uses the equipped weapon to preview finishes.
+
 ## The player character
 
 `art/blender/runner.py` builds the runner from rigid parts parented to named joints (`hips`, `spine`, `neck`, `shL/R`, `elL/R`, `hipL/R`, `kneeL/R`), merges each segment into one mesh, decimates it to roughly 7k triangles and bakes the detail atlas:
@@ -37,6 +39,7 @@ The client adds the helmet, scarf and racing armour to the cached rig in `apps/c
 2. Register it in `maps/index.ts`.
    Battle Royale arenas set `royale.half` (and optionally `royale.seconds`; the storm scales with both). Caldera is `ROYALE_HALF * 2` (392 m) wide and calls `buildRing()` in `maps/districts.ts` for twelve districts around its core; the 588 m arenas in `maps/frontier.ts` call `buildDistricts()` with `gridCells(6)`. Both place the districts, put `ROYALE_SPAWNS` clear spawns around the edge (enough for 24 bots plus you) and scatter cover. Gold chests are marked with `gold: true` (`caches(spawns, brown, gold)` in `maps/districts.ts`); the chest next to each spawn must stay brown. Keep the chest count at 255 or fewer (the snapshot sends it as one byte).
 3. Provide `spawns` (with `team: 0 | 1` for TDM), an optional `trial` (ordered checkpoint volumes and medal times), `theme` (sky, fog, lighting and palette overrides), and `menuCam` (camera path for benchmarks and screenshots). For maps in the match picker, save a landscape preview to `apps/client/public/maps/<id>.webp`.
+   For a dedicated speed course, use `modes: ['trial']` and set `trial.difficulty` to `Easy`, `Medium` or `Hard`. This enables gate boosts and a knife-only loadout. Put a safe floor at each gate's centre. Each checkpoint can supply an approach hint in `cue` and a recovery heading in degrees in `exitYaw`. Check the line and medal thresholds with real movement inputs as in `tests/unit/trials.test.ts`.
 4. Run `npm run validate:maps`. It flags floating brushes (mark intentional ones `BF.HANGING`), spawns inside geometry or without ground, too few team spawns, and areas bots can't reach.
 5. Brush flags: `DECOR` (render only), `NO_WALLRUN`, `JUMPPAD` (+`pad`, `padDir`), `BULLET_PASS`, `PLAYER_CLIP` + `INVISIBLE` (boundaries).
 

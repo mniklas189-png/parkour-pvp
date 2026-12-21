@@ -54,9 +54,9 @@ export const SUNFALL: MapDef = {
     palette:{ sidewalk:'#d1a878', plaster:'#ffdda2', plaster_rust:'#c66139', plaster_teal:'#20757c', brick_tan:'#bc8355' },
   },
   trial:{ start:{ p:[-19,3,17],yaw:-90 }, gold:14, silver:20, bronze:30, checkpoints:[
-    { p:[0,2,17],s:[5,5,6] }, { p:[18,3,17],s:[5,5,6] }, { p:[18,0,0],s:[5,5,5] },
-    { p:[18,3,-17],s:[5,5,6] }, { p:[0,2,-17],s:[5,5,6] }, { p:[-19,3,-17],s:[6,5,6] },
-    { p:[-19,0,0],s:[5,5,5] }, { p:[-19,3,17],s:[5,5,5] },
+    { p:[0,2,17],s:[5,5,6], cue: 'Take the aqueduct' }, { p:[18,3,17],s:[5,5,6], cue: 'Vault the garden wall' }, { p:[18,0,0],s:[5,5,5], cue: 'Drop between the towers' },
+    { p:[18,3,-17],s:[5,5,6], cue: 'Climb the opposite wall' }, { p:[0,2,-17],s:[5,5,6], cue: 'Cross the aqueduct' }, { p:[-19,3,-17],s:[6,5,6], cue: 'Vault to the far corner' },
+    { p:[-19,0,0],s:[5,5,5], cue: 'Drop between the towers' }, { p:[-19,3,17],s:[5,5,5], cue: 'Climb back to the start' },
   ] },
   menuCam:[[-19,11,21,2,3,0],[20,12,20,0,3,0],[20,10,-20,0,3,0],[-20,12,-20,0,3,0]],
 };

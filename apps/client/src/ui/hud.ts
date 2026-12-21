@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TrialHud } from './trialHud';
 import { RoyaleHud } from './royale';
 import { emoteIcon } from './emoteIcons';
 import { wallet } from '../game/shop';
@@ -15,7 +16,6 @@ export interface HudState {
   speed: number; state: MoveState;
   timeLeft: number; teamScores: [number, number]; phase: string;
   ping: number; fps: number; drawCalls: number; tris: number; scale: number;
-  trialTime: number; trialCp: number; trialTotal: number;
   dps: number; debug: string;
   loot?: LootState; weaponSlots: WeaponId[]; active: number; emoting: boolean;
   wallrun: number; airJumps: number;
@@ -43,14 +43,13 @@ export class Hud {
   private dmgNums: { el: HTMLElement; pos: THREE.Vector3; t: number }[] = [];
   private indicators: { el: HTMLElement; t: number }[] = [];
   readonly royale = new RoyaleHud();
-  private trialRows: HTMLElement;
+  readonly trial = new TrialHud();
 
   constructor(parent: HTMLElement) {
     const E = this.els;
     const r = (k: string, el: HTMLElement) => (E[k] = el);
     this.feed = h('div', { class: 'hud-feed' });
     this.board = h('div', { class: 'scoreboard hidden' });
-    this.trialRows = h('div', { class: 'trial-splits' });
     this.root = h('div', { class: 'hud hidden' },
       r('vignette', h('div', { class: 'hud-vignette' })),
       r('speedlines', h('div', { class: 'hud-speedlines' })),
@@ -64,12 +63,8 @@ export class Hud {
         r('timer', h('div', { class: 'hud-timer mono' }, '0:00')),
         r('scores', h('div', { class: 'hud-scores' })),
       )),
-      r('trial', h('div', { class: 'hud-trial hidden' },
-        r('trialTime', h('div', { class: 'trial-time mono' }, '0:00.000')),
-        r('trialSub', h('div', { class: 'trial-sub' }, 'Move to start')),
-      )),
+      this.trial.root,
       this.royale.root,
-      this.trialRows,
       r('lesson', h('div', { class: 'range-lesson hidden', 'aria-live': 'polite' },
         r('lessonTitle', h('b')), r('lessonToggle', h('small')), r('lessonHint', h('div')),
       )),
@@ -266,7 +261,6 @@ export class Hud {
     this.roster = [];
     this.localId = -1;
     this.els.lastHit.textContent = this.els.lastDist.textContent = '—';
-    this.els.trialSub.textContent = 'Move to start';
     for (const key of ['lesson','waypoint','death','banner','wheel','duel']) this.els[key].classList.add('hidden');
     for (const key of ['hit','kill']) this.els[key].classList.remove('on');
     for (const list of [this.cues, this.indicators, this.dmgNums]) {
@@ -274,14 +268,11 @@ export class Hud {
       list.length = 0;
     }
     clear(this.els.notices);
-    this.els.trial.classList.toggle('hidden', mode !== 'trial');
-    this.trialRows.classList.toggle('hidden', mode !== 'trial');
+    this.trial.setMap(mode === 'trial' ? map : undefined);
+    this.root.classList.toggle('racing', mode === 'trial');
+    this.root.classList.toggle('track', mode === 'trial' && !!map.trial?.difficulty);
     this.els.range.classList.toggle('hidden', mode !== 'range');
     this.els.top.classList.toggle('hidden', mode === 'trial' || mode === 'range' || mode === 'royale');
-    clear(this.trialRows);
-    if (mode === 'trial' && map.trial) {
-      map.trial.checkpoints.forEach((_, i) => this.trialRows.appendChild(h('div', { class: 'split' }, h('span', null, i === map.trial!.checkpoints.length - 1 ? 'FINISH' : `CP ${i + 1}`), h('b', { class: 'mono' }, '—'), h('i', { class: 'mono' }, ''))));
-    }
     clear(this.feed);
   }
 
@@ -294,7 +285,11 @@ export class Hud {
     if (!this.board.classList.contains('hidden')) this.renderBoard();
   }
 
-  showBoard(v: boolean) { this.board.classList.toggle('hidden', !v); if (v) this.renderBoard(); }
+  showBoard(v: boolean) {
+    if (this.mode === 'trial') { this.trial.showBoard(v); return; }
+    this.board.classList.toggle('hidden', !v);
+    if (v) this.renderBoard();
+  }
 
   /**
    * Scoreboard: your team first and in your team colour (team index alone said nothing about which
@@ -450,40 +445,28 @@ export class Hud {
     if (this.els.banner.classList.contains('match-end')) this.els.banner.classList.add('hidden');
   }
 
-  trialEvent(kind: 'start' | 'cp' | 'finish' | 'reset', index: number, time: number, pr?: number, isPR?: boolean) {
-    const rows = this.trialRows.children;
-    if (kind === 'reset' || kind === 'start') {
-      for (const r of Array.from(rows)) { (r.children[1] as HTMLElement).textContent = '—'; (r.children[2] as HTMLElement).textContent = ''; r.className = 'split'; }
-      this.els.trialSub.textContent = kind === 'start' ? 'GO' : 'Move to start';
-      return;
-    }
-    const row = rows[index] as HTMLElement | undefined;
-    if (row) {
-      (row.children[1] as HTMLElement).textContent = fmtTime(time);
-      if (pr !== undefined) {
-        const d = time - pr;
-        (row.children[2] as HTMLElement).textContent = `${d >= 0 ? '+' : '−'}${Math.abs(d).toFixed(3)}`;
-        row.className = 'split ' + (d <= 0 ? 'ahead' : 'behind');
-      } else row.className = 'split done';
-    }
-    if (kind === 'finish') {
-      this.els.trialSub.textContent = isPR ? 'NEW PERSONAL RECORD' : pr !== undefined ? `PR ${fmtTime(pr)}` : 'FINISHED';
-      this.banner(isPR ? `NEW RECORD  ${fmtTime(time)}` : `FINISH  ${fmtTime(time)}`, 3000);
-    }
-  }
-
   waypoint(pos: THREE.Vector3 | null, cam: THREE.Camera, label: string, dist: number) {
     const el = this.els.waypoint;
     if (!pos) { el.classList.add('hidden'); return; }
-    proj.copy(pos).project(cam);
-    const behind = proj.z > 1 || proj.z < -1;
-    let x = (proj.x * 0.5 + 0.5) * (window.innerWidth / settings.uiScale), y = (-proj.y * 0.5 + 0.5) * (window.innerHeight / settings.uiScale);
-    if (behind) { x = (window.innerWidth / settings.uiScale) - x; y = (window.innerHeight / settings.uiScale) - 40; }
-    x = Math.max(40, Math.min((window.innerWidth / settings.uiScale) - 40, x)); y = Math.max(60, Math.min((window.innerHeight / settings.uiScale) - 60, y));
-    el.classList.remove('hidden');
+    const trial = this.mode === 'trial';
+    const w = window.innerWidth / settings.uiScale, h = window.innerHeight / settings.uiScale;
+    proj.copy(pos).applyMatrix4(cam.matrixWorldInverse);
+    const behind = proj.z >= -.01, left = proj.x < 0;
+    proj.applyMatrix4(cam.projectionMatrix);
+    const edge = trial && (behind || Math.abs(proj.x) >= 1 - 116/w);
+    let x = (proj.x*.5+.5)*w, y = (.5-proj.y*.5)*h;
+    if (edge) {
+      x = left ? 60 : w - 60;
+      y = h*.46;
+    } else if (behind) { x = w - x; y = h - 40; }
+    const gap = trial && Math.abs(x-w*.5) < 225 ? (h < 530 ? 90 : 135) : 60;
+    x = Math.max(50, Math.min(w - 50, x));
+    y = Math.max(gap, Math.min(h - 60, y));
+    el.classList.toggle('hidden', trial && !edge && dist < 3.2);
+    el.classList.toggle('finish', label === 'FINISH');
     el.style.transform = `translate(${x}px, ${y}px)`;
-    this.els.wpLabel.textContent = label;
-    this.els.wpDist.textContent = `${Math.round(dist)}m`;
+    this.set('wpLabel', edge ? (left ? '◀ ' + label : label + ' ▶') : label);
+    this.set('wpDist', Math.round(dist) + 'm');
   }
 
   private set(key: string, text: string) {
@@ -605,7 +588,6 @@ export class Hud {
         } else this.els.scores.append(h('span', { class: 'sc f mono' }, a), h('span', { class: 'sc-l' }, lead === '1' ? 'YOU LEAD · 2ND' : 'YOU · LEADER'), h('span', { class: 'sc e mono' }, b));
       }
     }
-    if (this.mode === 'trial') this.set('trialTime', s.trialTime >= 0 ? fmtTime(s.trialTime) : '0:00.000');
     if (this.mode === 'range') this.set('dps', String(Math.round(s.dps)));
     if (!s.alive) this.set('deathT', s.respawnT > 1e6 ? 'BACK NEXT ROUND' : s.respawnT > 0 ? `RESPAWN ${s.respawnT.toFixed(1)}` : '');
     // transient effects

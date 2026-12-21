@@ -36,6 +36,10 @@ export interface TrialRun {
   startTick: number;
   next: number;
   splits: number[];
+  /** A classic checkpoint may be in mid-air or a vent. Keep the actual crossing pose. */
+  checkpoint?: PlayerMove;
+  boost: number;
+  recoveries: number;
 }
 
 export interface PlayerEntity {
@@ -99,7 +103,7 @@ export type SimEvent =
   | { t: EvType.Hit; attacker: number; victim: number; dmg: number; zone: HitZone; killed: boolean; x: number; y: number; z: number }
   | { t: EvType.Shot; id: number; weapon: WeaponId; ox: number; oy: number; oz: number; ends: number[]; seed: number }
   | { t: EvType.Spawn; id: number }
-  | { t: EvType.Trial; id: number; kind: 'start' | 'cp' | 'finish' | 'reset'; index: number; time: number }
+  | { t: EvType.Trial; id: number; kind: 'start' | 'cp' | 'finish' | 'reset' | 'recover'; index: number; time: number }
   | { t: EvType.Phase; phase: Phase; winner: number; winnerTeam: number }
   | { t: EvType.Join; id: number; name: string }
   | { t: EvType.Leave; id: number; name: string };

@@ -1,14 +1,15 @@
 import {
   ArtKind, CATALOG, CRATES, CatalogItem, CrateDef, CrateId, FINISH_BY_ID, FLUX_SKINS, ItemKind, RARITIES, SKIN_BY_ID,
-  crateDef, crateItems, crateOdds, rollCrate,
+  crateDef, crateItems, crateOdds, rollCrate, WEAPONS, type WeaponId,
 } from '@vr/shared';
 import {
   buyOffer, claimDaily, dailyGift, equipBlade, equipFinish, equipSkin, offers, openCrate, owns, wallet, Offer, CrateResult,
   DAILY_MAX_STEPS,
 } from '../game/shop';
 import { finishSwatch } from '../render/finish';
-import { crateThumb, itemThumb, ThumbOpts } from '../render/thumbs';
-import { settings } from '../engine/settings';
+import { crateThumb, openingCrate, loadOpening, OPENING, itemThumb, ThumbOpts } from '../render/thumbs';
+import { settings, saveSettings, haptic } from '../engine/settings';
+import './crate.css';
 import { audio } from '../audio/audio';
 import { h, clear } from './dom';
 import { ICONS } from './icons';
@@ -29,7 +30,7 @@ export interface StoreHooks {
   focus(el: HTMLElement): void;
 }
 
-export const RARITY_COLOR: Record<string, string> = { common: '#9aa0a8', rare: '#7a9cc0', epic: '#b48ad6', legendary: '#e0a84a' };
+export const RARITY_COLOR: Record<string, string> = { common: '#b7c8dc', rare: '#59baff', epic: '#c88aff', legendary: '#ffbc45' };
 export const KIND_LABEL: Record<ItemKind, string> = {
   portrait: 'PROFILE PICTURE', background: 'LOBBY BACKGROUND',
   weapon: 'GUN', finish: 'WEAPON FINISH', skin: 'CHARACTER', emote: 'DANCE', knife: 'KNIFE FINISH', blade: 'KNIFE',
@@ -58,8 +59,10 @@ function swatch(kind: ItemKind, id: string): string | null {
  */
 export function itemArt(kind: ItemKind, id: string, cls = 'st-art', opts: ThumbOpts = {}): HTMLElement {
   const base = import.meta.env.BASE_URL, bg = swatch(kind, id);
+  if (kind === 'emote') return h('span', { class: 'art roll-emote ' + cls, innerHTML: NOTE_SVG });
   const wrap = h('span', { class: `art ${cls}` });
-  const fallback = kind === 'weapon' ? h('img', { class: 'art-wait', src: `${base}models/thumbs/${id}.webp`, alt: '', draggable: false })
+  const fallback = kind === 'skin' ? h('img', { class: 'art-wait skin-fallback', src: `${base}portraits/${id}.webp`, alt: '', draggable: false })
+    : kind === 'weapon' ? h('img', { class: 'art-wait', src: `${base}models/thumbs/${id}.webp`, alt: '', draggable: false })
     : kind === 'blade' ? h('img', { class: 'art-wait', src: `${base}models/blades/${id}.webp`, alt: '', draggable: false })
     : h('i', { class: 'art-wait swatch', style: `background:${bg ?? '#42464d'}` });
   wrap.append(fallback);
@@ -72,14 +75,14 @@ export function itemArt(kind: ItemKind, id: string, cls = 'st-art', opts: ThumbO
   return wrap;
 }
 
-/** Rendered crate (closed, with the open state stacked behind it for the reveal). */
-export function crateArt(id: CrateId): HTMLElement {
+/** Shelf and details share the closed render. Only a paid opening animates the live hinge. */
+function crateArt(id: CrateId): HTMLElement {
   const pic = h('span', { class: 'crate-pic', innerHTML: crateSvg(id) });
-  const closed = h('img', { class: 'ci-closed', alt: '', draggable: false }), open = h('img', { class: 'ci-open', alt: '', draggable: false });
-  Promise.all([crateThumb(id, false, pic), crateThumb(id, true, pic)]).then(([a, b]) => {
-    closed.src = a; open.src = b;
-    closed.addEventListener('load', () => pic.classList.add('ready'), { once: true });
-    pic.append(closed, open);
+  crateThumb(id, pic).then(url => {
+    const img = h('img', { alt: '', draggable: false });
+    img.addEventListener('load', () => pic.classList.add('ready'), { once: true });
+    img.src = url;
+    pic.append(img);
   }).catch(() => {});
   return pic;
 }
@@ -90,7 +93,7 @@ export function hours(ms: number) {
 }
 
 /** Flat crate drawing shown until the rendered crate is ready. */
-function crateSvg(id: CrateId, open = false) {
+function crateSvg(id: CrateId) {
   const p = {
     supply: { wood: '#a5723f', dark: '#6a4524', lid: '#b98450', metal: '#c3ccd6', gem: '#ffcf8a' },
     prime: { wood: '#3d5a7b', dark: '#22364c', lid: '#4b6d94', metal: '#d6e8ff', gem: '#82c4ff' },
@@ -99,7 +102,7 @@ function crateSvg(id: CrateId, open = false) {
   const planks = [100, 124, 148].map(y => `<path d="M36 ${y}h128" stroke="${p.dark}" stroke-width="2.4" opacity=".55"/>`).join('');
   const rivets = [[56, 92], [56, 146], [144, 92], [144, 146], [56, 120], [144, 120]]
     .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.6" fill="${p.dark}"/>`).join('');
-  return `<svg class="crate-svg${open ? ' open' : ''}" viewBox="0 0 200 190" aria-hidden="true">
+  return `<svg class="crate-svg" viewBox="0 0 200 190" aria-hidden="true">
     <ellipse cx="100" cy="176" rx="82" ry="9" fill="#000" opacity=".4"/>
     <path d="M30 84h140l-6 82H36z" fill="${p.wood}"/>${planks}
     <rect x="46" y="82" width="20" height="86" fill="${p.metal}"/><rect x="134" y="82" width="20" height="86" fill="${p.metal}"/>
@@ -124,50 +127,101 @@ function section(id: string, title: string, sub: string | null) {
   return { timer, head: h('header', { class: 'st-head' }, h('h2', null, title), sub !== null ? timer : null), id };
 }
 
-// Listen on the entire menu so the gutters outside the shelf still scroll it.
-// Keep the listener scoped to this screen so it disappears on navigation.
-export function scrollAtEdges(screen: HTMLElement, rail: HTMLElement) {
-  let speed = 0, raf = 0, last = 0;
+/** Free scrolling for the shop and the horizontal phone catalog. Let touch and horizontal
+ * trackpads use native momentum. A wheel notch moves by its own delta, even near a section. */
+export function shopScroll(screen: HTMLElement, rail: HTMLElement) {
+  let edgeSpeed = 0, target = 0, position = 0, last = 0, raf = 0;
+  let drag: { id: number; x: number; left: number } | null = null;
+  const max = () => rail.scrollWidth - rail.clientWidth;
   const stop = () => {
     cancelAnimationFrame(raf);
-    raf = 0;
+    raf = edgeSpeed = 0;
     rail.classList.remove('gliding');
   };
-  const step = (now: number) => {
-    const end = rail.scrollWidth - rail.clientWidth;
-    if (!rail.isConnected || (speed > 0 ? rail.scrollLeft >= end - 1 : rail.scrollLeft <= 1)) {
-      stop();
-      return;
-    }
-    const dt = Math.min(.05, (now - last) / 1000);
+  const frame = (now: number) => {
+    if (!rail.isConnected || max() <= 0) return stop();
+    const dt = Math.max(0, Math.min(.06, (now - last) / 1000));
     last = now;
-    rail.scrollLeft += speed * dt;
-    raf = requestAnimationFrame(step);
+    if (edgeSpeed) {
+      position += edgeSpeed * dt;
+      rail.scrollLeft = position;
+      if (edgeSpeed > 0 ? rail.scrollLeft >= max() - 1 : rail.scrollLeft <= 1) return stop();
+    } else {
+      target = Math.min(max(), target);
+      const remaining = target - position;
+      if (Math.abs(remaining) < 1.5 || settings.reduceMotion) { rail.scrollLeft = target; return stop(); }
+      position += remaining * (1 - Math.exp(-dt * 22));
+      rail.scrollLeft = position;
+    }
+    raf = requestAnimationFrame(frame);
   };
-  screen.addEventListener('pointermove', e => {
-    if (e.pointerType !== 'mouse' || e.buttons || rail.scrollWidth <= rail.clientWidth) return stop();
-    const r = rail.getBoundingClientRect();
-    if (e.clientY < r.top || e.clientY > r.bottom) return stop();
-    const zone = Math.min(140, r.width * .14);
-    const left = Math.max(0, e.clientX - r.left), right = Math.max(0, r.right - e.clientX);
-    if (Math.min(left, right) >= zone) return stop();
-    speed = (right < left ? 1 : -1) * (120 + 780 * (1 - Math.min(left, right) / zone));
+  const play = () => {
     if (raf) return;
+    position = rail.scrollLeft;
     last = performance.now();
     rail.classList.add('gliding');
-    raf = requestAnimationFrame(step);
-  });
-  screen.addEventListener('pointerleave', stop);
+    raf = requestAnimationFrame(frame);
+  };
+  rail.addEventListener('wheel', e => {
+    if (e.ctrlKey || e.shiftKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY) || max() <= 0) return stop();
+    const scale = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? rail.clientWidth : 1 / settings.uiScale;
+    const dx = e.deltaY * scale;
+    if (edgeSpeed || !raf || (target - rail.scrollLeft) * dx < 0) target = rail.scrollLeft;
+    edgeSpeed = 0;
+    target = Math.max(0, Math.min(max(), target + dx));
+    if (target === rail.scrollLeft) return stop();
+    e.preventDefault();
+    if (settings.reduceMotion) { rail.scrollLeft = target; stop(); }
+    else play();
+  }, { passive: false });
+
+  // Capture the mouse only after a deliberate drag so small movements still click a card.
   screen.addEventListener('pointerdown', stop);
+  screen.addEventListener('keydown', stop);
+  rail.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse' && e.button === 0 && max() > 0 &&
+        e.clientY < rail.getBoundingClientRect().top + rail.clientHeight * settings.uiScale) drag = { id: e.pointerId, x: e.clientX, left: rail.scrollLeft };
+  });
+  rail.addEventListener('dragstart', e => e.preventDefault());
+  rail.addEventListener('pointermove', e => {
+    if (!drag || drag.id !== e.pointerId || !(e.buttons & 1)) return;
+    const dx = (e.clientX - drag.x) / settings.uiScale;
+    if (!rail.hasPointerCapture(e.pointerId)) {
+      if (Math.abs(dx) < 6) return;
+      rail.setPointerCapture(e.pointerId);
+      rail.classList.add('dragging');
+    }
+    rail.scrollLeft = drag.left - dx;
+  });
+  const release = () => { drag = null; rail.classList.remove('dragging'); };
+  rail.addEventListener('pointerup', release);
+  rail.addEventListener('pointercancel', release);
+  rail.addEventListener('lostpointercapture', release);
+  rail.addEventListener('pointerleave', () => { if (!rail.classList.contains('dragging')) release(); });
+
+  // Only the very edges should move the shelf while browsing with a mouse.
+  const exitEdge = () => { if (edgeSpeed) stop(); };
+  screen.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || e.buttons || max() <= 0) return exitEdge();
+    const r = rail.getBoundingClientRect();
+    if (e.clientY < r.top || e.clientY > r.bottom) return exitEdge();
+    if (!rail.classList.contains('store-rail') && (e.clientX < r.left || e.clientX > r.right)) return exitEdge();
+    const zone = Math.min(42, r.width * .06);
+    const left = Math.max(0, e.clientX - r.left), right = Math.max(0, r.right - e.clientX);
+    if (Math.min(left, right) >= zone) return exitEdge();
+    edgeSpeed = (right < left ? 1 : -1) * (80 + 800 * (1 - Math.min(left, right) / zone) ** 2);
+    play();
+  });
+  screen.addEventListener('pointerleave', exitEdge);
 }
 
 /** The shop home: a horizontally scrolling shelf of today's gift, offers, crates and the catalog. */
-export function storefront(hooks: StoreHooks): HTMLElement {
+export function storefront(hooks: StoreHooks, offset = 0): HTMLElement {
   const rail = h('div', { class: 'store-rail' });
   const tabs = h('nav', { class: 'store-tabs', 'aria-label': 'Shop sections' });
   const root = h('div', { class: 'store' }, rail, tabs);
   const sections = new Map<string, HTMLElement>();
-  let confirm = '';
+  let confirm = '', chosen = '';
   const timers: { el: HTMLElement; text: () => string }[] = [];
 
   const build = () => {
@@ -217,22 +271,34 @@ export function storefront(hooks: StoreHooks): HTMLElement {
     for (const sec of rail.querySelectorAll<HTMLElement>('[data-sec]')) sections.set(sec.dataset.sec!, sec);
     clear(tabs);
     tabs.append(...([['gift', 'Daily gift'], ['offers', 'Offers'], ['crates', 'Crates'], ['catalog', 'Catalog']] as const).map(([id, label]) =>
-      h('button', { 'data-tab': id, onclick: () => { sections.get(id)?.scrollIntoView({ behavior: settings.reduceMotion ? 'auto' : 'smooth', inline: 'start', block: 'nearest' }); } }, label)));
+      h('button', { 'data-tab': id, onclick: () => {
+        chosen = id;
+        rail.scrollTo({ left: sections.get(id)!.offsetLeft - 2, behavior: settings.reduceMotion ? 'instant' : 'smooth' });
+        syncTabs();
+      } }, label)));
     hooks.sounds(root);
     rail.scrollLeft = keepScroll;
     syncTabs();
   };
 
   const syncTabs = () => {
-    const x = rail.scrollLeft + rail.clientWidth * .3;
+    const max = rail.scrollWidth - rail.clientWidth;
+    // On wide screens Crates and Catalog can both be fully visible at the same offset.
     let active = 'gift';
-    for (const [id, el] of sections) if (el.offsetLeft - rail.offsetLeft <= x) active = id;
-    if (rail.scrollLeft > 0 && rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 1) active = 'catalog';
-    tabs.querySelectorAll<HTMLElement>('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === active));
+    if (chosen && Math.abs(rail.scrollLeft - Math.min(max, sections.get(chosen)!.offsetLeft - 2)) < 2) active = chosen;
+    else if (max > 0 && rail.scrollLeft >= max - 1) active = 'catalog';
+    else if (rail.clientWidth) for (const [id, el] of sections) if (el.offsetLeft <= rail.scrollLeft + 100) active = id;
+    tabs.querySelectorAll<HTMLElement>('[data-tab]').forEach(b => {
+      b.classList.toggle('on', b.dataset.tab === active);
+      b.setAttribute('aria-current', String(b.dataset.tab === active));
+    });
   };
   rail.addEventListener('scroll', syncTabs, { passive: true });
-  // Vertical wheel motion scrolls the shelf sideways.
-  rail.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { rail.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
+  const manual = () => { chosen = ''; };
+  rail.addEventListener('pointerdown', manual);
+  rail.addEventListener('wheel', manual, { passive: true });
+  // The initial build runs before the shelf has a layout.
+  requestAnimationFrame(() => { if (rail.isConnected) { rail.scrollLeft = offset; syncTabs(); } });
 
   function sample(): CatalogItem[] {
     const by = new Map<ItemKind, CatalogItem[]>();
@@ -247,7 +313,7 @@ export function storefront(hooks: StoreHooks): HTMLElement {
     const can = wallet.credits >= offer.sale;
     return h('div', { class: `st-offer${have ? ' owned' : ''}`, style: `--rar:${RARITY_COLOR[offer.rarity]}` },
       h('span', { class: 'st-ribbon mono' }, `-${offer.percent}%`),
-      h('button', { class: 'st-offer-art', 'aria-label': `View ${offer.name}`, onclick: () => hooks.catalog(offer.kind, offer.id) }, itemArt(offer.kind, offer.id, 'st-art', { shape: 'tall', blade: wallet.blade })),
+      h('button', { class: 'st-offer-art kind-' + offer.kind, 'aria-label': `View ${offer.name}`, onclick: () => hooks.catalog(offer.kind, offer.id) }, itemArt(offer.kind, offer.id, 'st-art', { blade: wallet.blade })),
       h('div', { class: 'st-kind mono' }, `${offer.rarity.toUpperCase()} · ${KIND_LABEL[offer.kind]}`),
       h('div', { class: 'st-name' }, offer.name),
       have ? h('div', { class: 'st-own mono' }, 'OWNED') : h('div', { class: 'st-prices' }, h('s', null, offer.price.toLocaleString()), h('b', null, offer.sale.toLocaleString() + ' CR')),
@@ -286,9 +352,9 @@ export function storefront(hooks: StoreHooks): HTMLElement {
 }
 
 /** The opening reel: this many tiles, with the prize at REEL_WIN so a few more are still to come after it. */
-const REEL_TILES = 58, REEL_WIN = 51, REEL_MS = 6200;
+const REEL_TILES = 40, REEL_WIN = 33, REEL_MS = 3350;
 /** Stinger played when the reel lands, by the prize's rarity. */
-const STINGER: Record<string, string> = { common: 'reveal_rare', rare: 'reveal_rare', epic: 'reveal_epic', legendary: 'reveal_legendary' };
+const STINGER: Record<string, string> = { common: 'emote_chime', rare: 'reveal_rare', epic: 'reveal_epic', legendary: 'reveal_legendary' };
 const NOTE_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M9 3v10.6A4 4 0 1 0 11 17V7.5h5V3z"/></svg>';
 
 /** Filler items for the reel, weighted by the crate's odds and drawn from at most `unique` different items (each needs a render). */
@@ -296,6 +362,7 @@ function reelFillers(id: CrateId, count: number, unique = 12): CatalogItem[] {
   const set: CatalogItem[] = [], out: CatalogItem[] = [];
   for (let n = 0; out.length < count && n < count * 20; n++) {
     const { item } = rollCrate(id, () => false);
+    if (item === out.at(-1) || item === out.at(-2)) continue;
     if (!set.includes(item)) { if (set.length >= unique) continue; set.push(item); }
     out.push(item);
   }
@@ -304,14 +371,13 @@ function reelFillers(id: CrateId, count: number, unique = 12): CatalogItem[] {
 }
 
 /** Start rendering the art for these items, in order, so the reel shows renders instead of placeholders. */
-function warmArt(items: CatalogItem[]) {
-  for (const i of new Set(items)) itemThumb(i.kind, i.id, { blade: wallet.blade })?.catch(() => {});
+function warmArt(items: CatalogItem[], target: HTMLElement) {
+  for (const i of new Set(items)) itemThumb(i.kind, i.id, { blade: wallet.blade, weapon: settings.loadout[0] as WeaponId }, target)?.catch(() => {});
 }
 
 /** One reel tile: the item's art, a rarity glow and bar, and its name. */
 function reelTile(item: CatalogItem): HTMLElement {
-  const art = item.kind === 'emote' ? h('span', { class: 'art roll-art roll-emote', innerHTML: NOTE_SVG })
-    : itemArt(item.kind, item.id, 'roll-art', { blade: wallet.blade });
+  const art = itemArt(item.kind, item.id, 'roll-art', { blade: wallet.blade, weapon: settings.loadout[0] as WeaponId });
   return h('div', { class: `roll-tile ${item.rarity}`, style: `--rar:${RARITY_COLOR[item.rarity]}` }, art,
     h('div', { class: 'roll-cap' }, h('small', { class: 'mono' }, KIND_LABEL[item.kind]), h('b', null, item.name)));
 }
@@ -324,20 +390,22 @@ function reelTile(item: CatalogItem): HTMLElement {
 export function openCrateOverlay(id: CrateId, hooks: StoreHooks, refresh: () => void = () => {}) {
   document.querySelector('.crate-overlay')?.remove();
   const def = crateDef(id);
-  const root = h('div', { class: 'crate-overlay', role: 'dialog', 'aria-label': def.name, style: `--crate:${def.color}` });
+  const root = h('div', { class: 'crate-overlay' + (settings.reduceMotion ? ' still' : ''), role: 'dialog',
+    'aria-modal': 'true', 'aria-label': def.name, style: `--crate:${def.color}` });
   const stage = h('div', { class: 'crate-stage' });
   root.append(stage);
   hooks.mount().append(root);
   let busy = false;
-  /** Jumps a spinning reel to its end while one is running. */
+  /** One skip action covers the latch, reel and landing. */
   let skipper: (() => void) | null = null;
-  /** Bumped by every opening, so timers and frames from an earlier one stop. */
-  let token = 0, raf = 0;
+  let raf = 0;
+  let rig: ReturnType<typeof openingCrate> | undefined;
+  const atlas = settings.reduceMotion || wallet.credits < def.cost ? undefined : loadOpening(id);
+  const stop = () => { cancelAnimationFrame(raf); rig?.dispose(); rig = undefined; skipper = null; };
   /** Filler items picked ahead of time, so their art can render before the reel needs it. */
   let fillers: CatalogItem[] | null = null;
-  const warm = () => { fillers = reelFillers(id, REEL_TILES); warmArt(fillers); };
   const close = () => {
-    token++; cancelAnimationFrame(raf);
+    stop();
     window.removeEventListener('keydown', onKey, true);
     root.remove();
     refresh();
@@ -345,6 +413,14 @@ export function openCrateOverlay(id: CrateId, hooks: StoreHooks, refresh: () => 
   const onKey = (e: KeyboardEvent) => {
     // The menu may have been rebuilt underneath (which removes the overlay): stop listening.
     if (!root.isConnected) { window.removeEventListener('keydown', onKey, true); return; }
+    if (e.repeat && ['Escape','Space','Enter'].includes(e.code)) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+    if (e.code === 'Tab') {
+      const buttons = Array.from(stage.querySelectorAll<HTMLButtonElement>('button:enabled'));
+      const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      e.preventDefault();
+      buttons[(i + (e.shiftKey ? -1 : 1) + buttons.length) % buttons.length]?.focus();
+      return;
+    }
     if (skipper && (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter')) {
       e.stopImmediatePropagation(); e.preventDefault();
       skipper();
@@ -367,7 +443,7 @@ export function openCrateOverlay(id: CrateId, hooks: StoreHooks, refresh: () => 
     stage.append(
       h('div', { class: 'crate-hero' }, h('div', { class: 'crate-glow' }), h('div', { class: 'crate-art' }, crateArt(id))),
       h('div', { class: 'crate-info' },
-        h('div', { class: 'mono crate-crumb' }, 'SHOP / CRATES'),
+        h('div', { class: 'mono crate-crumb' }, 'SHOP / CRATES', h('b', null, `${wallet.credits.toLocaleString()} CR`)),
         h('h2', null, def.name),
         h('p', null, def.blurb),
         h('div', { class: 'crate-odds' }, ...crateOdds(id).map(([rarity, pct]) => h('div', { style: `--rar:${RARITY_COLOR[rarity]}` },
@@ -379,147 +455,168 @@ export function openCrateOverlay(id: CrateId, hooks: StoreHooks, refresh: () => 
         h('div', { class: 'row' }, open, h('button', { class: 'btn', 'data-id': 'crate-close', onclick: close }, 'Close'))));
     hooks.sounds(stage);
     hooks.focus(can ? open : stage.querySelector<HTMLElement>('[data-id=crate-close]')!);
-    if (can) warm();
+    if (can && !settings.reduceMotion) { fillers = reelFillers(id, REEL_TILES); warmArt(fillers, open); }
   };
 
-  const reveal = (res: CrateResult, fromReel = false) => {
-    const { item } = res, color = RARITY_COLOR[item.rarity];
-    clear(stage);
-    const can = wallet.credits >= def.cost;
-    stage.append(h('div', { class: `crate-reveal ${item.rarity}`, style: `--rar:${color}` },
-      h('div', { class: 'crate-flash' }),
-      h('div', { class: 'prize' },
-        h('span', { class: 'prize-tag mono' }, res.duplicate ? 'DUPLICATE' : 'NEW'),
-        h('div', { class: 'prize-art' }, itemArt(item.kind, item.id, 'st-art big', { shape: 'square', blade: wallet.blade })),
-        h('div', { class: 'st-kind mono' }, `${item.rarity.toUpperCase()} · ${KIND_LABEL[item.kind]}`),
-        h('h2', null, item.name),
-        res.duplicate ? h('p', { class: 'prize-note mono' }, `ALREADY OWNED · +${res.refund.toLocaleString()} CR BACK`)
-          : item.kind === 'skin' ? h('p', { class: 'prize-note mono' }, 'MATCHING PROFILE PICTURE UNLOCKED')
-          : item.crate ? h('p', { class: 'prize-note mono' }, `CRATE EXCLUSIVE · ${crateLabel(item.crate)} TIER`) : null,
-        h('div', { class: 'row' },
-          h('button', { class: `btn primary${can ? '' : ' disabled'}`, 'data-id': 'open-again', disabled: !can, onclick: () => run() }, can ? `Open another · ${def.cost.toLocaleString()} CR` : 'Not enough CR'),
-          h('button', { class: 'btn', 'data-id': 'view-item', onclick: () => {
-            close();
-            if (item.kind === 'portrait' || item.kind === 'background') hooks.useArt(item.kind, item.id);
-            else hooks.catalog(item.kind, item.id);
-          } }, item.kind === 'portrait' ? 'Use picture' : item.kind === 'background' ? 'Use background' : res.duplicate ? 'View in catalog' : 'Equip in catalog'),
-          h('button', { class: 'btn', 'data-id': 'crate-done', onclick: close }, 'Done')))));
-    hooks.sounds(stage);
-    // The reel already played the stinger when it landed.
-    if (!fromReel) audio.play(STINGER[item.rarity], 1, 1, 'ui');
+  function useItem({kind, id, name}: CatalogItem) {
+    if (kind === 'portrait' || kind === 'background') { close(); hooks.useArt(kind, id); return; }
+    if (kind === 'skin') equipSkin(id);
+    if (kind === 'blade') equipBlade(id);
+    if (kind === 'knife') equipFinish('knife', id);
+    if (kind === 'finish') equipFinish(settings.loadout[0] as WeaponId, id);
+    if (kind === 'weapon') {
+      settings.loadout[WEAPONS[id as WeaponId].slot === 'primary' ? 0 : 1] = id;
+      saveSettings();
+    }
     hooks.changed();
-    hooks.focus(stage.querySelector<HTMLElement>('[data-id=crate-done]')!);
-    if (can) warm();
-  };
+    close();
+    hooks.toast(name + ' equipped');
+    audio.play('switch', .55, 1, 'ui');
+  }
+
+  function reveal(res: CrateResult) {
+    if (!busy) return;
+    stop();
+    busy = false;
+    const { item } = res, rank = RARITIES.indexOf(item.rarity);
+    root.style.setProperty('--prize', RARITY_COLOR[item.rarity]);
+    const primary = settings.loadout[0] as WeaponId;
+    const use = item.kind === 'portrait' ? 'Use picture' : item.kind === 'background' ? 'Use background' :
+      item.kind === 'finish' ? 'Apply to ' + WEAPONS[primary].name : 'Equip now';
+    const note = res.duplicate ? `+${res.refund.toLocaleString()} CR refunded` :
+      item.kind === 'skin' ? 'Matching profile picture unlocked' : item.crate ? 'Crate exclusive' : 'Added to your collection';
+    const done = h('button', { class: 'btn', 'data-id': 'crate-done', onclick: close }, 'Done');
+    stage.replaceChildren(h('div', { class: 'crate-reveal ' + item.rarity, 'data-item': item.kind + ':' + item.id },
+      h('div', { class: 'prize', role: 'status' },
+        h('span', { class: 'prize-tag mono' }, res.duplicate ? 'DUPLICATE' : 'NEW UNLOCK'),
+        h('div', { class: 'prize-art kind-' + item.kind },
+          h('div', { class: 'prize-rays' }), h('div', { class: 'prize-orbit' }),
+          itemArt(item.kind, item.id, 'st-art big', { shape: 'prize', weapon: primary, blade: wallet.blade }),
+          shards(14 + rank * 10)),
+        h('div', { class: 'prize-rank mono' }, rankMarks(rank), item.rarity, '   /   ', KIND_LABEL[item.kind]),
+        h('h2', null, item.name),
+        h('p', { class: 'prize-note mono' }, note)),
+      h('div', { class: 'row prize-actions' },
+        h('button', { class: 'btn primary', 'data-id': 'view-item', onclick: () => {
+          if (res.duplicate && item.kind !== 'portrait') { close(); hooks.catalog(item.kind, item.id); }
+          else useItem(item);
+        } }, res.duplicate && item.kind !== 'portrait' ? 'View in catalog' : use),
+        wallet.credits >= def.cost ? h('button', { class: 'btn', 'data-id': 'open-again', onclick: run },
+          `Open another · ${def.cost.toLocaleString()} CR`) : null,
+        done),
+      h('small', { class: 'prize-balance mono' }, `${def.name}   /   ${wallet.credits.toLocaleString()} CR left`)));
+    hooks.sounds(stage);
+    hooks.changed();
+    hooks.focus(done);
+    haptic(res.duplicate ? 12 : 18 + 10 * rank);
+    audio.play(STINGER[item.rarity], .86, 1, 'ui');
+    if (rank >= 2 && !res.duplicate) audio.play('emote_shimmer', .42, rank === 3 ? 1 : 1.18, 'ui');
+  }
+
+  function rankMarks(rank: number) {
+    return h('span', { 'aria-hidden': 'true' }, Array.from({ length: rank + 1 }, () => h('i')));
+  }
+
+  function shards(n: number) {
+    if (settings.reduceMotion) return null;
+    const count = settings.quality === 'low' ? Math.ceil(n * .65) : n;
+    return h('div', { class: 'crate-shards', 'aria-hidden': 'true' }, Array.from({ length: count }, (_, i) => {
+      const angle = 2 * Math.PI * i / count, d = 22 + Math.random() * 38;
+      return h('i', { style: `--dx:${Math.cos(angle)*d}vmin;--dy:${Math.sin(angle)*d*.75}vmin;--turn:${angle}rad;animation-delay:${Math.random() * .14}s` });
+    }));
+  }
 
   function run() {
     if (busy) return;
     const res = openCrate(id);
     if (!res) { hooks.toast('Not enough credits'); return; }
     busy = true;
-    const my = ++token;
-    cancelAnimationFrame(raf);
-    const alive = () => my === token && root.isConnected;
-    const later = (ms: number, fn: () => void) => setTimeout(() => { if (alive()) fn(); }, ms);
-    clear(stage);
-    if (settings.reduceMotion) { busy = false; reveal(res); return; }
-
-    // Lay out the reel now: the prize, maybe a better item just past it, and fillers. Its art renders first.
-    const { item } = res;
-    const tiles = (fillers ?? reelFillers(id, REEL_TILES)).slice(0, REEL_TILES);
+    root.scrollTop = 0;
+    root.style.removeProperty('--prize');
+    if (settings.reduceMotion) { reveal(res); return; }
+    const tiles = fillers ?? reelFillers(id, REEL_TILES);
     fillers = null;
-    tiles[REEL_WIN] = item;
-    const better = crateItems(id).filter(i => RARITIES.indexOf(i.rarity) > RARITIES.indexOf(item.rarity));
-    if (better.length && Math.random() < .45) tiles[REEL_WIN + 1] = better[Math.floor(Math.random() * better.length)];
-    warmArt([item, tiles[REEL_WIN + 1], ...tiles]);
-
-    // 1. The crate rattles, the latch pops and light bursts out.
-    const art = h('div', { class: 'crate-art big shake quick' }, crateArt(id));
-    stage.append(h('div', { class: 'crate-opening' }, h('div', { class: 'crate-glow strong' }), art));
-    later(560, () => {
-      const pic = art.querySelector('.crate-pic');
-      pic?.classList.add('open'); pic?.querySelector('.crate-svg')?.classList.add('open');
-      art.classList.add('burst');
-      audio.play('crate_unlock', 1, 1, 'ui');
-    });
-    later(900, () => art.classList.add('away'));
-    later(1180, () => spin(tiles, res, alive, later));
-  }
-
-  /** 2. The reel spins and slows onto the prize at REEL_WIN, landing a little off centre like a real reel. */
-  function spin(tiles: CatalogItem[], res: CrateResult, alive: () => boolean, later: (ms: number, fn: () => void) => void) {
-    const { item } = res;
-    const strip = h('div', { class: 'roll-strip' }, ...tiles.map(reelTile));
-    const view = h('div', { class: 'roll-window' }, strip, h('div', { class: 'roll-marker' }, h('i'), h('i')));
-    const skip = h('button', { class: 'btn small', 'data-id': 'crate-skip' }, 'Skip');
-    const roll = h('div', { class: 'crate-roll', style: `--hot:${RARITY_COLOR[tiles[0].rarity]}` },
-      h('div', { class: 'roll-head mono' }, h('b', null, def.name.toUpperCase()), ' · UNLOCKING'), view, h('div', { class: 'roll-foot' }, skip));
-    clear(stage);
-    stage.append(roll);
-    hooks.sounds(roll);
+    tiles[REEL_WIN] = res.item;
+    // Keep adjoining pictures distinct, including when the actual reward was in the filler set.
+    for (const i of [REEL_WIN - 1, REEL_WIN + 1]) {
+      if (tiles[i] === res.item) tiles[i] = tiles.find(t => t !== tiles[i - 1] && t !== tiles[i + 1]) ?? tiles[i];
+    }
+    itemThumb(res.item.kind, res.item.id, { shape: 'prize', weapon: settings.loadout[0] as WeaponId, blade: wallet.blade })?.catch(() => {});
+    const strip = h('div', { class: 'roll-strip', 'aria-hidden': 'true' }, ...tiles.map(reelTile));
+    skipper = () => reveal(res);
+    const skip = h('button', { class: 'btn small crate-skip', 'data-id': 'crate-skip', onclick: () => skipper?.() }, 'Skip');
+    const opening = h('div', { class: 'crate-opening', 'aria-hidden': 'true' }, h('div', { class: 'crate-glow' }));
+    // A renderer failure after purchase must never hide the reward.
+    try {
+      rig = openingCrate(id, atlas);
+      opening.append(rig.view, strip);
+    } catch { reveal(res); return; }
+    stage.replaceChildren(opening, skip);
     hooks.focus(skip);
-    audio.play('emote_whoosh', .45, 1.25, 'ui');
-
-    const els = Array.from(strip.children) as HTMLElement[];
-    const tileW = els[0].offsetWidth, step = els[1].offsetLeft - els[0].offsetLeft, mid = view.clientWidth / 2;
-    const jitter = (Math.random() * 2 - 1) * tileW * .36;
-    const x0 = view.clientWidth * .12, x1 = mid - (REEL_WIN * step + tileW / 2 + jitter);
-    const blurOk = settings.quality !== 'low';
-    let t0 = performance.now(), last = -1, lastTick = 0, blur = -1, done = false;
-    const at = (x: number) => { strip.style.transform = `translate3d(${x.toFixed(1)}px,0,0)`; };
-    at(x0);
-
-    skipper = () => { t0 = -1e9; };
-    skip.addEventListener('click', () => skipper?.());
-    view.addEventListener('click', () => skipper?.());
-
+    audio.play('emote_charge', .38, 1.6, 'ui');
+    const start = performance.now();
+    let unlocked = false;
     const frame = (now: number) => {
-      if (!alive()) return;
-      const t = Math.min(1, (now - t0) / REEL_MS), skipped = t0 < 0;
-      // Quartic ease-out: very fast at first, then a long crawl onto the prize.
-      const x = x0 + (x1 - x0) * (1 - (1 - t) ** 4), idx = Math.floor((mid - x) / step);
-      at(x);
-      // Motion blur while it races (in tiles per second), in half-pixel steps so it rarely re-rasterizes.
-      const speed = Math.abs(x1 - x0) * 4 * (1 - t) ** 3 / (REEL_MS / 1000) / step;
-      const b = blurOk && !skipped ? Math.min(2.5, Math.floor(speed / 6) * .5) : 0;
-      if (b !== blur) { blur = b; strip.style.filter = b ? `blur(${b}px)` : ''; }
-      if (idx !== last) {
-        els[last]?.classList.remove('hot');
-        els[idx]?.classList.add('hot');
-        // One tick per frame at most, so a slow frame that skips several tiles does not stutter.
-        if (last >= 0 && !skipped && now - lastTick > 26) { audio.play('crate_tick', .6, .97 + Math.random() * .06, 'ui'); lastTick = now; }
-        last = idx;
-        roll.style.setProperty('--hot', RARITY_COLOR[tiles[idx]?.rarity ?? 'common']);
+      if (!root.isConnected) { stop(); return; }
+      const elapsed = Math.max(0, now - start);
+      if (!unlocked && elapsed >= 480) {
+        unlocked = true;
+        opening.classList.add('unlocked');
+        opening.append(shards(28)!);
+        haptic(15);
+        audio.play('crate_unlock', .92, 1, 'ui');
       }
-      if (t < 1) { raf = requestAnimationFrame(frame); return; }
-      if (!done) { done = true; land(); }
+      if (elapsed < OPENING.duration) {
+        try { rig!.draw(elapsed); }
+        catch { reveal(res); return; }
+        raf = requestAnimationFrame(frame);
+      } else {
+        rig!.dispose(); rig = undefined;
+        spin(tiles, res, opening, strip);
+      }
     };
     raf = requestAnimationFrame(frame);
+  }
 
-    // 3. Landed: the prize lights up in its rarity, the rest dims, then the prize card.
-    const land = () => {
-      skipper = null;
-      skip.disabled = true; skip.classList.add('disabled');
-      strip.style.filter = '';
-      els.forEach(e => e.classList.remove('hot'));
-      els[REEL_WIN].classList.add('win');
-      roll.classList.add('landed', item.rarity);
-      roll.style.setProperty('--hot', RARITY_COLOR[item.rarity]);
-      audio.play(STINGER[item.rarity], 1, 1, 'ui');
-      if (item.rarity === 'epic' || item.rarity === 'legendary') {
-        const n = item.rarity === 'legendary' ? 36 : 18;
-        roll.append(h('div', { class: 'roll-sparks', style: `--rar:${RARITY_COLOR[item.rarity]}` }, ...Array.from({ length: n }, () => {
-          const a = Math.random() * Math.PI * 2, d = 110 + Math.random() * 280;
-          return h('i', { style: `--dx:${(Math.cos(a) * d).toFixed(0)}px;--dy:${(Math.sin(a) * d * .55).toFixed(0)}px;animation-delay:${(Math.random() * .12).toFixed(2)}s` });
-        })));
+  /** Travel in tile units so zoom, orientation and window changes cannot move the prize
+   * out from under the pointer. Only the result returned by openCrate determines the win. */
+  function spin(tiles: CatalogItem[], res: CrateResult, opening: HTMLElement, strip: HTMLElement) {
+    const view = h('div', { class: 'roll-window', onclick: () => skipper?.() }, strip,
+      h('div', { class: 'roll-marker' }, h('i'), h('i')));
+    const title = h('div', { class: 'roll-head mono' }, def.name);
+    const roll = h('div', { class: 'crate-roll' }, title, view);
+    opening.replaceWith(roll);
+    audio.play('emote_whoosh', .48, 1.17, 'ui');
+    const els = Array.from(strip.children) as HTMLElement[];
+    const start = performance.now();
+    let last = -1, lastTick = 0, landed = false;
+    const frame = (now: number) => {
+      if (!root.isConnected) { stop(); return; }
+      const t = Math.max(0, Math.min(1, (now - start) / REEL_MS));
+      const position = REEL_WIN - (REEL_WIN - 3) * (1 - t) ** 2.45;
+      const idx = Math.round(position);
+      strip.style.setProperty('--position', position.toFixed(4));
+      if (idx !== last) {
+        els[last]?.classList.remove('hot');
+        els[idx].classList.add('hot');
+        roll.style.setProperty('--hot', RARITY_COLOR[tiles[idx].rarity]);
+        if (last >= 0 && now - lastTick > 34) {
+          audio.play('crate_tick', .56 + t * .24, .93 + .32 * t, 'ui');
+          lastTick = now;
+        }
+        last = idx;
       }
-      later(260, () => {
-        // Settle onto the middle of the prize.
-        strip.style.transition = 'transform .5s cubic-bezier(.3, .8, .3, 1)';
-        at(x1 + jitter);
-      });
-      later(item.rarity === 'legendary' ? 1500 : item.rarity === 'epic' ? 1200 : 1000, () => { busy = false; reveal(res, true); });
+      if (t >= 1 && !landed) {
+        landed = true;
+        els[REEL_WIN].classList.add('win');
+        roll.classList.add('landed');
+        title.textContent = res.item.rarity;
+        audio.play('emote_beat', .56, .93, 'ui');
+      }
+      if (now - start >= REEL_MS + 440) reveal(res);
+      else raf = requestAnimationFrame(frame);
     };
+    raf = requestAnimationFrame(frame);
   }
 
   details();

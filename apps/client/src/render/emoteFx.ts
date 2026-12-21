@@ -63,7 +63,6 @@ class Particles {
   private idx = 0;
   private busyUntil = 0;
   private clock = 0;
-  private cleared = true;
 
   constructor(private n: number, private glow: boolean) {
     const mat = glow
@@ -74,6 +73,7 @@ class Particles {
     this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.renderOrder = 5;
+    this.mesh.visible = false;
     for (let i = 0; i < n; i++) this.mesh.setMatrixAt(i, m4.makeScale(0, 0, 0));
     this.pos = new Float32Array(n * 3); this.vel = new Float32Array(n * 3); this.rgb = new Float32Array(n * 3); this.axis = new Float32Array(n * 3);
     this.age = new Float32Array(n).fill(1); this.life = new Float32Array(n).fill(1); this.size = new Float32Array(n);
@@ -90,13 +90,15 @@ class Particles {
     this.axis[o] = av.x; this.axis[o + 1] = av.y; this.axis[o + 2] = av.z;
     this.age[i] = 0; this.life[i] = life; this.size[i] = size; this.grav[i] = grav; this.drag[i] = drag; this.spin[i] = spin;
     this.busyUntil = Math.max(this.busyUntil, this.clock + life);
-    this.cleared = false;
+    this.mesh.visible = true;
   }
 
   update(dt: number, camQ: THREE.Quaternion) {
+    if (!this.mesh.visible) return;
     this.clock += dt;
     if (this.clock > this.busyUntil + 0.1) {
-      if (!this.cleared) { for (let i = 0; i < this.n; i++) this.mesh.setMatrixAt(i, m4.makeScale(0, 0, 0)); this.mesh.instanceMatrix.needsUpdate = true; this.cleared = true; }
+      this.mesh.visible = false;
+      this.age.set(this.life);
       return;
     }
     const col = this.mesh.instanceColor!;
@@ -217,6 +219,21 @@ export class EmoteFx {
       this.group.add(mesh);
       this.pillars.push({ mesh, mat, t: 1, life: 1, h: 1, r: 1 });
     }
+  }
+
+  /** Release match-owned buffers. Effect textures and the flat ring plane are shared. */
+  dispose() {
+    for (const { mesh } of [this.sparks, this.bits]) {
+      mesh.dispose();
+      mesh.geometry.dispose();
+      for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) mat.dispose();
+    }
+    for (const ring of this.rings) ring.mat.dispose();
+    for (const pillar of this.pillars) pillar.mat.dispose();
+    this.pillars[0]?.mesh.geometry.dispose();
+    for (const trail of this.trails) trail.dispose();
+    this.trails.clear();
+    this.group.clear();
   }
 
   // ---------------------------------------------------------------- primitives

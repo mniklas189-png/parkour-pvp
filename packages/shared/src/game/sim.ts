@@ -1,7 +1,7 @@
-import { Vec3, v3, clamp, dist, lenXZ } from '../math/vec3';
+import { Vec3, v3, clamp, dist, lenXZ, DEG } from '../math/vec3';
 import { World, newTrace, MASK_SHOT } from '../physics/world';
 import { MOVE } from '../movement/config';
-import { BTN, MoveState, newPlayerMove, PlayerMove } from '../movement/types';
+import { BTN, MoveState, newPlayerMove, copyPlayerMove, PlayerMove } from '../movement/types';
 import { movePlayer, eyeHeight, HULL_MINS, hullMax } from '../movement/controller';
 import { WEAPONS, WeaponId, MAX_HEALTH, REGEN_DELAY, REGEN_RATE } from '../weapons/defs';
 import { WeaponState, newWeaponState, tickWeapon, Shot, shotDamage, HitZone } from '../weapons/system';
@@ -10,7 +10,7 @@ import { ROYALE_COUNTDOWN, stormAt, zoneOf } from './royale';
 import { nearbyLoot, exchangeGun, inReach, upgrades, LootChoice, rollLoot, knifeOnly, KIT_LIMIT, KIT_HEALTH, MAX_SHIELD, CHEST_SHIELD, LOOT_TIERS, LootDrop, rollTier, gunSlot, dropAt, takeSupplies, goldGuns, GOLD_KITS, GOLD_SHIELD } from './loot';
 import { rayVsPlayer } from './hitbox';
 import {
-  MatchConfig, PlayerEntity, SimEvent, EvType, InputCmd, Snapshot, NetPlayer, RosterEntry, Phase,
+  TrialRun, MatchConfig, PlayerEntity, SimEvent, EvType, InputCmd, Snapshot, NetPlayer, RosterEntry, Phase,
 } from './types';
 import { BotBrain } from '../bots/brain';
 import { NavGraph, buildNavGraph } from '../bots/nav';
@@ -19,6 +19,12 @@ import { EMOTES, EMOTE_COOLDOWN, emoteCancelled } from '../social';
 
 export const TICK_RATE = MOVE.tickRate;
 export const DT = 1 / TICK_RATE;
+export const GATE_SPEED = 7;
+export const MAX_BOOST = 4;
+export const BOOST_STEP = .05;
+function newTrial(): TrialRun {
+  return { active: false, startTick: 0, next: 0, splits: [], boost: 0, recoveries: 0 };
+}
 /** Maximum lag compensation window in ticks (200 ms). */
 export const MAX_REWIND = Math.round(0.2 * TICK_RATE);
 const HIST = 32;
@@ -44,7 +50,7 @@ const tmp = v3(), tmp2 = v3(), rew = v3();
  * Apply the per-command input rules shared by client prediction and the server
  * (sprint is cancelled by firing/aiming, ADS slows movement), then simulate movement + weapon.
  */
-export function simulateCmd(world: World, mv: PlayerMove, ws: WeaponState, cmd: InputCmd, seed: number, infiniteAmmo: boolean, frozen: boolean, shots: Shot[]) {
+export function simulateCmd(world: World, mv: PlayerMove, ws: WeaponState, cmd: InputCmd, seed: number, infiniteAmmo: boolean, frozen: boolean, shots: Shot[], boost = 0) {
   let buttons = frozen ? 0 : cmd.buttons;
   let fwd = frozen ? 0 : cmd.fwd, right = frozen ? 0 : cmd.right;
   if (buttons & (BTN.FIRE | BTN.ADS)) buttons &= ~BTN.SPRINT;
@@ -53,7 +59,7 @@ export function simulateCmd(world: World, mv: PlayerMove, ws: WeaponState, cmd: 
     fwd *= m; right *= m;
   }
   const prev = mv.prevButtons;
-  movePlayer(world, mv, { fwd, right, buttons, yaw: cmd.yaw, pitch: cmd.pitch }, DT, ws.active === 2 ? MOVE.knifeSpeed : 1);
+  movePlayer(world, mv, { fwd, right, buttons, yaw: cmd.yaw, pitch: cmd.pitch }, DT, (ws.active === 2 ? MOVE.knifeSpeed : 1) * (1 + boost * BOOST_STEP));
   tmp.x = mv.pos.x; tmp.y = mv.pos.y + eyeHeight(mv); tmp.z = mv.pos.z;
   tickWeapon(ws, mv, buttons, prev, DT, tmp, seed, infiniteAmmo, shots);
 }
@@ -208,7 +214,7 @@ export class GameSim {
       kills: 0, deaths: 0, score: 0, shots: 0, hits: 0, heads: 0, damage: 0, streak: 0,
       queue: [], lastCmd: { fwd: 0, right: 0, buttons: 0, yaw: 0, pitch: 0, seq: 0, viewTick: 0 },
       credits: 4, cmdsRun: 0, ack: 0, seed: (id * 2654435761) >>> 0, ping: 0,
-      hist: new Float32Array(HIST * 5).fill(-1), trial: { active: false, startTick: 0, next: 0, splits: [] }, lastAttacker: -1,
+      hist: new Float32Array(HIST * 5).fill(-1), trial: newTrial(), lastAttacker: -1,
       emoteReady: 0, emote: -1, emoteStart: -1, emoteFrom: 0, emoteAt: 0,
       cos: opts.cos ? sanitizeCosmetics(opts.cos) : opts.isBot ? botCosmetics(id + this.tick) : { ...DEFAULT_COSMETICS, fin: {} },
     };
@@ -409,10 +415,18 @@ export class GameSim {
     if (!p.alive) return;
     // duel countdown freezes both players in their spawn
     const frozen = inputFrozen(this.cfg.mode, this.phase, this.roundT);
-    if (this.cfg.mode === 'trial' && (cmd.buttons & BTN.USE) && !(p.mv.prevButtons & BTN.USE)) {
-      this.resetTrial(p);
-      p.mv.prevButtons |= BTN.USE;
-      return;
+    if (this.cfg.mode === 'trial') {
+      const pressed = cmd.buttons & ~p.mv.prevButtons;
+      if (pressed & BTN.USE) {
+        this.resetTrial(p);
+        p.mv.prevButtons = cmd.buttons;
+        return;
+      }
+      if ((pressed & BTN.HEAL) && p.trial.active) {
+        this.recoverTrial(p, cmd.buttons);
+        return;
+      }
+      if (p.trial.next && !p.trial.active) return;
     }
     if (!frozen && this.cfg.mode === 'royale' && this.map.royale) {
       const pressed = cmd.buttons & ~p.mv.prevButtons;
@@ -451,13 +465,13 @@ export class GameSim {
     }
     this.shots.length = 0;
     this.emoteCmd(p, cmd, false);
-    simulateCmd(this.world, p.mv, p.ws, cmd, p.seed, !!this.cfg.infiniteAmmo || this.cfg.mode === 'range', frozen, this.shots);
+    simulateCmd(this.world, p.mv, p.ws, cmd, p.seed, !!this.cfg.infiniteAmmo || this.cfg.mode === 'range', frozen, this.shots, p.trial.boost);
     this.emoteCmd(p, cmd, true);
     for (const s of this.shots) this.resolveShot(p, s, cmd.viewTick);
     if (this.shots.length) p.protectT = 0;
     if (p.mv.fallDmg > 0) this.fallDamage(p, p.mv.fallDmg);
     if (p.alive && p.mv.pos.y < this.map.killY) {
-      if (this.cfg.mode === 'trial') this.resetTrial(p);
+      if (this.cfg.mode === 'trial') { this.recoverTrial(p, cmd.buttons); return; }
       else this.kill(p, p, p.ws.slots[p.ws.active], false);
     }
     if (this.cfg.mode === 'trial') this.updateTrial(p);
@@ -691,13 +705,15 @@ export class GameSim {
     if (this.world.testBox(mv.pos, HULL_MINS, hullMax(mv))) mv.pos.y += 0.5;
     p.tiers = [0,0];
     p.shield = p.kits = p.healReady = 0;
-    p.ws = this.cfg.mode === 'royale' ? knifeOnly() : newWeaponState(p.loadout[0], p.loadout[1]);
+    const trial = this.cfg.mode === 'trial';
+    p.ws = this.cfg.mode === 'royale' || (trial && this.map.trial?.difficulty) ? knifeOnly() : newWeaponState(p.loadout[0], p.loadout[1]);
+    if (trial) { p.ws.active = 2; p.ws.switchT = 0; }
     p.hp = MAX_HEALTH;
     p.alive = true;
     p.protectT = this.cfg.mode === 'ffa' || this.cfg.mode === 'tdm' ? SPAWN_PROTECT : 0;
     p.lastHurtT = -99;
     this.stopEmote(p);
-    p.trial = { active: false, startTick: 0, next: 0, splits: [] };
+    p.trial = newTrial();
     this.bots.get(p.id)?.reset();
     this.events.push({ t: EvType.Spawn, id: p.id });
   }
@@ -705,6 +721,22 @@ export class GameSim {
   private resetTrial(p: PlayerEntity) {
     this.spawn(p);
     this.events.push({ t: EvType.Trial, id: p.id, kind: 'reset', index: 0, time: 0 });
+  }
+
+  /** A miss costs the flight time and any boost, never the gates already earned. */
+  private recoverTrial(p: PlayerEntity, buttons: number) {
+    const run = p.trial;
+    if (!run.checkpoint) {
+      this.resetTrial(p);
+    } else {
+      this.stopEmote(p);
+      copyPlayerMove(p.mv, run.checkpoint);
+      p.mv.events = 0;
+      run.boost = 0;
+      run.recoveries++;
+      this.events.push({ t: EvType.Trial, id: p.id, kind: 'recover', index: run.next - 1, time: (this.tick - run.startTick) * DT });
+    }
+    p.mv.prevButtons = buttons;
   }
 
   private updateTrial(p: PlayerEntity) {
@@ -730,7 +762,18 @@ export class GameSim {
     if (run.next >= trial.checkpoints.length) {
       run.active = false;
       this.events.push({ t: EvType.Trial, id: p.id, kind: 'finish', index: run.next - 1, time });
-    } else this.events.push({ t: EvType.Trial, id: p.id, kind: 'cp', index: run.next - 1, time });
+    } else {
+      const checkpoint = run.checkpoint = newPlayerMove();
+      if (trial.difficulty) {
+        // Track gates have a safe floor at their centre and a clear exit line.
+        const next = trial.checkpoints[run.next];
+        const [x,y,z] = cp.p;
+        checkpoint.pos = v3(x, y + .05, z);
+        checkpoint.yaw = cp.exitYaw !== undefined ? cp.exitYaw * DEG : Math.atan2(x - next.p[0], z - next.p[2]);
+        run.boost = lenXZ(mv.vel) >= GATE_SPEED ? Math.min(MAX_BOOST, run.boost + 1) : 0;
+      } else copyPlayerMove(checkpoint, mv);
+      this.events.push({ t: EvType.Trial, id: p.id, kind: 'cp', index: run.next - 1, time });
+    }
   }
 
   private updateDummy(p: PlayerEntity) {

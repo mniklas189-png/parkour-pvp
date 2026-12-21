@@ -584,6 +584,7 @@ test('shop hub: daily gift, crates, exclusives and the loadout reset', async ({ 
   await expect(page.locator('.crate-odds')).toContainText('LEGENDARY');
   await page.locator('[data-id=open-crate]').click();
   await expect(page.locator('.crate-reveal')).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.prize-art .art.ready img')).toBeVisible();
   const won = await page.evaluate(() => { const w = (window as any).__vrShop.wallet; return [w.credits, w.opened, w.owned.length]; });
   expect(won[1]).toBe(1);
   expect(won[0]).toBeGreaterThanOrEqual(1600 - 450);
@@ -766,6 +767,8 @@ test('Battle Royale opens a chest and heals on Sunscar Expanse', async ({page},i
   else await page.keyboard.press('f');
   const inventory=page.getByRole('dialog',{name:'Inventory'});
   await expect(inventory).toBeVisible({timeout:15000});
+  await expect(inventory).toHaveClass(/from-chest/);
+  await expect(inventory.locator('.inv-gains')).toContainText('+50 shield · +1 medkit');
   await expect(page.locator('.empty-slot')).toHaveCount(2);
   await inventory.getByRole('button',{name:/^Take /}).first().click();
   await expect(page.locator('.empty-slot')).toHaveCount(1,{timeout:15000});
@@ -896,5 +899,225 @@ test('guests keep playing if the server has accounts disabled', async ({ page })
   await page.getByRole('button', { name: 'Back' }).click();
   await page.getByRole('button', { name: /Play/ }).click();
   await expect(page.getByRole('button', { name: /Vs Bots/ })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('shop wheel and drag stop between categories, including after coming back', async ({page},info) => {
+  test.skip(info.project.name !== 'desktop', 'physical mouse');
+  const errors = await boot(page);
+  await page.getByRole('button', { name: 'Shop', exact: true }).click();
+  const shelf = page.locator('.store-rail');
+  const bounds = (await shelf.boundingBox())!;
+  const offset = () => shelf.evaluate(el => el.scrollLeft);
+  expect(await shelf.evaluate(el => getComputedStyle(el).scrollSnapType)).toBe('none');
+  await expect(page.locator('[data-tab=gift]')).toHaveClass(/on/);
+  const x = bounds.x + 380, y = bounds.y + bounds.height*.5;
+  await page.mouse.move(x, y);
+  await page.mouse.wheel(0, 164);
+  await expect.poll(offset).toBe(164);
+  await page.mouse.wheel(0, 81);
+  await expect.poll(offset).toBe(245);
+  await page.mouse.down();
+  await page.mouse.move(x-180, y, {steps: 7});
+  await page.mouse.up();
+  await expect.poll(offset).toBe(425);
+  await page.waitForTimeout(500);
+  expect(await offset()).toBe(425);
+  await page.locator('[data-tab=catalog]').click();
+  await expect(page.locator('[data-tab=catalog]')).toHaveClass(/on/);
+  await expect.poll(() => shelf.evaluate(el => el.scrollWidth-el.clientWidth-el.scrollLeft)).toBeLessThan(2);
+  const atCatalog = await offset();
+  await page.locator('[data-id=catalog]').click();
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await expect.poll(offset).toBe(atCatalog);
+  expect(errors).toEqual([]);
+});
+
+test('native touch scroll stays between shop categories and catalog cards', async ({page},info) => {
+  test.skip(info.project.name !== 'mobile', 'touchscreen only');
+  const errors = await boot(page);
+  const touch = await page.context().newCDPSession(page);
+  const swipe = async (selector: string) => {
+    const rail = page.locator(selector);
+    const r = (await rail.boundingBox())!;
+    const x = r.x + r.width*.68, y = r.y + r.height*.45;
+    const read = () => rail.evaluate(el => el.scrollLeft);
+    expect(await rail.evaluate(el => getComputedStyle(el).scrollSnapType)).toBe('none');
+    const before = await read();
+    await touch.send('Input.dispatchTouchEvent', {type:'touchStart',touchPoints:[{x,y}]});
+    for (let i=1; i<=12; i++) {
+      await touch.send('Input.dispatchTouchEvent', {type:'touchMove', touchPoints:[{x:x-i*12,y}]});
+    }
+    // Let go with zero velocity so that only snap or edge scrolling could move it further.
+    await page.waitForTimeout(200);
+    const atRelease = await read();
+    expect(atRelease - before).toBeGreaterThan(70);
+    expect(atRelease - before).toBeLessThan(160);
+    await touch.send('Input.dispatchTouchEvent', {type:'touchEnd',touchPoints:[]});
+    await page.waitForTimeout(550);
+    expect(await read()).toBe(atRelease);
+  };
+  await page.getByRole('button',{name:'Shop',exact:true}).tap();
+  await page.locator('.store-rail .crate-pic.ready').first().waitFor();
+  await swipe('.store-rail');
+  await page.locator('[data-tab=catalog]').tap();
+  await page.locator('[data-id=catalog]').tap();
+  await expect(page.locator('.shop .wlist')).toBeVisible();
+  await swipe('.shop .wlist');
+  expect(errors).toEqual([]);
+});
+
+test('crate latch and reel can be skipped without changing the saved reward', async ({page}) => {
+  const errors = await boot(page);
+  await page.getByRole('button',{name:'Shop',exact:true}).click();
+  await page.locator('[data-id=crate-supply]').click();
+  await page.locator('[data-id=open-crate]').click();
+  await expect(page.locator('[data-id=crate-skip]')).toBeVisible();
+  const wallet = () => page.evaluate(() => {
+    const {credits, opened, owned} = (window as any).__vrShop.wallet;
+    return { credits, opened, owned };
+  });
+  const won = await wallet();
+  expect(won.opened).toBe(1);
+  expect(won.credits).toBe(1050);
+  await page.keyboard.press('Escape');
+  const reward = page.locator('.crate-reveal');
+  await expect(reward).toBeVisible();
+  await expect(reward.locator('.art.ready img')).toBeVisible();
+  const key = await reward.getAttribute('data-item');
+  expect(won.owned).toContain(key);
+  await page.locator('[data-id=open-again]').click();
+  await page.locator('.crate-roll').waitFor();
+  await page.locator('[data-id=crate-skip]').click();
+  await expect(reward).toBeVisible();
+  expect((await wallet()).opened).toBe(2);
+  await page.locator('[data-id=view-item]').click();
+  await expect(page.locator('.crate-overlay')).toHaveCount(0);
+  await page.reload();
+  expect((await wallet()).opened).toBe(2);
+  expect((await wallet()).owned).toContain(key);
+  expect(errors).toEqual([]);
+});
+
+test('reduced motion goes directly to the new crate item', async ({page}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const errors = await boot(page);
+  await page.getByRole('button',{name:'Shop',exact:true}).click();
+  await page.locator('[data-id=crate-prime]').click();
+  await page.locator('[data-id=open-crate]').click();
+  await expect(page.locator('.crate-overlay.still .crate-reveal')).toBeVisible();
+  await expect(page.locator('.crate-opening, .crate-roll, .crate-shards, [data-id=open-again]')).toHaveCount(0);
+  await expect(page.locator('.prize-balance')).toContainText('400 CR');
+  expect(errors).toEqual([]);
+});
+
+test('choosing a course with a controller leaves the clock waiting until a fresh input', async ({page},info) => {
+  test.skip(info.project.name !== 'desktop', 'standard gamepad');
+  const errors = await boot(page);
+  await page.getByRole('button',{name:'Play',exact:true}).click();
+  await page.getByRole('button',{name:/^Time Trials/}).click();
+  await page.locator('[data-course=slipstream]').focus();
+  const confirm = (down: boolean) => page.evaluate(held => {
+    const pad = {
+      index:0, axes:[0,0,0,0], mapping:'standard', connected:true,
+      buttons: Array.from({length:18}, (_, i) => ({pressed: held && i === 0, value: Number(held && i === 0)})),
+    };
+    Object.defineProperty(navigator,'getGamepads',{configurable:true, value:()=>[pad]});
+  }, down);
+  await confirm(true);
+  await page.waitForFunction(() => (window as any).__vr.session?.latestTick > 15);
+  expect(await page.evaluate(() => (window as any).__vr.session.trialStart)).toBe(-1);
+  await expect(page.locator('.trial-sub')).toHaveText('Move to start');
+  await confirm(false);
+  const tick = await page.evaluate(() => (window as any).__vr.session.latestTick);
+  await page.waitForFunction(before => (window as any).__vr.session.latestTick > before+2, tick);
+  await confirm(true);
+  await page.waitForFunction(() => (window as any).__vr.session.trialStart >= 0);
+  expect(errors).toEqual([]);
+});
+
+test('speed course gates, recovery, ghost, medals and instant retry', async ({page},info) => {
+  const errors = await boot(page);
+  const mobile = info.project.name === 'mobile';
+  await page.getByRole('button', {name:'Play',exact:true}).click();
+  await page.getByRole('button', {name:/^Time Trials/}).click();
+  await expect(page.locator('.tr-courses button')).toHaveCount(3);
+  await expect(page.locator('.tr-classic button')).toHaveCount(7);
+  await page.locator('[data-course=slipstream]').click();
+  const ready = () => page.waitForFunction(() => {
+    const s = (window as any).__vr.session;
+    return s?.alive && !s.paused && s.mv.grounded && s.trialStart < 0;
+  });
+  await ready();
+  if (mobile) {
+    await expect(page.getByRole('button',{name:'gate', exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'fire', exact:true}).first()).toBeHidden();
+  }
+  // Step the local transport synchronously to keep takeoff inputs independent of the test GPU.
+  const sprint = (stopAt: number) => page.evaluate(stop => {
+    const a = (window as any).__vr, s = a.session, input = a.input;
+    const move = input.move, buttons = input.buttons;
+    let keys = 0;
+    input.move = () => [0,1];
+    input.buttons = () => keys;
+    const jumped = new Set<number>();
+    try {
+      for (let i=0; i<1500 && s.trialSplits.length < stop; i++) {
+        const z = s.mv.pos.z;
+        keys = 4;
+        for (const mark of [48.8,15.5,-35.2,-53.2]) {
+          if (z < mark && z > mark-3 && !jumped.has(mark)) { keys |= 1; jumped.add(mark); }
+        }
+        if (z < 33.4 && z > 27.8) keys |= 2;
+        s.tick();
+      }
+    } finally { input.move = move; input.buttons = buttons; }
+  }, stopAt);
+  await sprint(1);
+  await expect(page.locator('.tr-boost')).toContainText('+5%');
+  const splits = page.getByRole('button', {name:'Splits', exact:true});
+  if (mobile) await splits.dispatchEvent('pointerdown');
+  else await page.keyboard.down('Tab');
+  await expect(page.locator('.tr-board')).toBeVisible();
+  await expect(page.locator('.tr-board .tr-row').nth(1)).toContainText(/Gate 1.*0:0/);
+  if (mobile) await splits.dispatchEvent('pointerup');
+  else await page.keyboard.up('Tab');
+  await expect(page.locator('.tr-board')).toBeHidden();
+  if (mobile) await page.getByRole('button',{name:'gate',exact:true}).tap();
+  else await page.keyboard.press('h');
+  await page.waitForFunction(() => (window as any).__vr.session.trialRun.recoveries === 1);
+  await expect(page.locator('.tr-total')).toContainText('1 / 7');
+  await expect(page.locator('.tr-charge i.on')).toHaveCount(0);
+  if (mobile) await page.getByRole('button',{name:'reset',exact:true}).tap();
+  else await page.keyboard.press('f');
+  await ready();
+  await sprint(7);
+  await expect(page.locator('.tr-rank')).toHaveText('GOLD');
+  await expect(page.locator('.tr-row.final')).toContainText('0:12.950');
+  await expect(page.locator('.tr-finish-head')).toContainText('+90 CR');
+  const ghost = () => page.evaluate(() => localStorage.getItem('vr.ghost.slipstream'));
+  const best = await ghost();
+  expect(JSON.parse(best!)).toHaveLength(Math.round(12.95 * 20) * 3);
+  if (mobile) await page.getByRole('button',{name:/^Run again/}).tap();
+  else await page.keyboard.press('f');
+  await ready();
+  await expect(page.locator('.tr-end')).toHaveCount(0);
+  await expect(page.locator('.tr-total')).toContainText('PB 0:12.950');
+  await sprint(1);
+  await page.evaluate(() => {
+    const s=(window as any).__vr.session;
+    for (let i=0; i<145; i++) s.tick();
+  });
+  await sprint(7);
+  await expect(page.locator('.tr-rank')).toHaveText('SILVER');
+  await expect(page.locator('.tr-row.final .behind')).toBeVisible();
+  expect(await ghost()).toBe(best);
+  expect(await page.evaluate(() => (window as any).__vrShop.wallet.credits)).toBe(1620);
+  await page.getByRole('button',{name:/^Next course/}).click();
+  await ready();
+  expect(await page.evaluate(() => (window as any).__vr.session.t.map.id)).toBe('switchback');
+  if (mobile) await page.getByRole('button',{name:'Pause'}).tap(); else await page.keyboard.press('p');
+  await page.getByRole('button',{name:'Courses',exact:true}).click();
+  await expect(page.locator('[data-course=slipstream]')).toContainText('0:12.950');
   expect(errors).toEqual([]);
 });

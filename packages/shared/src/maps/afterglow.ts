@@ -60,8 +60,8 @@ export const AFTERGLOW: MapDef = {
   },
   brushes:b, spawns, duelSpawns:[spawns[0],spawns[5]], killY:-16, modes:['ffa','tdm','duel','trial'],
   trial: { start:spawns[0], gold:13, silver:18, bronze:26, checkpoints:[
-    { p:[-14,4,-12],s:[6,5,5] }, { p:[12,4,-12],s:[6,5,5] }, { p:[26,3,0],s:[7,5,6] },
-    { p:[12,4,12],s:[6,5,5] }, { p:[-14,4,12],s:[6,5,5] }, { p:[-27,3,0],s:[7,5,6] },
+    { p:[-14,4,-12],s:[6,5,5], cue: 'Reach the left skybridge' }, { p:[12,4,-12],s:[6,5,5], cue: 'Sprint across the bridge' }, { p:[26,3,0],s:[7,5,6], cue: 'Turn right to the platform' },
+    { p:[12,4,12],s:[6,5,5], cue: 'Cut right onto the bridge' }, { p:[-14,4,12],s:[6,5,5], cue: 'Cross the station' }, { p:[-27,3,0],s:[7,5,6], cue: 'Return to the start' },
   ] },
   menuCam:[[-23,10,15,2,4,0],[22,9,15,0,4,0],[22,9,-15,0,4,0],[-22,10,-15,0,4,0]],
 };

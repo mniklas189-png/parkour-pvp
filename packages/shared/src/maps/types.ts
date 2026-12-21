@@ -5,10 +5,19 @@ export interface SpawnDef { p: [number, number, number]; yaw: number; team?: 0 |
 /** A Battle Royale chest. Gold chests are rarer and hold better loot. */
 export interface ChestDef { x: number; y: number; z: number; gold?: boolean }
 
-export interface CheckpointDef { p: [number, number, number]; s: [number, number, number] }
+export interface CheckpointDef {
+  p: [number, number, number];
+  s: [number, number, number];
+  /** A movement cue on the approach to this gate. */
+  cue?: string;
+  /** Override the heading toward the next gate, e.g. to line up with a launch pad. */
+  exitYaw?: number;
+}
 
 export interface TrialDef {
   start: SpawnDef;
+  /** Only dedicated tracks grant gate boosts. Classic routes preserve their original physics. */
+  difficulty?: 'Easy' | 'Medium' | 'Hard';
   /** Ordered volumes; the last one is the finish line. */
   checkpoints: CheckpointDef[];
   /** Medal times in seconds. */

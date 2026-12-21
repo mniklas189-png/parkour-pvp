@@ -13,7 +13,7 @@ import { crateModel } from './chests';
  * skin on the runner and a knife finish on the knife. One small offscreen renderer draws them one at a
  * time and the images are cached for the session.
  */
-export type ThumbShape = 'tall' | 'square' | 'wide';
+export type ThumbShape = 'square' | 'wide' | 'prize';
 export interface ThumbOpts {
   shape?: ThumbShape;
   /** Gun that shows a weapon finish. */
@@ -22,9 +22,11 @@ export interface ThumbOpts {
   blade?: string;
 }
 
-const SIZE: Record<ThumbShape, [number, number]> = { tall: [420, 560], square: [440, 440], wide: [560, 260] };
+const SIZE: Record<ThumbShape, [number, number]> = { square: [440, 440], wide: [560, 260], prize: [720, 720] };
 const cache = new Map<string, Promise<string>>();
-let queue: Promise<unknown> = Promise.resolve();
+const queue: Array<() => Promise<void>> = [];
+let rendering = false;
+let opening: Promise<void> | undefined;
 
 interface Stage { r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.OrthographicCamera; holder: THREE.Group; glow: THREE.Material }
 let stage: Stage | null = null;
@@ -110,7 +112,8 @@ function shoot(s: Stage, model: THREE.Object3D, shape: ThumbShape, margin: numbe
   s.cam.position.set(c.x, c.y, box.max.z + 5);
   s.cam.lookAt(c.x, c.y, 0);
   s.cam.updateProjectionMatrix();
-  s.r.setSize(w, h, false);
+  const factor = shape === 'prize' && s.r.getPixelRatio() < 1 ? 1.5 : 1;
+  s.r.setSize(w * factor, h * factor, false);
   s.r.render(s.scene, s.cam);
   s.holder.clear();
   // Let the browser encode between input events. Cached URLs live for the page lifetime.
@@ -134,10 +137,10 @@ async function weaponModel(id: WeaponId, finish: string | undefined, shape: Thum
     // The blade points along +y: show its broad face and lean it.
     turn.rotation.set(0, -0.45, 0);
     m.getObjectByName('body')?.rotation.set(0, 0, 0);
-    tilt.rotation.z = shape === 'wide' ? -Math.PI / 2 : shape === 'tall' ? -0.42 : -0.78;
+    tilt.rotation.z = shape === 'wide' ? -Math.PI / 2 : -0.78;
   } else {
     turn.rotation.set(0.12, Math.PI / 2 - 0.42, 0);
-    tilt.rotation.z = shape === 'wide' ? 0 : shape === 'tall' ? 0.95 : 0.62;
+    tilt.rotation.z = shape === 'wide' ? 0 : 0.62;
   }
   return tilt;
 }
@@ -164,25 +167,61 @@ async function runnerModel(skin: string, glow: THREE.Material) {
   return turn;
 }
 
+// Check priority just before rendering. An instant skip should put the prize ahead of the
+// shelf and reel, even if an earlier card is waiting for the lid animation to finish.
+function schedule() {
+  if (rendering || !queue.length) return;
+  rendering = true;
+  setTimeout(async () => {
+    try {
+      await opening;
+      await queue.shift()!();
+    } finally {
+      rendering = false;
+      schedule();
+    }
+  }, 0);
+}
+
 // Only render queued art if a card still needs it. A missing target means an explicit preload.
 const pending = new Map<string, Set<HTMLElement | undefined>>();
-function enqueue(key: string, target: HTMLElement | undefined, make: () => Promise<string>) {
+function enqueue(key: string, target: HTMLElement | undefined, make: () => Promise<string>, priority = false) {
   let p = cache.get(key);
   if (!p) {
-    // One render at a time, each in its own task so the menu stays responsive.
     const cards = new Set<HTMLElement | undefined>();
     pending.set(key, cards);
-    p = queue.then(() => new Promise(r => setTimeout(r, 0))).then(() => {
-      pending.delete(key);
-      if (![...cards].some(card => !card || card.isConnected)) throw new Error('Card removed');
-      return make();
+    p = new Promise<string>((resolve, reject) => {
+      const render = async () => {
+        pending.delete(key);
+        if (![...cards].some(card => !card || card.isConnected)) return reject(new Error('Card removed'));
+        try { resolve(await make()); } catch (error) { reject(error); }
+      };
+      if (priority) queue.unshift(render);
+      else queue.push(render);
+      schedule();
     });
-    queue = p.catch(() => {});
     cache.set(key, p);
     p.catch(() => cache.delete(key));
   }
   pending.get(key)?.add(target);
   return p;
+}
+
+// Only requested previews need decoding. Finishes on a non-default gun or blade still
+// use the equipped model and the live renderer.
+const previews = import.meta.glob<string>('./rewards/*.webp', { eager: true, import: 'default' });
+function preview(kind: ItemKind | 'crate', id: string) {
+  const url = previews[`./rewards/${kind}-${id}.webp`];
+  if (!url) return;
+  let pending = cache.get(url);
+  if (!pending) {
+    const img = new Image();
+    img.src = url;
+    pending = img.decode().then(() => url);
+    cache.set(url, pending);
+    pending.catch(() => cache.delete(url));
+  }
+  return pending;
 }
 
 /** Image URL for a shop item. Emotes have no model and resolve to null. */
@@ -192,24 +231,109 @@ export function itemThumb(kind: ItemKind, id: string, opts: ThumbOpts = {}, targ
   if (kind === 'portrait' || kind === 'background') return Promise.resolve(artUrl(kind, id));
   if (kind === 'emote') return null;
   const key = [kind, id, shape, kind === 'finish' ? weapon : '', kind === 'knife' ? blade : ''].join('|');
-  return enqueue(key, target, async () => {
-    const s = setup();
-    if (kind === 'skin') return shoot(s, await runnerModel(id, s.glow), shape, .04, shape === 'wide' ? .52 : 1);
-    if (kind === 'weapon') return shoot(s, await weaponModel(id as WeaponId, undefined, shape), shape, .03);
-    if (kind === 'finish') return shoot(s, await weaponModel(weapon, id, shape), shape, .03);
-    if (kind === 'knife') return shoot(s, await weaponModel('knife', id, shape, blade), shape, .05);
-    return shoot(s, await weaponModel('knife', 'factory', shape, id), shape, .05);
-  });
+  const live = () => enqueue(key, target, () => renderItem(kind, id, shape, weapon, blade), shape === 'prize');
+  const standard = (kind !== 'finish' || weapon === 'kestrel') && (kind !== 'knife' || blade === 'flux');
+  if (standard && (shape === 'prize' || shape === 'square')) return preview(kind, id)?.catch(live) ?? live();
+  return live();
 }
 
-/** Crates rendered from the same chests the Battle Royale uses, closed or with the lid thrown open. */
-export function crateThumb(id: CrateId, open = false, target?: HTMLElement): Promise<string> {
-  return enqueue(`crate|${id}|${open}`, target, async () => {
-    const s = setup();
-    const model = crateModel(id, open);
-    const turn = new THREE.Group();
-    turn.add(model);
-    turn.rotation.set(0.42, -0.62, 0);
-    return shoot(s, turn, 'square', .06);
-  });
+/** Also used offline by tools/render-crates.mjs. */
+export async function renderItem(kind: ItemKind, id: string, shape: ThumbShape, weapon: WeaponId = 'kestrel', blade = 'flux') {
+  const s = setup();
+  if (kind === 'skin') return shoot(s, await runnerModel(id, s.glow), shape, .04, shape === 'wide' ? .52 : 1);
+  if (kind === 'weapon') return shoot(s, await weaponModel(id as WeaponId, undefined, shape), shape, .03);
+  if (kind === 'finish') return shoot(s, await weaponModel(weapon, id, shape), shape, .03);
+  if (kind === 'knife') return shoot(s, await weaponModel('knife', id, shape, blade), shape, .05);
+  return shoot(s, await weaponModel('knife', 'factory', shape, id), shape, .05);
+}
+
+export async function renderClosedCrate(id: CrateId) {
+  const s = setup(), rig = crateModel(id);
+  rig.root.rotation.set(.36, -.55, 0);
+  try { return await shoot(s, rig.root, 'prize', .045); }
+  finally { rig.dispose(); }
+}
+
+export function crateThumb(id: CrateId, target?: HTMLElement): Promise<string> {
+  const live = () => enqueue('crate|' + id, target, () => renderClosedCrate(id));
+  return preview('crate', id)?.catch(live) ?? live();
+}
+
+export const OPENING = { columns: 6, rows: 6, size: 512, duration: 1060 };
+
+/** Source for tools/render-crates.mjs and live fallback if the local atlas is unavailable. */
+export function renderCrate(id: CrateId) {
+  const s = setup(), rig = crateModel(id, true);
+  const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d')!;
+  const size = settings.quality === 'low' ? 640 : 720;
+  canvas.width = canvas.height = size;
+  const camera = new THREE.PerspectiveCamera(33, 1, .1, 15);
+  camera.position.set(0, 2.15, 4.1);
+  camera.lookAt(0, .73, 0);
+  return {
+    canvas, dispose: rig.dispose,
+    draw(ms: number) {
+      const wind = Math.min(1, ms / 510);
+      const pop = Math.max(0, Math.min(1, (ms - 510) / 440));
+      const release = 1 - (1 - pop) ** 3;
+      rig.pose(wind ** 2, pop);
+      rig.root.rotation.y = -.55 + wind * .35 + Math.sin(ms * .065) * wind ** 2 * .048 * (1 - release);
+      rig.root.rotation.z = Math.sin(ms * .052) * wind * .028 * (1 - release);
+      rig.root.position.y = .12 * wind - .29 * release + Math.sin(Math.PI * pop) * .075;
+      s.holder.add(rig.root);
+      try {
+        const pixels = size * s.r.getPixelRatio();
+        if (s.r.domElement.width !== pixels || s.r.domElement.height !== pixels) s.r.setSize(size, size, false);
+        s.r.render(s.scene, camera);
+        ctx.clearRect(0, 0, size, size);
+        ctx.drawImage(s.r.domElement, 0, 0, size, size);
+      } finally { s.holder.clear(); }
+    },
+  };
+}
+
+/** Decode just the selected crate. On slower devices the atlas keeps the lid, flash and
+ * sound in sync without compiling a shader or copying a WebGL buffer during the reveal. */
+export function loadOpening(id: CrateId) {
+  const image = new Image();
+  image.src = import.meta.env.BASE_URL + 'crates/' + id + '.webp';
+  image.decode().catch(() => {});
+  return image;
+}
+
+export function openingCrate(id: CrateId, image: HTMLImageElement | undefined) {
+  const {size, columns, rows, duration} = OPENING;
+  const cached = image?.complete && image.naturalWidth === columns*size && image.naturalHeight === rows*size;
+  const live = cached ? undefined : renderCrate(id);
+  const view = document.createElement('div');
+  view.className = 'crate-frame';
+  let animation: Animation | undefined;
+  if (live) view.append(live.canvas);
+  else if (image) {
+    const count = columns*rows;
+    image.style.width = columns*100 + '%';
+    image.style.height = rows*100 + '%';
+    view.append(image);
+    // Let the compositor advance the poses independently of thumbnail decoding.
+    animation = image.animate(Array.from({ length: count+1 }, (_,i) => {
+      const frame = Math.min(count-1, i);
+      return {
+        transform: `translate3d(${-(frame%columns)*100/columns}%,${-Math.floor(frame/columns)*100/rows}%,0)`,
+        easing: 'step-end',
+      };
+    }), { duration, fill: 'both' });
+  }
+  // Avoid starting expensive offscreen WebGL work during the one-second opening.
+  let release!: () => void;
+  opening = new Promise<void>(resolve => { release = resolve; });
+  return {
+    view,
+    dispose() {
+      release();
+      opening = undefined;
+      animation?.cancel();
+      live?.dispose();
+    },
+    draw(ms: number) { live?.draw(ms); },
+  };
 }

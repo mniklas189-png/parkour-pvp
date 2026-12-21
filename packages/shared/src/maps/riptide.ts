@@ -45,9 +45,9 @@ export const RIPTIDE: MapDef = {
     exposure:1, clouds:.6, cloudTint:'#f5fcff', envIntensity:.52, palette:{ sand:"#e9c68a" },
   },
   trial:{start:{p:[-33,1.5,-10],yaw:-90},gold:16,silver:23,bronze:35,checkpoints:[
-    {p:[-17,5.45,-12],s:[6,5,6]},{p:[-4,2.4,-12],s:[5,5,7]},{p:[0,1.5,0],s:[7,6,4]},
-    {p:[5,2.4,12],s:[5,5,7]},{p:[17,5.45,12],s:[6,5,6]},{p:[31,1.5,8],s:[5,5,6]},
-    {p:[26,4.2,-23],s:[5,5,5]},{p:[0,2,-23],s:[8,6,5]},
+    {p:[-17,5.45,-12],s:[6,5,6], cue: 'Climb the cabin roof'},{p:[-4,2.4,-12],s:[5,5,7], cue: 'Drop onto the deck'},{p:[0,1.5,0],s:[7,6,4], cue: 'Cross the wooden bridge'},
+    {p:[5,2.4,12],s:[5,5,7], cue: 'Board the second ship'},{p:[17,5.45,12],s:[6,5,6], cue: 'Climb the cabin roof'},{p:[31,1.5,8],s:[5,5,6], cue: 'Jump to the shore'},
+    {p:[26,4.2,-23],s:[5,5,5], cue: 'Climb the rock outcrop'},{p:[0,2,-23],s:[8,6,5], cue: 'Cross the sandbar'},
   ]},
   menuCam:[[32,14,26,0,4,1],[-32,10,26,1,3,0],[-32,14,-26,0,4,-1],[32,10,-26,-1,3,0]],
 };

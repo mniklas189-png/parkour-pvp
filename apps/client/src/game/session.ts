@@ -1,17 +1,20 @@
 import { chestField, dropField } from '../render/chests';
 import { stormWall } from '../render/worlds';
 import { runnerSilhouette } from '../render/runner';
-import { scenery, checkpointMarker } from '../render/scenery';
+import { scenery } from '../render/scenery';
+import { checkpointMarker } from '../render/gates';
 import * as THREE from 'three';
 import {
   World, PlayerMove, WeaponState, InputCmd, Snapshot, NetPlayer, RosterEntry, EvType, SimEvent, Shot,
   newPlayerMove, newWeaponState, copyPlayerMove, copyWeaponState, simulateCmd, eyeHeight, WEAPONS, WEAPON_IDS,
-  MoveState, MEV, BTN, DEG, clamp, lenXZ, MOVE, MAX_HEALTH, newTrace, MASK_SHOT, currentSpread, activeDef, HitZone, WeaponId,
-  nearbyLoot, LOOT_TIERS, knifeOnly, nextSlot, stormAt, bladeModel, inputFrozen, EMOTES, EMOTE_COOLDOWN, emoteCancelled,
+  MoveState, MEV, BTN, MAX_BOOST, DEG, clamp, lenXZ, MOVE, MAX_HEALTH, newTrace, MASK_SHOT, currentSpread, activeDef, HitZone, WeaponId,
+  nearbyLoot, dropTier, LOOT_TIERS, knifeOnly, nextSlot, stormAt, bladeModel, inputFrozen, EMOTES, EMOTE_COOLDOWN, emoteCancelled,
 } from '@vr/shared';
 import { Renderer } from '../engine/renderer';
 import { Input } from '../input/input';
-import { settings, keyLabel, IS_TOUCH } from '../engine/settings';
+import { settings, keyLabel, IS_TOUCH, haptic } from '../engine/settings';
+import { artDirection } from '../render/environment/direction';
+import { supplyAngles } from '../render/environment/supplies';
 import { buildMapMeshes } from '../render/mapMesh';
 import { createMaterialLib, MaterialLib } from '../render/materials';
 import { createSky } from '../render/sky';
@@ -22,7 +25,7 @@ import { ViewModel } from '../render/viewmodels';
 import { audio } from '../audio/audio';
 import { Transport } from '../net/transport';
 import type { Hud } from '../ui/hud';
-import { profile, recordMatch, recordTrial, trialPR, saveGhost, loadGhost } from './profile';
+import { profile, recordMatch, recordTrial, trialPR, saveGhost, loadGhost, GHOST_HZ, GHOST_LIMIT } from './profile';
 import { wallet, award, matchReward, equippedEmotes, owns, WHEEL_SIZE } from './shop';
 import { QUALITY_PRESETS } from '../engine/settings';
 
@@ -83,7 +86,14 @@ export interface MatchResult {
   accuracy: number; headshots: number; roster: RosterEntry[]; winnerName: string; teamScores: [number, number]; myTeam: number; credits?: number;
 }
 
+export interface TrialResult {
+  time: number; splits: number[]; previous?: { time: number; splits: number[] };
+  record: boolean; credits: number; peakSpeed: number; recoveries: number;
+}
+
 interface InterpSample { tick: number; p: NetPlayer }
+
+export interface ChestPickup { gold: boolean; kits: number; shield: number; uid?: number }
 
 export class GameSession {
   readonly world: World;
@@ -91,6 +101,7 @@ export class GameSession {
   private mapGroup: THREE.Group;
   private decor: THREE.Group;
   private checkpoint?: ReturnType<typeof checkpointMarker>;
+  private nextGate?: ReturnType<typeof checkpointMarker>;
   private sky: THREE.Mesh;
   readonly fx = new Effects();
   private players: PlayerViews;
@@ -143,7 +154,18 @@ export class GameSession {
   private stepDist = 0;
   private remoteStep = new Map<number, { d: number; x: number; z: number; state: number; vy: number }>();
   // trial
-  trialStart = -1; trialSplits: number[] = []; trialDone = -1; private ghostRec: number[] = []; private ghost: number[] | null = null;
+  trialStart = -1;
+  trialSplits: number[] = [];
+  trialDone = -1;
+  trialResult?: TrialResult;
+  private peakSpeed = 0;
+  private lastBoost = 0;
+  private get trialRun() { return this.t.cfg.mode === 'trial' ? this.t.sim?.players.get(this.t.localId)?.trial : undefined; }
+  private get trialTime() {
+    return this.trialDone >= 0 ? this.trialDone : this.trialStart >= 0 ? (this.latestTick - this.trialStart) * DT : -1;
+  }
+  private ghostRec: number[] = [];
+  private ghost: number[] | null = null;
   private ghostMesh: THREE.Mesh | null = null;
   // range
   private guide = true;
@@ -151,7 +173,7 @@ export class GameSession {
   private guideDoneAt = Infinity;
   private dmgWindow: { t: number; d: number }[] = [];
   inventoryOpen = false;
-  wantsInventory = false;
+  wantsInventory: boolean | ChestPickup = false;
   paused = false;
   ended = false;
   private time = 0;
@@ -161,23 +183,24 @@ export class GameSession {
   debug = false;
 
   constructor(private r: Renderer, private input: Input, private hud: Hud, readonly t: Transport) {
-    const map = t.map;
+    const map = { ...t.map, theme: artDirection(t.map) };
     this.world = t.sim?.world ?? new World(map.brushes, map.gravityScale);
     this.players = new PlayerViews(this.world);
-    this.mats = createMaterialLib(settings.quality, map.theme.palette, QUALITY_PRESETS[settings.quality].anisotropy);
-    const shadows = r.gl.shadowMap.enabled;
-    this.mapGroup = buildMapMeshes(map, this.world, this.mats, shadows);
-    this.decor = scenery(map);
+    this.mats = createMaterialLib(settings.quality, map, QUALITY_PRESETS[settings.quality].anisotropy);
+    // The renderer switches shadow maps live, including for parked vehicles.
+    this.mapGroup = buildMapMeshes(map, this.world, this.mats);
+    const supplies = supplyAngles(map, this.world);
+    this.decor = scenery(map, settings.quality === 'low', supplies);
     if (t.cfg.mode === 'royale') {
       this.updateDrops = dropField(this.decor,map.royale?.chests.length ?? 0);
-      if (map.royale) this.updateChests = chestField(this.decor, map.royale.chests);
+      if (map.royale) this.updateChests = chestField(this.decor, map, supplies);
       this.storm = stormWall();
       this.decor.add(this.storm);
     }
     r.scene.add(this.decor);
-    this.sky = createSky(map.theme);
+    this.sky = createSky(map.theme, settings.quality === 'low');
     r.scene.add(this.mapGroup, this.sky, this.fx.group, this.players.group);
-    r.applyTheme(map.theme);
+    r.applyTheme(map.theme, this.sky);
     this.vm = new ViewModel(r.camera);
     this.vm.attachTo(r.vmScene);
     this.vm.compact = IS_TOUCH;
@@ -201,7 +224,11 @@ export class GameSession {
     hud.clearChat();
     if (t.cfg.mode === 'trial') {
       this.checkpoint = checkpointMarker();
-      this.decor.add(this.checkpoint.box);
+      this.nextGate = checkpointMarker(true);
+      // Keep takeoff markings visible below the reticle, with the knife at the edge of the frame.
+      if (map.trial?.difficulty) r.vmCamera.setViewOffset(innerWidth, innerHeight, -innerWidth*.11, -innerHeight*.11, innerWidth, innerHeight);
+      this.decor.add(this.checkpoint.box, this.nextGate.box);
+      this.positionGates();
       this.ghost = loadGhost(map.id);
       this.ghostMesh = new THREE.Mesh(runnerSilhouette(), new THREE.MeshBasicMaterial({ color: '#50eaff', transparent: true, opacity: 0.38, depthWrite: false }));
       this.ghostMesh.visible = false;
@@ -228,7 +255,19 @@ export class GameSession {
     this.latest = s;
     if (s.loot && previous && s.you && s.phase === 'live') {
       const loot = s.loot, ws = s.you.ws;
-      const opened = loot.opened.some((id,i)=>id === this.t.localId && !previous.opened[i]);
+      let chest;
+      for (let i = 0; i < loot.opened.length; i++) {
+        if (!loot.opened[i] || previous.opened[i]) continue;
+        const spot = this.t.map.royale?.chests[i];
+        if (!spot) continue;
+        const { x, y, z, gold } = spot;
+        if (loot.opened[i] === this.t.localId) chest = spot;
+        else {
+          if (Math.hypot(x-this.mv.pos.x, y-this.mv.pos.y, z-this.mv.pos.z) > 24) continue;
+          audio.play3d('crate_unlock', x, y+.7, z, .6, 1, 3);
+        }
+        if (!settings.reduceMotion) this.fx.burst(x, y+.88, z, gold ? '#ffe073' : '#64ecff', gold ? 48 : 25);
+      }
       const gained: string[] = [];
       for (const slot of [0,1] as const) {
         const id = ws.slots[slot];
@@ -236,11 +275,18 @@ export class GameSession {
           gained.push(LOOT_TIERS[loot.tiers[slot]].name.toUpperCase()+' '+WEAPONS[id].name);
         }
       }
-      if (opened) this.wantsInventory = true;
       const kits = loot.kits-previous.kits;
       if (kits > 0) gained.push('+'+kits+(kits===1 ? ' MEDKIT' : ' MEDKITS'));
       if (loot.shield > previous.shield) gained.push('+'+(loot.shield-previous.shield)+' SHIELD');
-      if (gained.length) {
+      if (chest) {
+        const { x, y, z, gold } = chest;
+        const pack = loot.drops.find(d => d.owner === 0 && Math.hypot(d.pos.x-x, d.pos.y-y, d.pos.z-z) < .05);
+        const tier = pack ? dropTier(pack) : 0;
+        this.wantsInventory = { gold: !!gold, kits: Math.max(0, kits), shield: Math.max(0, loot.shield - previous.shield), uid: pack?.uid };
+        audio.play('crate_unlock', .78, gold ? .94 : 1.12);
+        audio.play(gold ? 'reveal_epic' : tier >= 2 ? 'reveal_rare' : 'emote_chime', gold ? .5 : .36, 1.13, 'ui');
+        haptic(gold ? 38 : 17);
+      } else if (gained.length) {
         this.hud.notice(gained.join('  ·  '));
         audio.play('cp', .8, 1.2, 'ui');
       } else if (previous.shield && !loot.shield && s.you.alive) {
@@ -263,6 +309,14 @@ export class GameSession {
     for (const id of [...this.interp.keys()]) if (!s.players.find((p) => p.id === id)) { this.interp.delete(id); this.shownAt.delete(id); }
     if (s.you) this.reconcile(s.you);
     for (const e of s.events) this.onEvent(e);
+    if (this.trialStart >= 0 && this.trialDone < 0) {
+      this.peakSpeed = Math.max(this.peakSpeed, lenXZ(this.mv.vel));
+      // One sample every three simulation ticks, independent of render rate and pause duration.
+      if ((s.tick - this.trialStart) % (MOVE.tickRate / GHOST_HZ) === 0 && this.trialTime < GHOST_LIMIT) {
+        const {x,y,z} = this.mv.pos;
+        this.ghostRec.push(+x.toFixed(2), +y.toFixed(2), +z.toFixed(2));
+      }
+    }
   }
 
   private reconcile(you: NonNullable<Snapshot['you']>) {
@@ -272,7 +326,7 @@ export class GameSession {
     if (!wasAlive) {
       // fresh spawn: hard reset
       copyPlayerMove(this.mv, you.mv); copyWeaponState(this.ws, you.ws);
-      this.viewYaw = you.mv.yaw; this.viewPitch = 0; this.pending.length = 0;
+      this.viewYaw = you.mv.yaw; this.viewPitch = this.t.map.trial?.difficulty ? -7 * DEG : 0; this.pending.length = 0;
       this.curPos.set(this.mv.pos.x, this.mv.pos.y, this.mv.pos.z); this.prevPos.copy(this.curPos); this.smooth.set(0, 0, 0);
       this.recoilP = this.recoilY = 0; this.clearPunch();
       this.hud.hideDeath();
@@ -283,7 +337,7 @@ export class GameSession {
     copyPlayerMove(this.mv, you.mv);
     copyWeaponState(this.ws, you.ws);
     const shots: Shot[] = [];
-    for (const cmd of this.pending) simulateCmd(this.world, this.mv, this.ws, cmd, this.seed, !!this.t.cfg.infiniteAmmo || this.t.cfg.mode === 'range', this.frozenNow(), shots);
+    for (const cmd of this.pending) simulateCmd(this.world, this.mv, this.ws, cmd, this.seed, !!this.t.cfg.infiniteAmmo || this.t.cfg.mode === 'range', this.frozenNow(), shots, this.trialRun?.boost);
     const ex = ox - this.mv.pos.x, ey = oy - this.mv.pos.y, ez = oz - this.mv.pos.z;
     const err = Math.hypot(ex, ey, ez);
     if (err > 0.0001) {
@@ -360,27 +414,7 @@ export class GameSession {
         if (e.id === me) audio.play('spawn', 0.6);
         break;
       case EvType.Trial:
-        if (e.id !== me) break;
-        if (e.kind === 'start') { this.trialStart = this.time; this.trialSplits = []; this.trialDone = -1; this.ghostRec = []; this.hud.trialEvent('start', 0, 0); }
-        else if (e.kind === 'cp') { this.trialSplits.push(e.time); audio.play('cp', 0.8, 1, 'ui'); this.hud.trialEvent('cp', e.index, e.time, trialPR(this.t.map.id)?.splits[e.index]); }
-        else if (e.kind === 'finish') {
-          this.trialSplits.push(e.time);
-          this.trialDone = e.time;
-          const prev = trialPR(this.t.map.id);
-          const isPR = !prev || e.time < prev.time;
-          if (isPR) { recordTrial(this.t.map.id, e.time, this.trialSplits); saveGhost(this.t.map.id, this.ghostRec); this.ghost = this.ghostRec.slice(); }
-          const got = award(isPR ? 90 : 30);
-          this.hud.notice(`+${got} CREDITS${isPR ? ' · NEW RECORD' : ''}`);
-          audio.play('kill', 1, 1.2, 'ui');
-          this.hud.trialEvent('finish', e.index, e.time, prev?.time, isPR);
-        } else if (e.kind === 'reset') {
-          this.viewYaw = this.mv.yaw; this.viewPitch = 0;
-          this.prevPos.copy(this.curPos);
-          this.smooth.set(0, 0, 0);
-          this.roll = this.dip = this.dipV = this.fovK = 0; this.rollT = 1;
-          this.eyeH = MOVE.standEye;
-          this.trialStart = -1; this.trialDone = -1; this.trialSplits = []; this.hud.trialEvent('reset', 0, 0);
-        }
+        if (e.id === me) this.onTrial(e);
         break;
       case EvType.Phase:
         if (e.phase === 'ended') this.finish(e.winner, e.winnerTeam);
@@ -640,6 +674,71 @@ export class GameSession {
     }
   }
 
+  private onTrial(e: Extract<SimEvent, { t: EvType.Trial }>) {
+    const id = this.t.map.id;
+    if (e.kind === 'reset' || e.kind === 'recover') {
+      this.lastBoost = 0;
+      this.stopLocalEmote();
+      this.closeWheel(false);
+      this.input.resetToggles();
+      this.viewYaw = this.mv.yaw; this.viewPitch = this.t.map.trial?.difficulty ? -7 * DEG : this.mv.pitch;
+      this.curPos.set(this.mv.pos.x, this.mv.pos.y, this.mv.pos.z);
+      this.prevPos.copy(this.curPos);
+      this.smooth.set(0, 0, 0);
+      this.roll = this.dip = this.dipV = this.fovK = this.recoilP = this.recoilY = 0;
+      this.rollT = 1; this.eyeH = eyeHeight(this.mv); this.clearPunch();
+      if (e.kind === 'recover') {
+        audio.play('emote_whoosh', .42, .86, 'ui');
+        this.hud.trial.recover(e.index, e.time);
+        return;
+      }
+    }
+    if (e.kind === 'reset' || e.kind === 'start') {
+      this.trialStart = e.kind === 'start' ? this.latestTick : -1;
+      this.trialDone = -1;
+      this.trialResult = undefined;
+      this.trialSplits = []; this.ghostRec = []; this.peakSpeed = 0;
+      this.hud.trial.reset();
+      return;
+    }
+    this.trialSplits.push(e.time);
+    const previous = trialPR(id);
+    const boost = this.trialRun?.boost ?? 0;
+    if (e.kind === 'cp') {
+      this.hud.trial.split(e.index, e.time, previous?.splits?.[e.index], boost);
+      audio.play('cp', .62, 1 + .07 * (boost || e.index % 5), 'ui');
+      if (boost) audio.play('emote_whoosh', .26, 1.15, 'ui');
+      if (boost === MAX_BOOST && this.lastBoost < MAX_BOOST) audio.play('emote_chime', .36, 1.2, 'ui');
+      if (!settings.reduceMotion) {
+        const {x,y,z} = this.mv.pos;
+        this.fx.burst(x - Math.sin(this.mv.yaw)*1.7, y+.7, z - Math.cos(this.mv.yaw)*1.7, boost ? '#59f5ff' : '#ffae4d', 16, 1.4);
+      }
+      this.lastBoost = boost;
+      haptic(boost === MAX_BOOST ? 18 : 10);
+      return;
+    }
+    if (this.trialResult) return;
+    this.trialDone = e.time;
+    const record = !previous || e.time < previous.time;
+    if (record) {
+      recordTrial(id, e.time, this.trialSplits);
+      this.ghost = e.time <= GHOST_LIMIT ? this.ghostRec : null;
+      if (this.ghost) saveGhost(id, this.ghost);
+    }
+    this.trialResult = {
+      time: e.time, splits: this.trialSplits.slice(), previous, record, credits: award(record ? 90 : 30),
+      peakSpeed: this.peakSpeed, recoveries: this.trialRun?.recoveries ?? 0,
+    };
+    audio.play(record ? 'reveal_epic' : 'reveal_rare', .63, 1.1, 'ui');
+    haptic(42);
+  }
+
+  private positionGates() {
+    const gates = this.t.map.trial!.checkpoints, i = this.trialSplits.length;
+    this.checkpoint!.place(gates[i], i === gates.length - 1, settings.reduceMotion ? 0 : this.time);
+    this.nextGate!.place(gates[i+1], i === gates.length - 2, 0);
+  }
+
   // ---------------------------------------------------------------- per-frame
   frame(dt: number) {
     if (this.paused && this.t.kind === 'local') {
@@ -683,7 +782,11 @@ export class GameSession {
     // fixed-step simulation
     this.acc += dt;
     if (this.acc > 0.25) this.acc = 0.25;
-    while (this.acc >= DT) { this.acc -= DT; this.tick(); }
+    while (this.acc >= DT) {
+      this.acc -= DT;
+      if (this.trialDone < 0) this.tick();
+      if (this.trialDone >= 0) { this.acc = 0; break; }
+    }
     const alpha = this.acc / DT;
     this.clockTick += dt * MOVE.tickRate;
     this.t.update(dt);
@@ -709,14 +812,16 @@ export class GameSession {
     if (!this.paused && !this.ended) this.updateAudio(dt);
     this.updateHud(dt);
     if (this.ghostMesh && this.ghost && this.trialStart >= 0 && this.trialDone < 0) {
-      const t = (this.time - this.trialStart) * 20;
+      const t = this.trialTime * GHOST_HZ;
       const i = Math.floor(t) * 3;
       if (i + 5 < this.ghost.length) {
         const f = t - Math.floor(t);
-        this.ghostMesh.visible = true;
         const dx = this.ghost[i+3] - this.ghost[i], dz = this.ghost[i+5] - this.ghost[i+2];
+        const dy = this.ghost[i+4] - this.ghost[i+1];
         if (Math.hypot(dx, dz) > .01) this.ghostMesh.rotation.y = Math.atan2(-dx, -dz);
-        this.ghostMesh.position.set(this.ghost[i] + (this.ghost[i + 3] - this.ghost[i]) * f, this.ghost[i + 1] + (this.ghost[i + 4] - this.ghost[i + 1]) * f, this.ghost[i + 2] + (this.ghost[i + 5] - this.ghost[i + 2]) * f);
+        this.ghostMesh.position.set(this.ghost[i] + dx*f, this.ghost[i+1] + dy*f, this.ghost[i+2] + dz*f);
+        // Hide the path across recoveries and keep a tied ghost out of the player's face.
+        this.ghostMesh.visible = Math.hypot(dx,dy,dz) < 2.5 && this.ghostMesh.position.distanceTo(this.renderPos) > 1.1;
       } else this.ghostMesh.visible = false;
     } else if (this.ghostMesh) this.ghostMesh.visible = false;
   }
@@ -827,7 +932,7 @@ export class GameSession {
     if (this.alive && !this.ended) {
       const shots: Shot[] = [];
       const prevState = this.mv.state, prevSlot = this.ws.active, prevReload = this.ws.reload, prevMag = this.ws.mags[prevSlot];
-      simulateCmd(this.world, this.mv, this.ws, cmd, this.seed, !!this.t.cfg.infiniteAmmo || this.t.cfg.mode === 'range', this.frozenNow(), shots);
+      simulateCmd(this.world, this.mv, this.ws, cmd, this.seed, !!this.t.cfg.infiniteAmmo || this.t.cfg.mode === 'range', this.frozenNow(), shots, this.trialRun?.boost);
       if (prevSlot !== this.ws.active) audio.play('switch', .7);
       else {
         const shellFed = activeDef(this.ws).perShell !== undefined;
@@ -838,7 +943,6 @@ export class GameSession {
       for (const s of shots) this.onLocalShot(s);
       this.pending.push(cmd);
       if (this.pending.length > 120) this.pending.shift();
-      if (this.trialStart >= 0 && this.trialDone < 0 && this.seq % 3 === 0) this.ghostRec.push(+this.mv.pos.x.toFixed(2), +this.mv.pos.y.toFixed(2), +this.mv.pos.z.toFixed(2));
     }
     this.curPos.set(this.mv.pos.x, this.mv.pos.y, this.mv.pos.z);
     this.t.sendInput(cmd);
@@ -1160,28 +1264,22 @@ export class GameSession {
       speed: lenXZ(this.mv.vel), state: this.mv.state,
       timeLeft: s?.timeLeft ?? 0, teamScores: s?.teamScores ?? [0, 0], phase: s?.phase ?? 'live',
       ping: this.t.ping, fps: 0, drawCalls: this.r.info.calls, tris: this.r.info.tris, scale: this.r.info.scale,
-      trialTime: this.trialDone >= 0 ? this.trialDone : this.trialStart >= 0 ? this.time - this.trialStart : -1,
-      trialCp: this.trialSplits.length, trialTotal: this.t.map.trial?.checkpoints.length ?? 0,
       dps: this.dmgWindow.reduce((a, b) => a + b.d, 0) / 3,
       debug: this.debug ? `state ${['GROUND', 'AIR', 'SLIDE', 'WALLRUN', 'MANTLE'][this.mv.state]} | v ${lenXZ(this.mv.vel).toFixed(1)} m/s | y ${this.mv.pos.y.toFixed(2)} | pending ${this.pending.length} | tick ${this.latestTick} | mouse ${this.input.mouseMode.toUpperCase()} ev ${this.input.stats.events} min|d| ${Number.isFinite(this.input.stats.minAbs) ? this.input.stats.minAbs : '-'} zero ${this.input.stats.zero}` : '',
       loot: s?.loot, weaponSlots: this.ws.slots, active: this.ws.active, emoting: !!this.localEmote,
       wallrun: this.mv.state === MoveState.WallRun ? 1 - this.mv.wallTime / MOVE.wallRunMaxTime : -1,
       airJumps: this.mv.airJumps,
     }, this.r.camera);
-    // trial checkpoint markers are projected by the hud
     if (this.t.map.trial && this.t.cfg.mode === 'trial') {
-      const cp = this.t.map.trial.checkpoints[this.trialSplits.length];
-      if (this.checkpoint) {
-        const {box, tint} = this.checkpoint;
-        box.visible = !!cp && this.trialDone < 0;
-        if (box.visible) {
-          box.position.set(...cp.p);
-          box.scale.set(...cp.s);
-          tint.material.color.set(this.trialSplits.length + 1 === this.t.map.trial.checkpoints.length ? '#55ffbc' : '#ff7017');
-        }
-      }
-      if (cp && this.trialDone < 0) { v2.set(cp.p[0], cp.p[1] + cp.s[1] / 2, cp.p[2]); this.hud.waypoint(v2, this.r.camera, this.trialSplits.length === this.t.map.trial.checkpoints.length - 1 ? 'FINISH' : `CP ${this.trialSplits.length + 1}`, v2.distanceTo(this.r.camera.position)); }
-      else this.hud.waypoint(null, this.r.camera, '', 0);
+      const gates = this.t.map.trial.checkpoints, index = this.trialSplits.length, cp = gates[index];
+      this.positionGates();
+      this.hud.trial.update(this.trialTime, index, this.trialRun?.boost ?? 0, this.input.device);
+      if (cp) {
+        v2.set(...cp.p);
+        const dist = v2.distanceTo(this.renderPos);
+        v2.y += cp.s[1] + .55;
+        this.hud.waypoint(v2, this.r.camera, index === gates.length - 1 ? 'FINISH' : 'GATE ' + (index+1), dist);
+      } else this.hud.waypoint(null, this.r.camera, '', 0);
     }
   }
 
@@ -1238,6 +1336,7 @@ export class GameSession {
     this.input.enabled = false;
     audio.stopLoops();
     this.players.clear();
+    this.players.fx.dispose();
     this.r.scene.remove(this.mapGroup, this.players.group);
     // Session-local resources. Leave shared GLB geometry and finish caches alive.
     for (const obj of [this.sky, this.fx.group, this.decor, this.ghostMesh]) {
@@ -1254,6 +1353,7 @@ export class GameSession {
         }
       });
     }
+    if (this.t.map.trial?.difficulty) this.r.vmCamera.clearViewOffset();
     this.vm.detach(this.r.vmScene);
     this.mapGroup.children.forEach(o => (o as THREE.Mesh).geometry?.dispose());
     this.mats.dispose();
@@ -1267,7 +1367,6 @@ function lerpAngle(a: number, b: number, t: number) {
   while (d < -Math.PI) d += Math.PI * 2;
   return a + d * t;
 }
-function haptic(ms: number) { if (settings.haptics && IS_TOUCH && navigator.vibrate) try { navigator.vibrate(ms); } catch { /* */ } }
 function wrap(a: number) { while (a > Math.PI) a -= Math.PI * 2; while (a < -Math.PI) a += Math.PI * 2; return a; }
 function easeInOut(t: number) { return t * t * (3 - 2 * t); }
 export { WEAPON_IDS };

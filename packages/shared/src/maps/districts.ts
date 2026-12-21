@@ -62,9 +62,9 @@ const fort: Template = (P) => ({
     ...tower(26, 26, 8, 8, 7, P.wall2, { windows: P.windows, roof: P.roof }),
     ...tower(0, 0, 16, 14, 9, P.wall, { parapet: 0, windows: P.windows, roof: P.roof }), ...rails(P, 0, 9.1, 0, 16, 14, 'nwe'),
     ramp(0, 0, -14, 6, 9, 14, 0, P.deck),
-    crate(14, 0, -14, 2), crate(-16, 0, 14, 2), crate(18, 0, 12, 1.6), crate(-18, 0, -16, 1.6),
+    crate(-23.8, 0, -4, 1.25), crate(23.8, 0, 1, 1.25), crate(6, 0, 23.8, 1.1), crate(-5, 0, 23.8, 1.1),
   ],
-  chests: [[-20, 0, 0], [20, 0, -4], [0, 0, 20]], gold: [[0, 9.1, 0]],
+  chests: [[-23.8, 0, -2.35], [23.8, 0, -1], [4.25, 0, 23.8]], gold: [[0, 9.1, 0]],
 });
 
 const depot: Template = (P) => {
@@ -75,8 +75,8 @@ const depot: Template = (P) => {
     if ((i * 3 + j * 5) % 4 === 1) b.push(...container(x, 2.6, z, yaw, P.containers[(i + j + 1) % P.containers.length]));
   }
   b.push(box(-23, 0, 0, 2, 9, 2, P.accent), box(23, 0, 0, 2, 9, 2, P.accent), box(0, 9, 0, 50, .8, 5, P.deck),
-    ramp(-31, 0, 0, 5, 9.8, 12, 90, P.deck), ramp(31, 0, 0, 5, 9.8, 12, -90, P.deck), crate(-12, 0, 5, 1.6), crate(12, 0, -5, 1.6));
-  return { b, chests: [[-4, 0, 6], [6, 0, -3], [0, 0, -31]], gold: [[0, 9.8, 0]] };
+    ramp(-31, 0, 0, 5, 9.8, 12, 90, P.deck), ramp(31, 0, 0, 5, 9.8, 12, -90, P.deck), crate(-10, 0, 6, 1.15), crate(10, 0, -6, 1.15));
+  return { b, chests: [[-8.3, 0, 6], [8.3, 0, -6], [-7, 0, -27.8]], gold: [[0, 9.8, 0]] };
 };
 
 const terrace: Template = (P) => ({
@@ -85,9 +85,9 @@ const terrace: Template = (P) => ({
     ramp(0, 0, -30, 8, 3, 14, 0, P.rock), ramp(0, 3, -19, 6, 3, 6, 0, P.rock), ramp(0, 6, -12, 6, 3, 6, 0, P.rock),
     ramp(30, 0, 0, 8, 3, 14, -90, P.rock), ramp(-30, 0, 0, 8, 3, 14, 90, P.rock),
     ...tower(0, 0, 10, 10, 5, P.wall, { y: 9, windows: P.windows, roof: P.roof }),
-    ...pad(-30, 0, 30, 19, [6, -6]), crate(18, 3, -10, 2), crate(-18, 3, 12, 2),
+    ...pad(-30, 0, 30, 19, [6, -6]), crate(17.5, 3, -10, 1.3), crate(-17.5, 3, 12, 1.3),
   ],
-  chests: [[20, 3, 6], [-20, 3, -6], [24, 0, -30]], gold: [[-7.2, 9, 0]],
+  chests: [[17.5, 3, -8.1], [-17.5, 3, 10.1], [14, 0, -24.8]], gold: [[-7.2, 9, 0]],
 });
 
 const span: Template = (P) => ({
@@ -96,9 +96,9 @@ const span: Template = (P) => ({
     ...tower(20, 0, 10, 10, 12, P.wall2, { parapet: 0, windows: P.windows, roof: P.roof }),
     box(0, 11.2, 0, 30, .8, 5, P.deck),
     ramp(33, 0, 0, 6, 12, 16, -90, P.deck), ramp(-33, 0, 0, 6, 12, 16, 90, P.deck),
-    ...pad(0, 0, -24, 18, [0, 7]), ...pad(0, 0, 24, 18, [0, -7]), crate(-8, 0, 10, 2), crate(9, 0, -9, 2),
+    ...pad(0, 0, -24, 18, [0, 7]), ...pad(0, 0, 24, 18, [0, -7]), crate(-17, 0, 6.7, 1.35), crate(17, 0, -6.7, 1.35),
   ],
-  chests: [[20, 12.1, 0], [0, 0, 0], [-20, 0, 24]], gold: [[0, 12, 0]],
+  chests: [[21, 12.1, 2], [18.8, 0, -6.7], [-18.8, 0, 6.7]], gold: [[0, 12, 0]],
 });
 
 const ruins: Template = (P) => ({
@@ -110,9 +110,9 @@ const ruins: Template = (P) => ({
     ...wall('x', 0, 30, 0, 0, 3.5, .7, P.wall2, [{ at: 14, w: 5 }]),
     ...wall('z', -24, 0, 30, 0, 4, .7, P.wall2, [{ at: -10, w: 4 }]),
     ...[[14, 14], [22, 14], [14, 24], [22, 24]].map(([x, z]) => box(x, 0, z, 1.4, 6, 1.4, P.trim)),
-    box(15, 0, -14, 4, 1.4, 1.2, P.wall), crate(-20, 0, -4, 1.6), crate(-5, 0, 18, 1.6), crate(10, 0, 20, 2),
+    box(15, 0, -14, 4, 1.4, 1.2, P.wall), crate(-28, 0, 1, 1.1), crate(16, 0, -16, 1.15), crate(12, 0, 14, 1.25),
   ],
-  chests: [[-24, 0, 6], [20, 0, -8], [8, 0, 8]], gold: [[-15, 0, 12]],
+  chests: [[-28, 0, -.7], [14.2, 0, -16], [14, 0, 16.3]], gold: [[-2, 0, 17]],
 });
 
 const outpost: Template = (P) => ({
@@ -121,9 +121,9 @@ const outpost: Template = (P) => ({
     ...tower(14, -4, 10, 12, 11, P.wall2, { parapet: 0, windows: P.windows, roof: P.roof }), ...rails(P, 14, 11.1, -4, 10, 12, 'nsw'),
     ...tower(0, 18, 16, 8, 5, P.wall, { parapet: 0, windows: P.windows, roof: P.roof }), ...rails(P, 0, 5.1, 18, 16, 8, 'swe'),
     ramp(-14, 0, -20, 5, 7, 10, 0, P.deck), ramp(26, 0, -4, 5, 11, 14, -90, P.deck), ramp(0, 0, 26, 5, 5, 8, 180, P.deck),
-    ...waterTank(16, 11.1, -8), ...pad(-30, 0, 4, 20, [7, 0]), crate(2, 0, -10, 2), crate(-4, 0, 2, 1.6),
+    ...waterTank(16, 11.1, -8), ...pad(-30, 0, 4, 20, [7, 0]), crate(7, 0, -6, 1.35), crate(-6.3, 0, -6, 1.05),
   ],
-  chests: [[0, 0, -4], [-14, 7.1, -10], [0, 5.1, 18]], gold: [[12, 11.1, 0]],
+  chests: [[7, 0, -4.25], [-16, 7.1, -9], [4, 5.1, 18]], gold: [[12, 11.1, 0]],
 });
 
 
@@ -138,9 +138,9 @@ const plaza: Template = (P) => ({
     ...tower(-20, 20, 14, 14, 9, P.wall2, { windows: P.windows, roof: P.roof }), ...pad(-8, 0, 20, 18, [-5, 0]),
     box(0, 0, 0, 11, .8, 11, P.trim), box(0, .8, 0, 2.6, 6, 2.6, P.accent), box(0, 6.8, 0, 4, .6, 4, P.trim),
     box(-6, 0, -30, 5, 1.2, 2, P.deck), box(7, 0, 30, 5, 1.2, 2, P.deck), box(30, 0, 4, 2, 1.2, 5, P.deck), box(-30, 0, -5, 2, 1.2, 5, P.deck),
-    crate(10, 0, -8, 1.8), crate(-11, 0, 9, 1.8), crate(-9, 0, -12, 1.4), crate(12, 0, 11, 1.4),
+    crate(4, 0, -7, 1.1), crate(-4, 0, 7, 1.1), crate(-11, 0, -14, 1.3), crate(11, 0, 14, 1.3),
   ],
-  chests: [[0, 0, -9], [9, 0, 6], [-20, 6.1, -20]], gold: [[20, 9.1, -20]],
+  chests: [[2.3, 0, -7], [11, 0, 15.8], [-22, 6.1, -19]], gold: [[20, 9.1, -20]],
 });
 
 /** Rock pillars that climb in steps to a high bridge, with jump pads for a quick way up. */
@@ -153,8 +153,8 @@ const pylons: Template = (P) => {
     box(-18, 0, 16, 4, 14, 4, P.accent), box(-18, 14, 16, 6, .5, 6, P.trim),
     ...pad(-24, 0, 16, 22, [5, 0]), ...pad(-4, 0, 4, 20, [12, -12]),
     box(-8, 0, 14, 6, 2, 4, P.rock, BF.NO_WALLRUN), box(2, 0, 22, 4, 1.4, 8, P.rock, BF.NO_WALLRUN, 45),
-    crate(28, 0, 0, 2), crate(-28, 0, 0, 1.8), crate(0, 0, -30, 1.6));
-  return { b, chests: [[-15, 4.4, -16], [-2, 0, 14], [26, 0, 4]], gold: [[14, 11.1, 16], [-18, 14.5, 16]] };
+    crate(20.7, 0, 15, 1.3), crate(-18, 0, 6.5, 1.2));
+  return { b, chests: [[-15, 4.4, -16], [-18, 0, 8.3], [20.7, 0, 16.8]], gold: [[14, 11.1, 16], [-18, 14.5, 16]] };
 };
 
 export const TEMPLATES = { fort, depot, terrace, span, ruins, outpost, plaza, pylons } satisfies Record<string, Template>;
@@ -212,13 +212,13 @@ export interface DistrictOpts {
   half: number;
   /** Half the width of the hand-built core, which gets no districts or scattered cover. */
   core: number;
-  /** Rocks and crate stacks to scatter between the districts. */
+  /** Natural cover between districts. Supply crates belong to authored sites. */
   scatter: number;
 }
 
 /**
  * Place the districts, spawns evenly spaced around the arena edge facing the middle, and scattered
- * rock and crate cover in the gaps. Cells with a null plan stay open ground.
+ * rocky cover in the gaps. Cells with a null plan stay open ground.
  */
 export function buildDistricts(palette: Palette, cells: [number, number][], plan: (RingPlan | null)[], seed: number, opts: DistrictOpts): Ring {
   const { half, core, scatter } = opts;
@@ -276,8 +276,10 @@ export function buildDistricts(palette: Palette, cells: [number, number][], plan
       const w = 2.5 + rand() * 4, h = 1.3 + rand() * 2.6, d = 2.5 + rand() * 4;
       out.brushes.push(box(x, 0, z, w, h, d, palette.rock, BF.NO_WALLRUN, Math.floor(rand() * 4) * 45));
     } else {
-      const size = 1.8 + rand();
-      out.brushes.push(crate(x, 0, z, size), crate(x + size / 2 + .7, 0, z + .4, 1.4), crate(x, size, z, 1.2));
+      // Use one low boulder here. One RNG draw keeps the stream aligned
+      // with the former scattered stacks at equivalent free sites.
+      const size = 1.9 + rand() * .85;
+      out.brushes.push(box(x, 0, z, size + .65, size * .72, size, palette.rock, BF.NO_WALLRUN));
     }
   }
   return out;

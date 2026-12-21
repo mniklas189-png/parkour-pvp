@@ -32,10 +32,15 @@ export class TouchControls {
   private btnEls = new Map<string, HTMLElement>();
   private held = new Map<number, number>(); // touch id -> button bits
   private editing = false;
+  private track = false;
   onInventory: () => void = () => {};
   private bag = h('button', { class:'t-bag', onclick:()=>this.onInventory(), 'aria-label':'Inventory' },'BAG');
   onPause: () => void = () => {};
   onBoard: (show: boolean) => void = () => {};
+  private board = h('button', {
+    onpointerdown: () => this.onBoard(true), onpointerup: () => this.onBoard(false),
+    onpointercancel: () => this.onBoard(false), 'aria-label': 'Scoreboard',
+  }, 'TAB');
   onChat: () => void = () => {};
   onCamera: () => void = () => {};
   onInspect: () => void = () => {};
@@ -51,7 +56,7 @@ export class TouchControls {
     const zoneR = h('div', { class: 't-zone', style: 'right:0;width:58%' });
     const top = h('div', { class: 't-top' }, this.bag,
       h('button', { onclick: () => this.onPause(), 'aria-label': 'Pause' }, 'II'),
-      h('button', { onpointerdown: () => this.onBoard(true), onpointerup: () => this.onBoard(false), onpointercancel: () => this.onBoard(false), 'aria-label': 'Scoreboard' }, 'TAB'),
+      this.board,
       h('button', { onclick: () => this.onCamera(), 'aria-label': 'Switch camera' }, 'CAM'),
       h('button', { onclick: () => this.onInspect(), 'aria-label': 'Inspect' }, 'VIEW'),
       h('button', { onclick: () => this.onEmote(), 'aria-label': 'Emotes' }, 'EMO'),
@@ -90,13 +95,22 @@ export class TouchControls {
     this.applyGyro();
   }
 
-  setModeButtons(mode: string) {
+  setModeButtons(mode: string, track = false) {
+    this.track = track;
     this.bag.hidden = mode !== 'royale';
     const action = this.btnEls.get('use')!;
     action.style.display = mode === 'range' || mode === 'trial' || mode === 'royale' ? '' : 'none';
     action.textContent = mode === 'range' ? 'GUIDE' : mode === 'royale' ? 'OPEN' : 'RESET';
     action.setAttribute('aria-label',action.textContent.toLowerCase());
-    this.btnEls.get('heal')!.style.display = mode === 'royale' ? '' : 'none';
+    const heal = this.btnEls.get('heal')!;
+    heal.style.display = mode === 'royale' || mode === 'trial' ? '' : 'none';
+    heal.textContent = mode === 'trial' ? 'GATE' : 'HEAL';
+    heal.setAttribute('aria-label', heal.textContent.toLowerCase());
+    this.root.classList.toggle('racing', mode === 'trial');
+    this.board.textContent = mode === 'trial' ? 'SPLITS' : 'TAB';
+    this.board.setAttribute('aria-label', mode === 'trial' ? 'Splits' : 'Scoreboard');
+    for (const id of ['fire','fire2','reload','swap','ads']) this.btnEls.get(id)!.style.display = track ? 'none' : '';
+    this.layout();
   }
 
   private layout() {
@@ -106,7 +120,11 @@ export class TouchControls {
       const s = d.size * settings.touchScale * Math.min(1.2, Math.max(0.75, Math.min(W, H) / 420));
       el.style.width = el.style.height = `${s}px`;
       el.style.margin = `${-s / 2}px 0 0 ${-s / 2}px`;
-      el.style.left = `${d.x * W}px`; el.style.top = `${d.y * H}px`;
+      // Use the empty hotbar space on speed courses. Never move a player's custom controls.
+      const shortcut = this.track && !settings.touchLayout[d.id] && (d.id === 'heal' || d.id === 'use');
+      const offset = (d.id === 'heal' ? -1 : 1) * (s / 2 + 9);
+      el.style.left = (shortcut ? W / 2 + offset : d.x * W) + 'px';
+      el.style.top = (shortcut ? H * .88 : d.y * H) + 'px';
       el.style.opacity = String(settings.touchOpacity + 0.25);
     }
     this.stick.style.opacity = '';

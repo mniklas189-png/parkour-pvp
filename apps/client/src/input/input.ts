@@ -32,6 +32,7 @@ export class Input {
   private mouseTapped = 0;
   pad = { moveX: 0, moveY: 0, lookX: 0, lookY: 0, buttons: 0, connected: false, active: false };
   private padIndex = -1;
+  private ignoredPad = 0;
   /** UI-level one-shot actions (pause, scoreboard...) */
   onAction: (a: UiAction) => void = () => {};
   onWheelMove?: (dx: number, dy: number) => boolean;
@@ -167,6 +168,9 @@ export class Input {
     if (down && e.code === 'KeyP') this.onAction('pause');
   }
 
+  /** Menu confirm, back and down overlap jump, slide and gate recovery. */
+  releaseMenuButtons() { this.ignoredPad = BTN.JUMP | BTN.CROUCH | BTN.HEAL; }
+
   private pollPad() {
     const pads = navigator.getGamepads?.() ?? [];
     let gp: Gamepad | null = null;
@@ -175,7 +179,7 @@ export class Input {
     if (!gp) for (const p of pads) if (p && p.connected && p.mapping === 'standard') { gp = p; break; }
     const P = this.pad;
     P.connected = !!gp;
-    if (!gp) { P.buttons = 0; P.moveX = P.moveY = P.lookX = P.lookY = 0; P.active = false; return; }
+    if (!gp) { this.ignoredPad = P.buttons = 0; P.moveX = P.moveY = P.lookX = P.lookY = 0; P.active = false; return; }
     const dz = settings.padDeadzone;
     // radial deadzone (prevents drift on one axis leaking through)
     const stick = (x: number, y: number): [number, number] => {
@@ -197,6 +201,8 @@ export class Input {
     if (b(3)) btn |= BTN.SWAP;
     if (b(11)) btn |= BTN.USE;
     if (b(13)) btn |= BTN.HEAL;
+    this.ignoredPad &= btn;
+    btn &= ~this.ignoredPad;
     // The pad only takes over after deliberate input: a button, or a stick pushed well past the deadzone.
     const deliberate = b(14) || b(4) || b(15) || b(12) || b(8) || b(9) || btn !== 0 || Math.hypot(mx, my) > 0.45 || Math.hypot(lx, ly) > 0.45;
     if (deliberate && !P.active) { P.active = true; this.padIndex = gp.index; }
