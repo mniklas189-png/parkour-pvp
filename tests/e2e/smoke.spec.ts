@@ -39,10 +39,51 @@ test('lobby follows equipped gear and restores the chosen portrait, background a
   await page.getByRole('button', { name: /Sidearm ·/i }).click();
   await page.reload();
   await expect(page.locator('.identity img')).toHaveAttribute('src', /phantom\.webp$/);
-  await expect(page.locator('.lobby')).toHaveCSS('background-image', /urban\.webp/);
+  await expect(page.locator('.lobby .wallpaper img')).toHaveAttribute('src', /urban\.webp/);
   expect(await frame() !== arctic).toBe(true);
   await page.locator('.identity').click();
   await expect(page.getByRole('button', { name: /Sidearm ·/i })).toHaveAttribute('aria-pressed', 'true');
+  expect(errors).toEqual([]);
+});
+
+test('shop scrolls at the viewport edge and sells animated wallpapers', async ({ page }) => {
+  const errors = await boot(page);
+  await page.getByRole('button', { name: 'Shop', exact: true }).click();
+  const rail = page.locator('.store-rail');
+  await expect(rail).toBeVisible();
+  const { width } = page.viewportSize()!;
+  const bounds = (await rail.boundingBox())!;
+  const y = bounds.y + bounds.height / 2;
+  for (const x of [width - 1, 0, width - 1]) {
+    await page.mouse.move(x, y);
+    await expect.poll(() => rail.evaluate((el, right) => {
+      const remaining = right ? el.scrollWidth - el.clientWidth - el.scrollLeft : el.scrollLeft;
+      return !el.classList.contains('gliding') && remaining < 2;
+    }, x > 0), { timeout: 12000 }).toBe(true);
+  }
+  await expect(page.locator('[data-tab=catalog]')).toHaveClass(/on/);
+  await page.locator('[data-id=catalog]').click();
+  await page.getByRole('button', { name: 'Wallpapers', exact: true }).click();
+  await expect(page.locator('.wallpaper-list .wcard')).toHaveCount(6);
+  await page.locator('[data-id=riptide]').click();
+  const preview = page.locator('.wpreview .wallpaper canvas');
+  const firstFrame = await preview.evaluate(el => (el as HTMLCanvasElement).toDataURL());
+  await expect.poll(() => preview.evaluate((el, first) =>
+    (el as HTMLCanvasElement).toDataURL() !== first, firstFrame)).toBe(true);
+  await expect(page.locator('[data-id=goto-crate]')).toContainText('SUPPLY CRATE');
+  const buy = page.locator('[data-id=buy]');
+  await expect(buy).toContainText('500 CR');
+  await buy.click();
+  await expect(buy).toContainText('Confirm');
+  await buy.click();
+  await expect(page.locator('[data-id=riptide]')).toContainText('EQUIPPED');
+  expect(await page.evaluate(() => (window as any).__vrShop.wallet.credits)).toBe(1000);
+  await page.reload();
+  await expect(page.locator('.lobby .wallpaper img')).toHaveAttribute('src', /riptide\.webp$/);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.reload();
+  await expect(page.locator('.lobby .wallpaper img')).toBeVisible();
+  await expect(page.locator('.wallpaper canvas')).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 

@@ -15,7 +15,10 @@ export interface CatalogItem {
   rarity: Rarity;
   /** Listed price. Crate exclusives keep a nominal value but are never sold. */
   price: number;
+  /** Exclusive to crates, starting at this tier. */
   crate?: CrateId;
+  /** Also sold in the catalog, with drops starting at this tier. */
+  dropTier?: CrateId;
 }
 
 export const RARITIES: Rarity[] = ['common', 'rare', 'epic', 'legendary'];
@@ -39,16 +42,16 @@ export const PROFILE_ART: Record<ArtKind, CatalogItem[]> = {
   background: [
     { kind: 'background', id: 'afterglow', name: 'Blue Hour', price: 0, rarity: 'common' },
     { kind: 'background', id: 'urban', name: 'Meridian', price: 0, rarity: 'common' },
-    { kind: 'background', id: 'riptide', name: 'Riptide', price: 500, rarity: 'rare', crate: 'supply' },
-    { kind: 'background', id: 'solstice', name: 'Solstice', price: 500, rarity: 'rare', crate: 'supply' },
-    { kind: 'background', id: 'sundial', name: 'Sundial', price: 900, rarity: 'epic', crate: 'prime' },
-    { kind: 'background', id: 'orbit', name: 'Event Horizon', price: 1500, rarity: 'legendary', crate: 'apex' },
+    { kind: 'background', id: 'riptide', name: 'Riptide', price: 500, rarity: 'rare', dropTier: 'supply' },
+    { kind: 'background', id: 'solstice', name: 'Solstice', price: 500, rarity: 'rare', dropTier: 'supply' },
+    { kind: 'background', id: 'sundial', name: 'Sundial', price: 900, rarity: 'epic', dropTier: 'prime' },
+    { kind: 'background', id: 'orbit', name: 'Event Horizon', price: 1500, rarity: 'legendary', dropTier: 'apex' },
   ],
 };
 
 /** Every item that costs something or comes from a crate. Starter items are not listed. */
 export const CATALOG: CatalogItem[] = [
-  ...Object.values(PROFILE_ART).flat().filter(i => i.crate),
+  ...Object.values(PROFILE_ART).flat().filter(i => i.price > 0),
   ...(Object.keys(WEAPON_PRICES) as WeaponId[]).map((id): CatalogItem =>
     ({ kind: 'weapon', id, name: WEAPONS[id].name, rarity: weaponRarity(id), price: WEAPON_PRICES[id]! })),
   ...FINISHES.filter(f => f.price > 0 || f.crate).map((f): CatalogItem =>
@@ -75,19 +78,19 @@ export interface CrateDef {
   blurb: string;
   /** Relative odds for each rarity. */
   odds: Record<Rarity, number>;
-  /** Apex crates hold only exclusives. */
-  exclusiveOnly: boolean;
+  /** Apex draws from tiered rewards, including wallpapers. */
+  tieredOnly: boolean;
 }
 
 export const CRATES: CrateDef[] = [
-  { id: 'supply', name: 'Supply Crate', cost: 450, color: '#c4864a', exclusiveOnly: false,
+  { id: 'supply', name: 'Supply Crate', cost: 450, color: '#c4864a', tieredOnly: false,
     blurb: 'Guns, finishes, characters, knives, profile pictures and lobby backgrounds.',
     odds: { common: 55, rare: 32, epic: 11, legendary: 2 } },
-  { id: 'prime', name: 'Prime Crate', cost: 1100, color: '#5aa8ff', exclusiveOnly: false,
+  { id: 'prime', name: 'Prime Crate', cost: 1100, color: '#5aa8ff', tieredOnly: false,
     blurb: 'Rare or better every time. Holds Prime exclusives you cannot buy.',
     odds: { common: 0, rare: 50, epic: 40, legendary: 10 } },
-  { id: 'apex', name: 'Apex Crate', cost: 2400, color: '#ffb338', exclusiveOnly: true,
-    blurb: 'Nothing but crate exclusives, all epic or legendary.',
+  { id: 'apex', name: 'Apex Crate', cost: 2400, color: '#ffb338', tieredOnly: true,
+    blurb: 'Epic and legendary rewards, including exclusive gear and animated wallpapers.',
     odds: { common: 0, rare: 0, epic: 60, legendary: 40 } },
 ];
 export const crateDef = (id: CrateId) => CRATES.find(c => c.id === id)!;
@@ -97,7 +100,10 @@ const TIER: Record<CrateId, number> = { supply: 0, prime: 1, apex: 2 };
 /** Items a crate can hand out. */
 export function crateItems(id: CrateId): CatalogItem[] {
   const def = crateDef(id), tier = TIER[id];
-  return CATALOG.filter(i => def.odds[i.rarity] > 0 && (def.exclusiveOnly ? !!i.crate : !i.crate || TIER[i.crate] <= tier));
+  return CATALOG.filter(item => {
+    const minimum = item.crate ?? item.dropTier;
+    return def.odds[item.rarity] > 0 && (minimum ? TIER[minimum] <= tier : !def.tieredOnly);
+  });
 }
 
 /** Credits returned when a crate drops something already owned. */

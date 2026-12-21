@@ -27,7 +27,8 @@ import { preloadWeapons } from '../render/models';
 import { emoteIcon } from './emoteIcons';
 import { wallet, ownedLoadout, equipBlade, equipEmote, onWallet, owns, buy, price, equipFinish, equipSkin, equippedFinish, weaponUnlocked, ItemKind, clearResetNotice } from '../game/shop';
 import { finishSwatch } from '../render/finish';
-import { storefront, openCrateOverlay, crateLabel, itemArt, StoreHooks } from './store';
+import { wallpaper, WALLPAPER_DESCRIPTIONS } from './wallpaper';
+import { storefront, scrollAtEdges, openCrateOverlay, crateLabel, itemArt, StoreHooks } from './store';
 import { account } from '../game/account';
 import { accountPanel } from './accountPanel';
 
@@ -377,7 +378,7 @@ export class App {
     lobbyRunner(wallet.skin, gun, equippedFinish(gun)).then(canvas => {
       if (hero.isConnected) hero.append(canvas);
     }).catch(error => console.warn('Lobby preview unavailable', error));
-    return h('div', { class: 'screen lobby', style: `--scene:url("${artUrl('background', profile.background)}")` }, hero,
+    return h('div', { class: 'screen lobby' }, wallpaper(profile.background), hero,
       h('div', { class: 'lobby-stack' },
         h('img', { class: 'wordmark', src: import.meta.env.BASE_URL + 'wordmark.svg', alt: 'Vector Rush' }),
         h('nav', { class: 'lobby-nav', 'aria-label': 'Main menu' },
@@ -840,6 +841,12 @@ export class App {
   // ---- shop: a storefront with today's gift, offers and crates, and the full catalog behind it
   private readonly storeHooks: StoreHooks = {
     catalog: (kind, id) => this.openCatalog(kind, id),
+    useArt: (kind, id) => {
+      if (selectArt(kind, id)) {
+        this.render();
+        this.toast(kind === 'portrait' ? 'Profile picture updated' : 'Lobby wallpaper updated');
+      }
+    },
     toast: (msg) => this.toast(msg),
     changed: () => this.session?.setLoadout(settings.loadout as [WeaponId, WeaponId]),
     sounds: (root) => this.uiSounds(root),
@@ -847,18 +854,13 @@ export class App {
     focus: (el) => { el.focus(); if (this.input.device === 'pad') this.nav.focus(el); },
   };
   private shopMenu(): HTMLElement {
-    return this.sub('Shop', 'Main / Shop', storefront(this.storeHooks));
+    const screen = this.sub('Shop', 'Main / Shop', storefront(this.storeHooks));
+    scrollAtEdges(screen, screen.querySelector<HTMLElement>('.store-rail')!);
+    return screen;
   }
 
   /** Jump straight to an item in the catalog (from crates, offers, the loadout screen). */
   private openCatalog(kind: ItemKind, id?: string) {
-    if (kind === 'portrait' || kind === 'background') {
-      if (id && selectArt(kind, id)) {
-        this.render();
-        this.toast(kind === 'portrait' ? 'Profile picture updated' : 'Lobby background updated');
-      }
-      return;
-    }
     this.shopConfirm = null;
     if (kind === 'blade') { this.shopTab = 'knife'; this.shopBlade = id ?? null; this.shopSel = equippedFinish('knife'); }
     else { this.shopTab = kind; this.shopBlade = null; this.shopSel = id ?? null; }
@@ -872,24 +874,36 @@ export class App {
   private shopConfirm: string | null = null;
   private catalogMenu(): HTMLElement {
     // Built once: tabs, list and details update in place, the 3D preview only swaps its model.
-    type Item = { id: string; name: string; sub: string; rarity: string; blurb: string; swatch?: string; thumb?: string; crate?: CrateId };
+    type Item = { id: string; name: string; sub: string; rarity: string; blurb: string; swatch?: string; thumb?: string; crate?: CrateId; dropTier?: CrateId };
     const tabsEl = h('div', { class: 'slot-tabs' });
     const listEl = h('div', { class: 'wlist' });
     const detailEl = h('div');
-    const pv = h('div', { class: 'wpreview' }, h('div', { class: 'hint' }, 'DRAG TO ROTATE'));
+    const pv = h('div', { class: 'wpreview' });
     let shown = '';
     const showPreview = () => {
       const tab = this.shopTab, id = this.shopSel ?? '';
       const key = `${tab}|${id}|${tab === 'finish' ? this.shopWeapon : tab === 'knife' ? this.shopBlade ?? wallet.blade : ''}`;
-      if (!this.preview || key === shown) return;
+      if (!pv.isConnected || key === shown) return;
       shown = key;
+      if (tab === 'background') {
+        this.preview?.dispose();
+        this.preview = null;
+        pv.replaceChildren(wallpaper(id));
+        return;
+      }
+      if (!this.preview) {
+        this.preview = new WeaponPreview();
+        pv.replaceChildren(this.preview.canvas, h('div', { class: 'hint' }, 'DRAG TO ROTATE'));
+      }
       if (tab === 'knife') this.preview.show('knife', id, this.shopBlade ?? wallet.blade);
       else if (tab === 'emote') this.preview.showEmote(id);
       else if (tab === 'skin') this.preview.showCharacter(id);
       else if (tab === 'finish') this.preview.show(this.shopWeapon, id);
       else this.preview.show(id as WeaponId);
     };
-    const itemsFor = (tab: ItemKind): Item[] => tab === 'weapon'
+    const itemsFor = (tab: ItemKind): Item[] => tab === 'background'
+      ? PROFILE_ART.background.map(item => ({ ...item, sub: 'WALLPAPER', blurb: WALLPAPER_DESCRIPTIONS[item.id], thumb: artUrl('background', item.id) }))
+      : tab === 'weapon'
       ? (Object.keys(WEAPON_PRICES) as WeaponId[]).map((id) => ({ id, name: WEAPONS[id].name, sub: `${WEAPONS[id].cls} · ${WEAPONS[id].slot === 'primary' ? 'PRIMARY' : 'SIDEARM'}`, rarity: 'epic', blurb: WEAPONS[id].blurb, thumb: `${import.meta.env.BASE_URL}models/thumbs/${id}.webp` }))
       : tab === 'finish'
         ? FINISHES.filter((f) => f.id !== 'factory').map((f) => ({ id: f.id, name: f.name, sub: f.full ? 'FULL FINISH' : 'WEAPON FINISH', rarity: f.rarity, crate: f.crate, blurb: f.full ? 'Covers the whole weapon, metal parts included. Buy once, apply to any weapon.' : 'Paints the furniture and receiver. Buy once, apply to any weapon.', swatch: finishSwatch(f) }))
@@ -904,8 +918,10 @@ export class App {
         : SKINS.map((s) => ({ id: s.id, name: s.name, sub: 'CHARACTER', rarity: s.rarity, crate: s.crate, blurb: s.blurb, swatch: s.pattern ? finishSwatch({ pattern: s.pattern, colors: s.patternColors ?? [s.armor] }) : `linear-gradient(135deg, ${s.armor} 0 55%, ${s.armorDark} 55% 78%, ${s.suit} 78%)` }));
     const update = (resetScroll = false) => {
       const tab = this.shopTab;
+      listEl.classList.toggle('wallpaper-list', tab === 'background');
       const items = itemsFor(tab);
-      const sel = items.find((i) => i.id === (this.shopSel ?? (tab === 'knife' ? equippedFinish('knife') : ''))) ?? items[0];
+      const current = tab === 'background' ? profile.background : tab === 'knife' ? equippedFinish('knife') : '';
+      const sel = items.find(i => i.id === (this.shopSel ?? current)) ?? items[0];
       this.shopSel = sel.id;
       const ownedSel = owns(tab, sel.id);
       const bladeView = this.shopBlade ?? wallet.blade;
@@ -914,6 +930,7 @@ export class App {
       const state = (it: Item) => {
         if (tab === 'knife' && equippedFinish('knife') === it.id) return 'EQUIPPED';
         if (tab === 'emote' && wallet.wheel.includes(it.id)) return 'SLOT ' + (wallet.wheel.indexOf(it.id) + 1);
+        if (tab === 'background' && profile.background === it.id) return 'EQUIPPED';
         if (tab === 'skin' && wallet.skin === it.id) return 'EQUIPPED';
         if (tab === 'finish' && equippedFinish(this.shopWeapon) === it.id) return `ON ${WEAPONS[this.shopWeapon].name}`;
         if (tab === 'weapon' && owns(tab, it.id) && settings.loadout.includes(it.id)) return 'EQUIPPED';
@@ -923,7 +940,7 @@ export class App {
       // tabs + credits
       clear(tabsEl);
       tabsEl.append(
-        ...([['weapon', 'Weapons'], ['finish', 'Finishes'], ['knife', 'Knives'], ['skin', 'Characters'], ['emote', 'Emotes']] as [ItemKind, string][]).map(([k, label]) => h('button', { class: `btn small${tab === k ? ' primary' : ''}`, onclick: () => { if (this.shopTab === k) return; this.shopTab = k; this.shopSel = null; this.shopBlade = null; this.shopConfirm = null; update(true); } }, label)),
+        ...([['weapon', 'Weapons'], ['finish', 'Finishes'], ['knife', 'Knives'], ['skin', 'Characters'], ['emote', 'Emotes'], ['background', 'Wallpapers']] as [ItemKind, string][]).map(([k, label]) => h('button', { class: `btn small${tab === k ? ' primary' : ''}`, onclick: () => { if (this.shopTab === k) return; this.shopTab = k; this.shopSel = null; this.shopBlade = null; this.shopConfirm = null; update(true); } }, label)),
         h('div', { class: 'spacer' }),
         h('button', { class: 'shop-cr', 'aria-label': 'How to earn credits', onclick: () => this.openCredits() }, h('span', null, 'CREDITS'), h('b', { class: 'mono' }, wallet.credits.toLocaleString())));
       // list
@@ -953,6 +970,9 @@ export class App {
           h('div', null, h('div', { class: 'wc-cls', style: 'color:var(--rar)' }, `${it.rarity.toUpperCase()} · ${it.sub}`), h('div', { class: 'wc-name' }, it.name), h('div', { class: `wc-eq${owns(tab, it.id) ? '' : ' price'}` }, state(it)))));
       }
       listEl.scrollTop = st; listEl.scrollLeft = stx;
+      if (tab === 'background' && resetScroll) requestAnimationFrame(() => {
+        if (listEl.isConnected) listEl.querySelector('.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      });
       // actions
       const p = price(tab, sel.id);
       const actions: HTMLElement[] = [];
@@ -971,10 +991,14 @@ export class App {
             if (tab === 'knife') equipFinish('knife', sel.id);
             if (tab === 'skin') equipSkin(sel.id);
             if (tab === 'finish') equipFinish(this.shopWeapon, sel.id);
-            if (tab !== 'emote') equipLoadout();
+            if (tab === 'background') selectArt('background', sel.id);
+            else if (tab !== 'emote') equipLoadout();
           }
           this.shopConfirm = null; update();
         }, innerHTML: `${ICONS.cart}<span>${can ? (confirming ? `Confirm · ${p.toLocaleString()} CR` : `Buy · ${p.toLocaleString()} CR`) : `Need ${(p - wallet.credits).toLocaleString()} more CR`}</span>` }));
+      } else if (tab === 'background') {
+        actions.push(profile.background === sel.id ? h('span', { class: 'mono dim' }, 'EQUIPPED') :
+          h('button', { class: 'btn primary', 'data-id': 'equip', onclick: () => { selectArt('background', sel.id); update(); } }, 'Equip wallpaper'));
       } else if (tab === 'knife') {
         actions.push(equippedFinish('knife') === sel.id ? h('span', { class: 'mono dim' }, 'EQUIPPED') :
           h('button', { class: 'btn primary', 'data-id': 'equip', onclick: () => {
@@ -997,6 +1021,12 @@ export class App {
         const w = sel.id as WeaponId;
         const slotIx = WEAPONS[w].slot === 'primary' ? 0 : 1;
         actions.push(settings.loadout[slotIx] === w ? h('span', { class: 'mono dim' }, 'EQUIPPED') : h('button', { class: 'btn primary', 'data-id': 'equip', onclick: () => { settings.loadout[slotIx] = w; saveSettings(); equipLoadout(); update(); } }, `Equip as ${slotIx === 0 ? 'primary' : 'sidearm'}`));
+      }
+      if (!ownedSel && sel.dropTier) {
+        const tier = sel.dropTier;
+        actions.push(h('button', { class: 'btn', 'data-id': 'goto-crate',
+          onclick: () => openCrateOverlay(tier, this.storeHooks, () => update()),
+        }, `Try a ${crateLabel(tier)}`));
       }
       const view = bladeModel(bladeView);
       const modelRow = tab === 'knife' && !owns('blade', view.id) ? h('div', { class: 'shop-wrow blade-buy' },
@@ -1042,12 +1072,8 @@ export class App {
       h('div', { class: 'loadout shop' },
         h('div', { style: 'display:flex;flex-direction:column;min-height:0' }, tabsEl, listEl),
         h('div', { class: 'wdetail' }, pv, detailEl)));
-    requestAnimationFrame(() => {
-      if (!pv.isConnected) return;
-      this.preview = new WeaponPreview();
-      pv.prepend(this.preview.canvas);
-      showPreview();
-    });
+    scrollAtEdges(el, listEl);
+    requestAnimationFrame(showPreview);
     return el;
   }
 
@@ -1074,15 +1100,17 @@ export class App {
   private artPicker(kind: ArtKind): HTMLElement {
     const title = kind === 'portrait' ? 'Profile picture' : 'Lobby background';
     const items = PROFILE_ART[kind];
-    const choices = items.map(({ id, name, crate }) => {
-      const locked = !owns(kind, id) && crate;
+    const choices = items.map(({ id, name, crate, price }) => {
+      const locked = !owns(kind, id);
+      const source = crate ? crateLabel(crate) : `${price.toLocaleString()} CR`;
       return h('button', {
         class: 'portrait-option' + (locked ? ' locked' : ''), 'aria-pressed': String(id === profile[kind]),
-        title: locked ? `${name} · Chance to win in a ${crateLabel(locked)}` : name,
+        title: locked ? `${name} · ${crate ? 'Chance to win in a ' : 'Preview in Catalog · '}${source}` : name,
         onclick: () => {
           if (locked) {
+            if (!crate) { this.openCatalog(kind, id); return; }
             const opened = wallet.opened;
-            openCrateOverlay(locked, this.storeHooks, () => { if (wallet.opened !== opened) this.render(); });
+            openCrateOverlay(crate, this.storeHooks, () => { if (wallet.opened !== opened) this.render(); });
             return;
           }
           if (profile[kind] === id || !selectArt(kind, id)) return;
@@ -1091,7 +1119,7 @@ export class App {
           if (kind === 'portrait' && chip) chip.src = artUrl(kind, id);
         },
       }, h('img', { src: artUrl(kind, id), alt: '' }), h('span', null, name),
-      locked ? h('small', null, h('i', { innerHTML: ICONS.lock }), locked) : null);
+      locked ? h('small', null, h('i', { innerHTML: ICONS.lock }), crate ?? source) : null);
     });
     return h('section', { class: 'portrait-picker', 'aria-label': title },
       h('h2', null, title), h('div', { class: `portrait-options ${kind}-grid` }, choices));
@@ -1276,7 +1304,7 @@ export class App {
           toggle('Haptic feedback', 'haptics', S, undefined, 'Vibration on hits and damage (supported phones)'),
           toggle('Show chat', 'chat', S, undefined, 'Messages from other players during matches'),
           toggle('Chat filter', 'chatFilter', S, undefined, 'Masks common swear words and slurs'),
-          toggle('Damage numbers', 'damageNumbers'), toggle('Reduce motion', 'reduceMotion', S, undefined, 'Less camera bob, roll and FOV kick'),
+          toggle('Damage numbers', 'damageNumbers'), toggle('Reduce motion', 'reduceMotion', S, undefined, 'Still wallpapers and less camera bob, roll and FOV kick'),
           h('div', { class: 'row', style: 'margin-top:20px' }, h('button', { class: 'btn small', onclick: () => { resetSettings(); apply(); this.applyUiScale(); reQuality(); this.render(); } }, 'Reset all settings')),
         );
         break;

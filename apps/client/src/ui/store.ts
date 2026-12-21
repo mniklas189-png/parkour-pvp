@@ -1,5 +1,5 @@
 import {
-  CATALOG, CRATES, CatalogItem, CrateDef, CrateId, FINISH_BY_ID, FLUX_SKINS, ItemKind, RARITIES, SKIN_BY_ID,
+  ArtKind, CATALOG, CRATES, CatalogItem, CrateDef, CrateId, FINISH_BY_ID, FLUX_SKINS, ItemKind, RARITIES, SKIN_BY_ID,
   crateDef, crateItems, crateOdds, rollCrate,
 } from '@vr/shared';
 import {
@@ -17,6 +17,7 @@ import { ICONS } from './icons';
 export interface StoreHooks {
   /** Open the catalog on a category, optionally with one item selected. */
   catalog(kind: ItemKind, id?: string): void;
+  useArt(kind: ArtKind, id: string): void;
   toast(msg: string): void;
   /** A purchase changed what is owned or equipped: sync the loadout to the running session. */
   changed(): void;
@@ -123,6 +124,43 @@ function section(id: string, title: string, sub: string | null) {
   return { timer, head: h('header', { class: 'st-head' }, h('h2', null, title), sub !== null ? timer : null), id };
 }
 
+// Listen on the entire menu so the gutters outside the shelf still scroll it.
+// Keep the listener scoped to this screen so it disappears on navigation.
+export function scrollAtEdges(screen: HTMLElement, rail: HTMLElement) {
+  let speed = 0, raf = 0, last = 0;
+  const stop = () => {
+    cancelAnimationFrame(raf);
+    raf = 0;
+    rail.classList.remove('gliding');
+  };
+  const step = (now: number) => {
+    const end = rail.scrollWidth - rail.clientWidth;
+    if (!rail.isConnected || (speed > 0 ? rail.scrollLeft >= end - 1 : rail.scrollLeft <= 1)) {
+      stop();
+      return;
+    }
+    const dt = Math.min(.05, (now - last) / 1000);
+    last = now;
+    rail.scrollLeft += speed * dt;
+    raf = requestAnimationFrame(step);
+  };
+  screen.addEventListener('pointermove', e => {
+    if (e.pointerType !== 'mouse' || e.buttons || rail.scrollWidth <= rail.clientWidth) return stop();
+    const r = rail.getBoundingClientRect();
+    if (e.clientY < r.top || e.clientY > r.bottom) return stop();
+    const zone = Math.min(140, r.width * .14);
+    const left = Math.max(0, e.clientX - r.left), right = Math.max(0, r.right - e.clientX);
+    if (Math.min(left, right) >= zone) return stop();
+    speed = (right < left ? 1 : -1) * (120 + 780 * (1 - Math.min(left, right) / zone));
+    if (raf) return;
+    last = performance.now();
+    rail.classList.add('gliding');
+    raf = requestAnimationFrame(step);
+  });
+  screen.addEventListener('pointerleave', stop);
+  screen.addEventListener('pointerdown', stop);
+}
+
 /** The shop home: a horizontally scrolling shelf of today's gift, offers, crates and the catalog. */
 export function storefront(hooks: StoreHooks): HTMLElement {
   const rail = h('div', { class: 'store-rail' });
@@ -173,7 +211,7 @@ export function storefront(hooks: StoreHooks): HTMLElement {
     rail.append(h('section', { class: 'st-sec st-catalog', 'data-sec': 'catalog' }, k.head,
       h('button', { class: 'st-cat-card', 'data-id': 'catalog', onclick: () => hooks.catalog('weapon') },
         h('div', { class: 'st-cat-grid' }, ...sample().map(i => h('span', { class: owns(i.kind, i.id) ? 'own' : '', style: `--rar:${RARITY_COLOR[i.rarity]}` }, itemArt(i.kind, i.id, 'st-mini', { blade: wallet.blade })))),
-        h('div', { class: 'st-cat-foot' }, h('b', null, 'DISCOVER EVERY GUN, FINISH, KNIFE, CHARACTER & DANCE'),
+        h('div', { class: 'st-cat-foot' }, h('b', null, 'EXPLORE WEAPONS, SKINS, EMOTES & WALLPAPERS'),
           h('span', { class: 'btn primary' }, 'VIEW CATALOG')))));
 
     for (const sec of rail.querySelectorAll<HTMLElement>('[data-sec]')) sections.set(sec.dataset.sec!, sec);
@@ -189,31 +227,12 @@ export function storefront(hooks: StoreHooks): HTMLElement {
     const x = rail.scrollLeft + rail.clientWidth * .3;
     let active = 'gift';
     for (const [id, el] of sections) if (el.offsetLeft - rail.offsetLeft <= x) active = id;
+    if (rail.scrollLeft > 0 && rail.scrollLeft + rail.clientWidth >= rail.scrollWidth - 1) active = 'catalog';
     tabs.querySelectorAll<HTMLElement>('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === active));
   };
   rail.addEventListener('scroll', syncTabs, { passive: true });
   // Vertical wheel motion scrolls the shelf sideways.
   rail.addEventListener('wheel', e => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { rail.scrollLeft += e.deltaY; e.preventDefault(); } }, { passive: false });
-
-  // With a mouse, resting near the left or right edge of the shelf scrolls it that way (faster closer to the edge).
-  // Snapping would pull each small step back, so it is paused while the shelf glides.
-  let edge = 0, edgeRaf = 0, last = 0;
-  const edgeStep = (now: number) => {
-    edgeRaf = 0;
-    if (!edge || !rail.isConnected) { rail.classList.remove('gliding'); return; }
-    const dt = Math.min(.05, (now - (last || now)) / 1000);
-    last = now;
-    rail.scrollLeft += edge * 900 * dt;
-    edgeRaf = requestAnimationFrame(edgeStep);
-  };
-  rail.addEventListener('pointermove', e => {
-    if (e.pointerType !== 'mouse') return;
-    const r = rail.getBoundingClientRect(), zone = Math.min(160, r.width * .14);
-    const fromLeft = e.clientX - r.left, fromRight = r.right - e.clientX;
-    edge = fromRight < zone ? 1 - fromRight / zone : fromLeft < zone ? -(1 - fromLeft / zone) : 0;
-    if (edge && !edgeRaf) { last = 0; rail.classList.add('gliding'); edgeRaf = requestAnimationFrame(edgeStep); }
-  });
-  rail.addEventListener('pointerleave', () => { edge = 0; });
 
   function sample(): CatalogItem[] {
     const by = new Map<ItemKind, CatalogItem[]>();
@@ -253,7 +272,7 @@ export function storefront(hooks: StoreHooks): HTMLElement {
       onclick: () => openCrateOverlay(def.id, hooks, build) },
       h('div', { class: 'st-crate-art' }, crateArt(def.id)),
       h('b', { class: 'st-crate-name' }, def.name),
-      h('span', { class: 'st-crate-sub mono' }, def.exclusiveOnly ? `${exclusive} EXCLUSIVES ONLY` : `${items.length} ITEMS · ${exclusive} EXCLUSIVE`),
+      h('span', { class: 'st-crate-sub mono' }, `${items.length} ITEMS · ${exclusive} EXCLUSIVE`),
       h('span', { class: 'st-crate-cost mono' }, h('i', { innerHTML: ICONS.credit }), def.cost.toLocaleString()));
   }
 
@@ -355,7 +374,7 @@ export function openCrateOverlay(id: CrateId, hooks: StoreHooks, refresh: () => 
           h('span', { class: 'mono' }, rarity.toUpperCase()), h('i', null, h('b', { style: `width:${pct}%` })), h('em', { class: 'mono' }, pct + '%')))),
         h('p', { class: 'crate-meta mono' }, `${items.length} POSSIBLE ITEMS · ${exclusives.length} CRATE EXCLUSIVES · ${left} NOT OWNED YET`),
         h('p', { class: 'crate-meta mono dim' }, 'DUPLICATES REFUND CREDITS BY RARITY.'),
-        h('div', { class: 'crate-strip' }, ...exclusives.filter(i => def.exclusiveOnly || i.crate === id).slice(0, 7).map(i =>
+        h('div', { class: 'crate-strip' }, ...items.filter(i => (i.crate ?? i.dropTier) === id || def.tieredOnly).slice(0, 7).map(i =>
           h('span', { class: owns(i.kind, i.id) ? 'own' : '', title: i.name, style: `--rar:${RARITY_COLOR[i.rarity]}` }, itemArt(i.kind, i.id, 'st-mini', { blade: wallet.blade })))),
         h('div', { class: 'row' }, open, h('button', { class: 'btn', 'data-id': 'crate-close', onclick: close }, 'Close'))));
     hooks.sounds(stage);
@@ -378,7 +397,11 @@ export function openCrateOverlay(id: CrateId, hooks: StoreHooks, refresh: () => 
           : item.crate ? h('p', { class: 'prize-note mono' }, `CRATE EXCLUSIVE · ${crateLabel(item.crate)} TIER`) : null,
         h('div', { class: 'row' },
           h('button', { class: `btn primary${can ? '' : ' disabled'}`, 'data-id': 'open-again', disabled: !can, onclick: () => run() }, can ? `Open another · ${def.cost.toLocaleString()} CR` : 'Not enough CR'),
-          h('button', { class: 'btn', 'data-id': 'view-item', onclick: () => { close(); hooks.catalog(item.kind, item.id); } }, item.kind === 'portrait' ? 'Use picture' : item.kind === 'background' ? 'Use background' : res.duplicate ? 'View in catalog' : 'Equip in catalog'),
+          h('button', { class: 'btn', 'data-id': 'view-item', onclick: () => {
+            close();
+            if (item.kind === 'portrait' || item.kind === 'background') hooks.useArt(item.kind, item.id);
+            else hooks.catalog(item.kind, item.id);
+          } }, item.kind === 'portrait' ? 'Use picture' : item.kind === 'background' ? 'Use background' : res.duplicate ? 'View in catalog' : 'Equip in catalog'),
           h('button', { class: 'btn', 'data-id': 'crate-done', onclick: close }, 'Done')))));
     hooks.sounds(stage);
     // The reel already played the stinger when it landed.

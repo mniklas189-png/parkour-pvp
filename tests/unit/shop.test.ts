@@ -33,7 +33,7 @@ describe('crates', () => {
         const { item } = rollCrate(crate.id, () => false, random);
         counts[item.rarity] = (counts[item.rarity] ?? 0) + 1;
         expect(crateItems(crate.id)).toContain(item);
-        if (crate.exclusiveOnly) expect(item.crate).toBeDefined();
+        if (crate.tieredOnly) expect(item.crate ?? item.dropTier).toBeDefined();
         expect(crate.odds[item.rarity]).toBeGreaterThan(0);
       }
       for (const r of RARITIES) if (crate.odds[r] > 0) expect(counts[r] ?? 0, `${crate.id} ${r}`).toBeGreaterThan(0);
@@ -119,6 +119,26 @@ describe('wallet', () => {
     expect(shop.wallet.skin).toBe('runner');
   });
 
+  it('sells the same wallpapers awarded by crates without charging owners again', async () => {
+    const { shop } = await loadShop();
+    const { selectArt } = await import('../../apps/client/src/game/profile');
+    for (const { id, price, dropTier } of PROFILE_ART.background) {
+      expect(shop.price('background', id)).toBe(price);
+      if (!price) { expect(shop.owns('background', id)).toBe(true); continue; }
+      expect(dropTier).toBeDefined();
+      shop.wallet.credits = price - 1;
+      expect(shop.buy('background', id)).toBe(false);
+      shop.wallet.credits = price;
+      expect(shop.buy('background', id)).toBe(true);
+      expect(shop.wallet.credits).toBe(0);
+      expect(selectArt('background', id)).toBe(true);
+      expect(shop.owns('background', id)).toBe(true);
+      shop.wallet.credits = price;
+      expect(shop.buy('background', id)).toBe(true);
+      expect(shop.wallet.credits).toBe(price);
+    }
+  });
+
   it('keeps starter art free and grants each locked choice through its advertised crate', async () => {
     const { shop } = await loadShop();
     const { profile, replaceProfile, selectArt } = await import('../../apps/client/src/game/profile');
@@ -126,7 +146,8 @@ describe('wallet', () => {
     for (const kind of ['portrait', 'background'] as const) {
       expect(shop.owns(kind, 'missing')).toBe(false);
       for (const item of PROFILE_ART[kind]) {
-        const { id, crate, rarity } = item;
+        const { id, rarity } = item;
+        const crate = item.crate ?? item.dropTier;
         if (crate) {
           expect(selectArt(kind, id)).toBe(false);
           replaceProfile({ [kind]: id, lobbySlot: 2 });
