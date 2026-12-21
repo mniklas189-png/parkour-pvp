@@ -1,5 +1,6 @@
 import { MEV, MOVE, MoveState, NetPlayer, newTrace, Vec3, World } from '@vr/shared';
 import { EmotePose } from './emotes';
+import { takeoffSide } from './locomotion';
 import { ss, bell, clamp01, mix } from './anim';
 
 /** One-shot parkour moves layered over the runner's locomotion. */
@@ -36,6 +37,7 @@ export interface MoveHistory {
   impact?: number;
   wallSide?: number;
   lead?: number;
+  phase?: number;
 }
 
 const point = { x: 0, y: 0, z: 0 };
@@ -78,7 +80,13 @@ export function trackMove(a: MoveHistory, p: Pick<NetPlayer, 'state' | 'vy' | 'f
     const doubleJump = local ? events & MEV.DOUBLE_JUMP : prev === MoveState.Air && p.vy < 9;
     if (wallJump) start(Move.WallKick, -(a.wallSide || (right > 0 ? -1 : 1)));
     else if (doubleJump) start(Move.Flip, fwd < -1.5 ? -1 : 1);
-    else { a.lead = -(a.lead || 1); start(Move.Jump, a.lead); }
+    else {
+      a.lead = takeoffSide(a.phase ?? 0, Math.hypot(fwd, right), a.lead);
+      start(Move.Jump, a.lead);
+    }
+  } else if (air && prev === MoveState.Ground) {
+    a.lead = takeoffSide(a.phase ?? 0, Math.hypot(fwd, right), a.lead);
+    a.move = undefined;
   } else if (grounded && landed) {
     const impact = local?.landSpeed ?? a.impact ?? 0;
     const rolled = local ? events & MEV.ROLL : impact > MOVE.fallSafeSpeed && (state === MoveState.Slide || (p.flags & 2));
@@ -109,7 +117,7 @@ export const MOVE_ARMS = { r: 0, l: 0 };
 
 export function moveWeight(m: MoveRun): number {
   const dur = MOVE_DUR[m.kind];
-  if (m.kind === Move.Land) return ss(m.t, 0, .065) * (1 - ss(m.t, .065, dur)) * (.55 + .45 * m.amt);
+  if (m.kind === Move.Land) return ss(m.t, 0, .065) * (1 - ss(m.t, .065, dur)) * (.36 + .64 * m.amt);
   if (m.airborneExit) return ss(m.t, 0, dur * .2) * (1 - ss(m.t, dur + .3, dur + .46));
   if (m.kind === Move.Vault) return ss(m.t, 0, dur * .2) * (1 - ss(m.t, dur, dur + .1));
   if (m.kind === Move.Climb) return ss(m.t, 0, dur * .2) * (1 - ss(m.t, dur * .85, dur + .1));
@@ -125,25 +133,11 @@ function neutral(o: EmotePose) {
   MOVE_ARMS.r = MOVE_ARMS.l = 0;
 }
 
-/** Fill `o` with move `m`'s pose at its current time. */
+/** Full-body stunts. Ordinary jumps and landings stay on the locomotion rig. */
 export function movePose(m: MoveRun, o: EmotePose): EmotePose {
   neutral(o);
   const t = m.t, s = m.side;
   switch (m.kind) {
-    case Move.Jump: {
-      // Extend the pushing leg first, then let its heel follow the driving knee.
-      const drive = ss(t, 0, .105) * (1 - .5 * ss(t, .14, .34));
-      const push = ss(t, .045, .28);
-      const up = .62 + .8 * drive, trail = -.57 + .64 * push;
-      const flex = -.65 - .9 * drive, heel = -.24 - .95 * push;
-      o.thighL = s > 0 ? up : trail; o.kneeL = s > 0 ? flex : heel;
-      o.thighR = s > 0 ? trail : up; o.kneeR = s > 0 ? heel : flex;
-      o.hipsYaw = -s * .23 * drive; o.spineY = -o.hipsYaw * 1.4;
-      o.hipsX = -.08; o.spineX = -.24 + .16 * push; o.neckX = .18;
-      o.hL.set(-.34, .24 - s * .14, .39 * s * drive);
-      MOVE_ARMS.l = .85 * drive;
-      break;
-    }
     case Move.Flip: {
       // Gather the knees before the fastest part of the rotation, open to spot the landing.
       const tuck = ss(t, .025, .17) * (1 - ss(t, .31, .48));
@@ -170,16 +164,6 @@ export function movePose(m: MoveRun, o: EmotePose): EmotePose {
       o.splayL = s > 0 ? .42 * (1 - tuck) : .1; o.splayR = s > 0 ? .1 : .42 * (1 - tuck);
       o.spineX = -.15 - .23 * tuck; o.neckY = s * .45 * Math.sin(2 * Math.PI * t / MOVE_DUR[m.kind]);
       o.hL.set(-.69 + .4 * tuck, .36, -.22); MOVE_ARMS.l = 1;
-      break;
-    }
-    case Move.Land: {
-      const a = m.amt, depth = .34 + .66 * a;
-      o.hipsY = .92 - .29 * depth;
-      o.thighL = 1.28 * depth + .1 * s; o.thighR = 1.28 * depth - .1 * s;
-      o.kneeL = -1.97 * depth; o.kneeR = -1.97 * depth;
-      o.splayL = o.splayR = .08 + .14 * a;
-      o.hipsX = -.2 * depth; o.spineX = -.58 * depth; o.neckX = .52 * depth;
-      o.hL.set(-.48, -.04, -.11); MOVE_ARMS.l = a;
       break;
     }
     case Move.Roll: {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Object3D, Vector3 } from 'three';
 import { FORE_LEN, FREE_REST, moveFreeHand, poseArms } from '../../apps/client/src/render/arms';
+import { airPose, contactPhase, groundPose, newGait, SHIN, strideLength } from '../../apps/client/src/render/locomotion';
 import { MEV, MOVE, MoveState, World } from '@vr/shared';
 import { Move, MOVE_DUR, MoveHistory, movePose, moveWeight, trackMove, vaultPlant } from '../../apps/client/src/render/moves';
 import { box, floor } from '../../packages/shared/test/helpers';
@@ -55,6 +56,71 @@ describe('runner animation', () => {
     expect(hand.distanceTo(start)).toBeLessThan(.1);
     for (let i = 1; i < 30; i++) moveFreeHand(hand, MoveState.Ground, 1, 0, 0, false, dt);
     expect(hand.distanceTo(FREE_REST)).toBeLessThan(.001);
+  });
+
+  it.each([30, 60, 144])('plants each sprint step and rolls off the toe at %i fps', fps => {
+    const pose = newGait();
+    for (const speed of [MOVE.sprintSpeed, MOVE.sprintSpeed * MOVE.knifeSpeed]) {
+      const rate = 2 * Math.PI * speed / strideLength(speed);
+      const offsets: number[] = [];
+      let lift = 0, back = 0, front = 0;
+      for (let i = 0; i < fps; i++) {
+        const phase = i * rate / fps;
+        groundPose(pose, phase, speed, speed, 0);
+        const leg = pose.right;
+        const thigh = leg.thigh - pose.lean * .35, shin = thigh + leg.knee;
+        const pitch = shin + leg.ankle;
+        const ankleY = pose.height - .05 + .1 * pose.roll - .43 * Math.cos(thigh) - SHIN * Math.cos(shin);
+        const sole = ankleY - .07 * Math.cos(pitch) + Math.min(-.08 * Math.sin(pitch), .15 * Math.sin(pitch));
+        expect(sole).toBeGreaterThan(-.003);
+        lift = Math.max(lift, sole);
+        back = Math.min(back, thigh); front = Math.max(front, thigh);
+        if (phase < .36 || phase > 2 * Math.PI - .36 && phase < 2 * Math.PI) {
+          const t = (phase < .36 ? phase : phase - 2 * Math.PI) / rate;
+          offsets.push(speed * t + .43 * Math.sin(thigh) + SHIN * Math.sin(shin));
+        }
+      }
+      expect(offsets.length).toBeGreaterThan(1);
+      expect(Math.max(...offsets) - Math.min(...offsets)).toBeLessThan(.015);
+      expect(back).toBeLessThan(-.32);
+      expect(front).toBeGreaterThan(1);
+      expect(lift).toBeGreaterThan(.15);
+    }
+  });
+
+  it.each([1, -1])('drives the free knee and lands on the same foot for lead %i', side => {
+    const speed = MOVE.sprintSpeed * MOVE.knifeSpeed;
+    for (const local of [undefined, { events: MEV.JUMP, landSpeed: 0, mantlePhase: 0 }]) {
+      const a: MoveHistory = { phase: side > 0 ? 0 : Math.PI, prevState: MoveState.Ground };
+      trackMove(a, air(MOVE.jumpSpeed), dt, speed, 0, local);
+      expect(a.lead).toBe(side);
+      const pose = newGait(), landing = newGait();
+      airPose(pose, a.lead!, speed, 3.2, .17, speed, 1, true);
+      expect((pose.left.thigh - pose.right.thigh) * side).toBeGreaterThan(1);
+      expect(pose.pump * side).toBeGreaterThan(.8);
+      airPose(pose, side, speed, -6.2, .64, speed, 1, true);
+      groundPose(landing, contactPhase(side, 1), speed, speed, 0);
+      for (const leg of ['left', 'right'] as const) {
+        expect(pose[leg].thigh).toBeCloseTo(landing[leg].thigh);
+        expect(pose[leg].knee).toBeCloseTo(landing[leg].knee);
+        expect(pose[leg].ankle).toBeCloseTo(landing[leg].ankle);
+      }
+    }
+  });
+
+  it('absorbs a standing landing and keeps the feet at floor level', () => {
+    const pose = newGait();
+    const m = { kind: Move.Land, t: 0, side: 1, amt: .5 };
+    const heights = [0, .065, MOVE_DUR[Move.Land]].map(t => {
+      groundPose(pose, .7, 0, 0, moveWeight({ ...m, t }));
+      const { thigh, knee, ankle } = pose.left;
+      const hip = thigh - .35 * pose.lean;
+      expect(hip + knee + ankle).toBeCloseTo(0, 2);
+      expect(pose.height - .05 - .43 * Math.cos(hip) - SHIN * Math.cos(hip + knee)).toBeCloseTo(.07, 3);
+      return pose.height;
+    });
+    expect(heights[0] - heights[1]).toBeGreaterThan(.08);
+    expect(heights[2]).toBeCloseTo(heights[0]);
   });
 
   it('uses the local double jump event even when the runner is still rising', () => {

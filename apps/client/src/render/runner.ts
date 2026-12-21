@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { SHIN } from './locomotion';
 import { fitGlove, gloveMesh } from './gloves';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
@@ -36,6 +37,37 @@ function batch(parts: T.BufferGeometry[]) {
 const ball = (w: number, h: number, d: number) => new T.SphereGeometry(1, 10, 7).scale(w, h, d);
 const disc = (x: number, radius: number, depth: number) =>
   new T.CylinderGeometry(radius, radius, depth, 16).rotateZ(Math.PI / 2).translate(x, .157, .012);
+
+// The exported shins include the boots. Put the existing boot, sole and toe cap
+// on a pivot once, before cloning the rig. The cap shares a material with the pad.
+function addAnkle(root: T.Group, side: string) {
+  const shin = root.getObjectByName('m_knee' + side)!;
+  const ankle = new T.Group();
+  ankle.name = 'ankle' + side;
+  ankle.position.y = -SHIN;
+  shin.parent!.add(ankle);
+  const boot = new T.Group();
+  boot.name = 'm_ankle' + side;
+  boot.position.copy(shin.position).y += SHIN;
+  ankle.add(boot);
+  for (const mesh of [...shin.children] as T.Mesh<T.BufferGeometry, T.Material>[]) {
+    const name = mesh.material.name;
+    if (name === 'SuitDark' || name === 'Rubber') boot.add(mesh);
+    if (name !== 'ArmorDark') continue;
+    const g = mesh.geometry, pos = g.getAttribute('position'), index = g.index!;
+    const toe: number[] = [], pad: number[] = [];
+    // The two disconnected islands straddle the midpoint of the shin.
+    for (let i = 0; i < index.count; i += 3) {
+      const first = index.getX(i);
+      const group = pos.getY(first) + shin.position.y < -SHIN / 2 ? toe : pad;
+      group.push(first, index.getX(i + 1), index.getX(i + 2));
+    }
+    const cap = mesh.clone();
+    cap.geometry = g.clone().setIndex(toe);
+    g.setIndex(pad);
+    boot.add(cap);
+  }
+}
 
 export function buildRunnerArmor(root: T.Group) {
   const mats = new Map<string, T.MeshStandardMaterial>();
@@ -109,7 +141,10 @@ export function buildRunnerArmor(root: T.Group) {
     [-.131, .079, .041, -.076], [-.106, .054, .03, -.078]], 8).rotateY(-s * .36));
     add('hip' + side, 'Suit', shell([[-.43, .064, .073], [-.27, .086, .084], [-.09, .099, .104], [.018, .092, .084]]));
     add('hip' + side, 'Accent', shell([[-.35, .082, .084], [-.32, .084, .085]]));
-    add('knee' + side, 'SuitDark', ball(.074, .091, .072), ball(.083, .066, .148).translate(0, -.372, -.048));
+    addAnkle(root, side);
+    add('knee' + side, 'SuitDark', ball(.074, .091, .072), ball(.059, .062, .062).translate(0, -.32, 0));
+    add('ankle' + side, 'SuitDark', shell([[-.055, .068, .129, -.036], [-.022, .071, .128, -.035],
+      [.015, .069, .103, -.012, .025], [.055, .061, .07, .006, .012]]));
     add('knee' + side, 'Armor', shell([[-.074, .054, .041, -.06], [.01, .077, .055, -.056], [.075, .061, .038, -.055]]));
   }
 }
