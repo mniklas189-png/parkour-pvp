@@ -11,6 +11,7 @@ import { EmoteFx, EmoteRun } from './emoteFx';
 import { Trail } from './trail';
 import { KNIFE_SWINGS, KNIFE_SWING_TIME, swingPose, mix, nextSwing, wrapAngle, ss } from './anim';
 import { Move, MoveHistory, LocalMotion, MOVE_ARMS, moveWeight, movePose, trackMove, vaultPlant } from './moves';
+import { FORE_LEN, FREE_REST, GUN_POS, HAND_R, moveFreeHand, poseArms } from './arms';
 
 /**
  * Remote player avatars: a procedural, low-poly armored runner rig (shared geometries & materials),
@@ -95,43 +96,7 @@ interface Avatar extends MoveHistory {
   freeL?: THREE.Vector3;
 }
 
-/** Two-bone IK for the runner's rigid arms (all in spine space): hand at `target`, elbow toward `pole`. */
-const UP_LEN = 0.28, FORE_LEN = 0.3, DOWN = new THREE.Vector3(0, -1, 0);
-const _S = new THREE.Vector3(), _d = new THREE.Vector3(), _p = new THREE.Vector3(), _E = new THREE.Vector3(), _q = new THREE.Quaternion();
-function solveArm(sh: THREE.Object3D, el: THREE.Object3D, target: THREE.Vector3, pole: THREE.Vector3) {
-  _S.copy(sh.position);
-  _d.copy(target).sub(_S);
-  const d = THREE.MathUtils.clamp(_d.length(), Math.abs(UP_LEN - FORE_LEN) + .005, UP_LEN + FORE_LEN - .005);
-  _d.normalize();
-  const cosA = (UP_LEN * UP_LEN + d * d - FORE_LEN * FORE_LEN) / (2 * UP_LEN * d);
-  const sinA = Math.sqrt(Math.max(0, 1 - cosA * cosA));
-  _p.copy(pole).sub(_S); _p.addScaledVector(_d, -_p.dot(_d)).normalize();
-  _E.copy(_S).addScaledVector(_d, UP_LEN * cosA).addScaledVector(_p, UP_LEN * sinA);
-  sh.quaternion.setFromUnitVectors(DOWN, _p.copy(_E).sub(_S).normalize());
-  const hand = _d.clone().multiplyScalar(d).add(_S);
-  _q.copy(sh.quaternion).invert();
-  el.quaternion.setFromUnitVectors(DOWN, hand.sub(_E).normalize().applyQuaternion(_q));
-}
-const GUN_POS = new THREE.Vector3(0.1, 0.4, -0.3);
-// hand targets in gun space (grip / handguard / support hand for pistols)
-const HAND_R = new THREE.Vector3(0.03, -0.1, 0.1), HAND_L = new THREE.Vector3(-0.01, -0.05, -0.17), HAND_LP = new THREE.Vector3(-0.03, -0.1, 0.06);
-const POLE_R = new THREE.Vector3(0.6, -0.2, 0.2), POLE_L = new THREE.Vector3(-0.6, -0.5, 0), POLE_LP = new THREE.Vector3(-0.5, -0.4, 0.1);
 const _t = new THREE.Vector3();
-/** Hands follow the gun (which tilts with the aim): IK solved in spine space every frame. Emotes blend in by `w`. */
-const _pr = new THREE.Vector3(), _pl = new THREE.Vector3();
-function poseArms(P: Record<string, THREE.Object3D>, pistol: boolean, E: EmotePose | null = null, w = 0, knife = false, wL = w, freeL: THREE.Vector3 | null = null) {
-  const g = P.gun;
-  const toSpine = (v: THREE.Vector3) => _t.copy(v).applyEuler(g.rotation).add(g.position);
-  const r = toSpine(HAND_R).clone(), l = toSpine(pistol ? HAND_LP : HAND_L).clone();
-  if (knife) l.copy(freeL ?? DOWN_L);
-  _pr.copy(POLE_R); _pl.copy(pistol ? POLE_LP : POLE_L);
-  if (E && w > 0) { r.lerp(E.hR, w); _pr.lerp(E.pR, w); }
-  if (E && wL > 0) { l.lerp(E.hL, wL); _pl.lerp(E.pL, wL); }
-  solveArm(P.shR, P.elR, r, _pr);
-  solveArm(P.shL, P.elL, l, _pl);
-}
-
-const DOWN_L = new THREE.Vector3(-0.27, 0.02, 0.02), FREE_L = new THREE.Vector3();
 const FADE_IN = 0.2, FADE_OUT = 0.3, CANCEL_FADE = 0.22;
 /** 0..1 blend in/out of an emote (also when it is cut short). */
 function emoteWeight(em: { e: number; t: number; out: number }) {
@@ -371,12 +336,14 @@ export class PlayerViews {
       if (isLocal) {
         if (a.emote) this.endEmote(a);
         a.root.visible = false;
+        a.freeL?.copy(FREE_REST);
         a.move = undefined; a.prevState = p.state; a.prevVy = p.vy; a.impact = 0;
         continue;
       }
       const alive = (p.flags & 1) !== 0;
       if (!alive) {
         if (a.emote) this.endEmote(a);
+        a.freeL?.copy(FREE_REST);
         a.move = undefined; a.prevState = undefined; a.impact = 0;
         if (a.posed) { a.lod.position.set(0, 0, 0); a.lod.quaternion.identity(); a.posed = false; }
         a.deadT += dt;
@@ -404,6 +371,7 @@ export class PlayerViews {
         a.emote.out += dt; a.emote.t += dt;
         if (a.emote.out >= CANCEL_FADE) this.endEmote(a);
       }
+      this.syncGun(a, WEAPON_IDS[p.weapon], fin?.[WEAPON_IDS[p.weapon]], blade);
       const w = this.animate(a, p, dt, wall, motion);
       if (a.emote && a.run) this.driveFx(a, w, dt, fin?.knife, blade);
       this.slashTrail(a);
@@ -411,7 +379,6 @@ export class PlayerViews {
       // hit flash
       if (a.hitT > 0) { a.hitT -= dt; a.accent.color.set('#ffffff'); }
       else if (a.run && a.run.flash > 0) a.accent.color.lerp(WHITE, 0.75);
-      this.syncGun(a, WEAPON_IDS[p.weapon], fin?.[WEAPON_IDS[p.weapon]], blade);
       if (a.reactor) a.reactor.rotation.z += dt * 2;
     }
     for (const [id, a] of this.avatars) {
@@ -636,15 +603,9 @@ export class PlayerViews {
           P.gun.rotation.x += KV[3]; P.gun.rotation.y += KV[4]; P.gun.rotation.z += KV[5];
           P.spine.rotation.y += KV[4] * 0.45;
         }
-        // the free hand pumps while running and reaches out for balance on slides and walls
-        if (state === MoveState.Ground && moving) freeL = FREE_L.set(-0.27, 0.06 + 0.1 * run * Math.max(0, Math.sin(ph)), 0.02 - 0.26 * run * Math.sin(ph));
-        else if (state === MoveState.Slide) freeL = FREE_L.set(-0.5, 0.05, 0.12);
-        else if (state === MoveState.WallRun) freeL = FREE_L.set(-0.42, 0.35, -0.1);
-        else if (state === MoveState.Air) freeL = FREE_L.set(-0.4, 0.25, 0.05);
-        if (freeL) a.freeL = (a.freeL ?? new THREE.Vector3().copy(DOWN_L)).lerp(freeL, Math.min(1, dt * 14));
-        else if (a.freeL) a.freeL.lerp(DOWN_L, Math.min(1, dt * 10));
-        freeL = a.freeL ?? null;
-      }
+        freeL = a.freeL ??= FREE_REST.clone();
+        moveFreeHand(freeL, state, ph, hs, right, crouched, dt);
+      } else a.freeL?.copy(FREE_REST);
       if (E && wL > 0 && a.move?.plant) {
         // Solve in the posed spine frame so the palm stays on the same spot
         // while the shoulder crosses the rail. Ease off before full extension.
@@ -652,7 +613,7 @@ export class PlayerViews {
         const reach = target.distanceTo(P.shL.position);
         E.hL.lerp(target, 1 - ss(reach, .58, 1.3));
       }
-      poseArms(P, !!a.pistol, E, armR, knife, wL, freeL);
+      poseArms(P, !!a.pistol, E, armR, wL, freeL);
     }
     // Stow the held model whenever the right hand leaves it, including two-handed plants.
     if (a.gunModel) a.gunModel.visible = armR < .35;

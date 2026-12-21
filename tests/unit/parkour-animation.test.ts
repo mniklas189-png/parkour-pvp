@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MEV, MoveState, World } from '@vr/shared';
+import { Object3D, Vector3 } from 'three';
+import { FORE_LEN, FREE_REST, moveFreeHand, poseArms } from '../../apps/client/src/render/arms';
+import { MEV, MOVE, MoveState, World } from '@vr/shared';
 import { Move, MOVE_DUR, MoveHistory, movePose, moveWeight, trackMove, vaultPlant } from '../../apps/client/src/render/moves';
 import { box, floor } from '../../packages/shared/test/helpers';
 import { newPose } from '../../apps/client/src/render/emotes';
@@ -9,6 +11,52 @@ const air = (vy: number) => ({ state: MoveState.Air, vy, flags: 1 });
 const ground = { state: MoveState.Ground, vy: 0, flags: 1 };
 
 describe('runner animation', () => {
+  it.each([30, 60, 144])('keeps the knife hand opposite the left knee and the elbow tucked at %i fps', fps => {
+    // Match the spine-local pivot offsets of runner.glb.
+    const shL = new Object3D(), elL = new Object3D();
+    shL.position.set(-.245, .47, 0);
+    elL.position.y = -.28;
+    shL.add(elL);
+    const parts = { shL, elL, shR: new Object3D(), elR: new Object3D(), gun: new Object3D() };
+    parts.shR.position.set(.245, .47, 0);
+    const step = 1 / fps;
+    for (const speed of [MOVE.walkSpeed, MOVE.sprintSpeed].map(v => v * MOVE.knifeSpeed)) {
+      const hand = FREE_REST.clone();
+      let leg = 0, back = 0, front = 0, flare = 0, miss = 0;
+      for (let i = 0; i < fps * 2; i++) {
+        const phase = i * step * 2 * Math.PI * (.9 + speed * .18);
+        leg += (Math.sin(phase) - leg) * Math.min(1, step * 20);
+        moveFreeHand(hand, MoveState.Ground, phase, speed, 0, false, step);
+        poseArms(parts, false, null, 0, 0, hand);
+        const elbow = elL.getWorldPosition(new Vector3());
+        const wrist = elL.localToWorld(new Vector3(0, -FORE_LEN, 0));
+        miss = Math.max(miss, wrist.distanceTo(hand));
+        flare = Math.max(flare, Math.abs(elbow.x - shL.position.x));
+        if (leg > .65) back = Math.max(back, wrist.z);
+        if (leg < -.65) front = Math.min(front, wrist.z);
+      }
+      expect(miss).toBeLessThan(1e-5);
+      expect(flare).toBeLessThan(.12);
+      expect(back).toBeGreaterThan(.1);
+      expect(front).toBeLessThan(-.3);
+    }
+  });
+
+  it('shortens the swing when strafing and settles beside the hip on stopping', () => {
+    const hand = FREE_REST.clone(), side = FREE_REST.clone();
+    for (let i = 0; i < 30; i++) {
+      moveFreeHand(hand, MoveState.Ground, -Math.PI / 2, MOVE.walkSpeed, 0, false, dt);
+      moveFreeHand(side, MoveState.Ground, -Math.PI / 2, MOVE.walkSpeed, MOVE.walkSpeed, false, dt);
+    }
+    expect(side.z).toBeGreaterThan(hand.z + .08);
+    expect(side.x).toBeLessThan(hand.x);
+    const start = hand.clone();
+    moveFreeHand(hand, MoveState.Ground, 1, 0, 0, false, dt);
+    expect(hand.distanceTo(start)).toBeLessThan(.1);
+    for (let i = 1; i < 30; i++) moveFreeHand(hand, MoveState.Ground, 1, 0, 0, false, dt);
+    expect(hand.distanceTo(FREE_REST)).toBeLessThan(.001);
+  });
+
   it('uses the local double jump event even when the runner is still rising', () => {
     const a: MoveHistory = {};
     trackMove(a, air(5.8), dt, 6, 0);
