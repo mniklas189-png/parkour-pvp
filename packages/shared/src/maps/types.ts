@@ -14,10 +14,19 @@ export interface CheckpointDef {
   exitYaw?: number;
 }
 
+/** A curtain of horizontal beams. Heights are measured from the track surface. */
+export interface LaserGrid {
+  x: number; y: number; z: number; width: number;
+  bottom: number; top: number;
+}
+
 export interface TrialDef {
+  lasers?: LaserGrid[];
+  /** Flight hoops perpendicular to the -Z launch lane. */
+  hoops?: { x: number; y: number; z: number; radius: number }[];
   start: SpawnDef;
   /** Only dedicated tracks grant gate boosts. Classic routes preserve their original physics. */
-  difficulty?: 'Easy' | 'Medium' | 'Hard';
+  difficulty?: 'Easy' | 'Medium' | 'Hard' | 'Expert';
   /** Ordered volumes; the last one is the finish line. */
   checkpoints: CheckpointDef[];
   /** Medal times in seconds. */

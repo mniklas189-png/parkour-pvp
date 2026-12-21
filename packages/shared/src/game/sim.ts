@@ -535,12 +535,17 @@ export class GameSim {
       }
     }
     this.shots.length = 0;
+    const previousZ = p.mv.pos.z;
     this.emoteCmd(p, cmd, false);
     simulateCmd(this.world, p.mv, p.ws, cmd, p.seed, !!this.cfg.infiniteAmmo || this.cfg.mode === 'range', frozen, this.shots, p.trial.boost);
     this.emoteCmd(p, cmd, true);
     for (const s of this.shots) this.resolveShot(p, s, cmd.viewTick);
     if (this.shots.length) p.protectT = 0;
     if (p.mv.fallDmg > 0) this.fallDamage(p, p.mv.fallDmg);
+    if (p.trial.active && this.hitObstacle(p.mv, previousZ)) {
+      this.recoverTrial(p, cmd.buttons);
+      return;
+    }
     if (p.alive && p.mv.pos.y < this.map.killY) {
       if (this.cfg.mode === 'trial') { this.recoverTrial(p, cmd.buttons); return; }
       else this.kill(p, p, p.ws.slots[p.ws.active], false);
@@ -816,6 +821,20 @@ export class GameSim {
       this.events.push({ t: EvType.Trial, id: p.id, kind: 'recover', index: run.next - 1, time: (this.tick - run.startTick) * DT });
     }
     p.mv.prevButtons = buttons;
+  }
+
+  private hitObstacle(mv: PlayerMove, previousZ: number) {
+    const trial = this.map.trial!;
+    const { x, y, z } = mv.pos, h = hullMax(mv);
+    if (trial.lasers) for (const grid of trial.lasers) {
+      if (Math.abs(z-grid.z) < h.z+.06 && Math.abs(x-grid.x) < grid.width/2+h.x &&
+          y < grid.y+grid.top+.06 && y+h.y > grid.y+grid.bottom-.06) return true;
+    }
+    // Judge the centre of the runner once on crossing. Grazing a rim with a foot is fine.
+    if (trial.hoops) for (const ring of trial.hoops) {
+      if (previousZ > ring.z && z <= ring.z && Math.hypot(x-ring.x, y+h.y/2-ring.y) > ring.radius) return true;
+    }
+    return false;
   }
 
   private updateTrial(p: PlayerEntity) {

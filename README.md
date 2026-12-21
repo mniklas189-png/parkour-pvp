@@ -37,6 +37,12 @@ A fast, movement-first FPS that runs in the browser. Wall-run, slide, mantle and
 
 Choose **Play → Time Trials**. Start with **Slipstream** for a straight sprint over rails and gaps, try the walls or stepping stones on **Switchback**, then time your double jumps in low gravity on **Apogee**. The seven classic routes keep standard movement and your existing records.
 
+- **Cloudbreak · Medium** uses four launch rings and a descending staircase. Stay centered on the pads and let the launch carry you through each ring.
+- **Foundry · Hard** mixes laser slaloms with a fork. Jump the low beams on the narrow left bridge or slide through the wider tunnel on the right. Use a single jump for the laser window.
+- **Deadlock · Expert** starts with two wall runs. Jump again at each green kick marker to cross to the opposite platform. Save a double jump for the last gap.
+
+Missing a hoop or touching a red beam costs your boost and sends you to the last gate with the clock running.
+
 **Solo** starts the clock when you move. **1v1** pairs two runners and **Multiplayer** supports 2–8. Select **Find race** and a course to match with other runners on that course, or choose **Private room** and share the invite link or room code. Everyone selects **Ready up** for a shared three-second countdown. Wait for your whole group before readying up.
 
 In an online race, **H** and **F** both recover to the last gate while the clock keeps running. The first finish starts a 30-second deadline for the remaining runners, capped by the course time limit. Equal finish times share a place. Select **Race again** for a rematch. Each finish earns 30 CR. Personal records, ghosts and record bonuses are solo only.

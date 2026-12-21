@@ -85,10 +85,13 @@
 .tr-card[data-level="Easy"] { --level: #53f6c2; }
 .tr-card[data-level="Medium"] { --level: #ffcd64; }
 .tr-card[data-level="Hard"] { --level: #ff7796; }
+.tr-card[data-level="Expert"] { --level: #ce9bff; }
 .tr-card:is(:hover,:focus-visible,.gp-focus) { background: #1d2c47; border-color: var(--level); }
 .tr-photo { position: relative; display: block; width: 100%; isolation: isolate; overflow: hidden; height: clamp(148px,23vh,262px); }
 .tr-photo img, .tr-photo::after { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -1; }
 .tr-photo::after { content: ''; background: linear-gradient(0deg,#090f21ef,transparent 58%); }
+.tr-new { position:absolute; top:10px; right:10px; padding:4px 10px; font-size:14px; font-weight:800;
+  letter-spacing:.08em; text-transform:uppercase; background:#66f6ff; color:#091328; transform:skewX(-9deg); }
 .tr-difficulty { position: absolute; left: 14px; top: 13px; padding: 5px 13px 5px 9px; font: 700 15px/1 var(--display);
   text-transform: uppercase; letter-spacing: .09em; color: var(--level); background: #080f24ed; border-left: 3px solid;
   clip-path: polygon(0 0,100% 0,calc(100% - 6px) 100%,0 100%); }

@@ -1041,7 +1041,7 @@ test('speed course gates, recovery, ghost, medals and instant retry', async ({pa
   const mobile = info.project.name === 'mobile';
   await page.getByRole('button', {name:'Play',exact:true}).click();
   await page.getByRole('button', {name:/^Time Trials/}).click();
-  await expect(page.locator('.tr-courses button')).toHaveCount(3);
+  await expect(page.locator('.tr-courses button')).toHaveCount(6);
   await expect(page.locator('.tr-classic button')).toHaveCount(7);
   await page.locator('[data-course=slipstream]').click();
   const ready = () => page.waitForFunction(() => {
@@ -1134,8 +1134,9 @@ test('online time trials match public groups and run a private 1v1 through a rem
       await client.getByRole('button',{name:'Play',exact:true}).click();
       await client.getByRole('button',{name:/^Time Trials/}).click();
       await client.getByRole('button',{name:'Multiplayer',exact:true}).click();
-      await client.locator('[data-course=switchback]').click();
+      await client.locator('[data-course=deadlock]').click();
       await expect(client.locator('.race-room')).toBeVisible({timeout:30000});
+      await expect(client.locator('.race-room h2')).toHaveText('Deadlock');
     }
     await expect(page.locator('.br-member')).toHaveCount(2);
     await expect(guest.locator('.br-code')).toHaveText(await page.locator('.br-code').innerText());

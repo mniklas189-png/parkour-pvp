@@ -10,6 +10,7 @@ import { delta, medal, medals } from './trialHud';
 
 const courses = Object.values(MAPS).filter(m => m.trial);
 const tracks = courses.filter(m => m.trial!.difficulty);
+const newTracks = new Set(['cloudbreak', 'foundry', 'deadlock']);
 const classic = courses.filter(m => !m.trial!.difficulty);
 const cover = (map: MapDef) => h('img', { alt: '', src: import.meta.env.BASE_URL + 'maps/' + map.id + '.webp' });
 const icon = (svg: string) => h('i', { 'aria-hidden': 'true', innerHTML: svg });
@@ -22,6 +23,7 @@ export function coursePicker(start: (id: string) => void, online = false) {
     return h('button', { class: 'tr-card', 'data-course': map.id, 'data-level': route.difficulty, onclick },
       h('span', { class: 'tr-photo' }, cover(map),
         route.difficulty && h('span', { class: 'tr-difficulty' }, route.difficulty),
+        !pb && newTracks.has(map.id) && h('span', {class:'tr-new'}, 'New'),
         h('span', { class: 'tr-name' }, map.name)),
       h('span', { class: 'tr-card-body' },
         route.difficulty && h('span', { class: 'tr-desc' }, map.tagline),

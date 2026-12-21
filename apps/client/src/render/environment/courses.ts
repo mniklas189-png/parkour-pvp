@@ -1,6 +1,7 @@
 import type { SceneKit } from './kit';
 import { AQUA, CORAL, INK, MILK, randomStream } from './direction';
 import { mix, sides, tint } from './batch';
+import { challengeCourses } from './challengeCourses';
 import { skyline } from './skyline';
 
 /** Secondary skyline along the sides of each course. Leave the sunset
@@ -87,8 +88,9 @@ export function courses(kit: SceneKit) {
   const { map, gfx, detail: g, lit } = kit;
   const straight = map.id === 'slipstream',
     turn = map.id === 'switchback';
-  const accent = straight ? CORAL : turn ? '#ff488d' : AQUA;
+  const accent = straight ? CORAL : turn ? '#ff488d' : map.id === 'deadlock' ? '#4dffb0' : map.id === 'foundry' ? '#ffb233' : AQUA;
   if (straight || turn) avenue(kit);
+  else challengeCourses(kit);
   const sign = (text: string, x: number, y: number, z: number, a: number, w: number, h: number) => {
     g.box(x, y, z, w + 0.12, h + 0.04, 0.034, INK, a);
     gfx.wall('wall', text, x + Math.sin(a) * 0.025, y, z + Math.cos(a) * 0.025, a, w, h, text === 'WALL RUN' ? AQUA : MILK);

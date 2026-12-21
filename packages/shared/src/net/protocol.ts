@@ -10,8 +10,8 @@ import { Cosmetics } from '../cosmetics';
  * Wire protocol. Hot-path messages (inputs, snapshots) are compact binary;
  * rare control messages are JSON text frames.
  */
-// Race snapshots carry shared timing and standings. Older clients cannot join race rooms.
-export const PROTOCOL_VERSION = 21;
+// Both peers need the flight hoops and laser collision rules on the new courses.
+export const PROTOCOL_VERSION = 22;
 export const MSG_INPUT = 1;
 export const MSG_SNAPSHOT = 2;
 

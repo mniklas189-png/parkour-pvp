@@ -181,3 +181,94 @@ describe('trial recovery', () => {
     expect(p.mv.vel).toEqual(vel);
   });
 });
+
+// Timed approaches in metres. Only movement inputs are supplied, including after a gate reset.
+describe('challenge courses', () => {
+  function run(id: string, rightBridge = false, recoverAt = 0) {
+    const { p, trial, step } = runner(id);
+    const pressed = new Set<number>();
+    let moves = 0, kicks = 0;
+    for (let i=0; i<trial.silver * MOVE.tickRate; i++) {
+      const {x,z} = p.mv.pos, n = p.trial.next;
+      let yaw = 0, buttons: number = BTN.SPRINT;
+      const aim = (tx:number, tz:number) => { yaw = Math.atan2(x-tx,z-tz); };
+      function jump(...points:number[]) {
+        for (const at of points) if (z < at && !pressed.has(at)) {
+          buttons |= BTN.JUMP;
+          pressed.add(at);
+        }
+      }
+      if (id === 'cloudbreak') {
+        if (n === 1 && z < 70) aim(0,50);
+        if (n === 2 && z < 37) aim(10,17);
+        if (n === 3 && z > -7) aim(6,-8);
+        if (n === 4 && z > -17) aim(4,-18);
+        if (z < -18 && z >= -40) aim(4,-42);
+        jump(11,1,-10,-20);
+        if (z < -30 && z > -35) buttons |= BTN.CROUCH;
+      } else if (id === 'foundry') {
+        jump(76.2,7,2.4,-51.8,-77,-82,-100.8);
+        if ((z < 64 && z > 59) || (z < -65 && z > -70)) buttons |= BTN.CROUCH;
+        if (z < 56 && z >= 47) aim(3.6,46.6);
+        if (z < 47 && z >= 35) aim(-3.6,34.8);
+        if (z < 35 && z >= 23) aim(4.1,22.8);
+        if (z < 23 && z > 9) aim(0,8);
+        if (z < -10 && z > -21) aim(rightBridge ? 3 : -3,-21.5);
+        if (z < -21 && z > -38) aim(rightBridge ? 3 : -3,-39);
+        if (!rightBridge) jump(-25.8);
+        else if (z < -26 && z > -31) buttons |= BTN.CROUCH;
+        if (z < -38 && z > -49) aim(0,-50);
+      } else {
+        jump(86,74,52,40,17,13,7.2,3,-2.7,-6,-56,-61,-75.8,-97.8,-107.5,-113);
+        if (z < 67 && z > 54) aim(-1,53);
+        if (z < 33 && z > 22) aim(-5,21);
+        if (z < 22 && z > 10) aim(-3,9);
+        if (z < 10 && z > 0) aim(-6,-1);
+        if (z < 0 && z > -15) aim(-4,-16);
+        if (z < -15 && z > -22) aim(-4,-23);
+        if ((z < -45 && z > -50) || (z < -87 && z > -92)) buttons |= BTN.CROUCH;
+      }
+      if (recoverAt && n === recoverAt && !p.trial.recoveries) buttons = BTN.HEAL;
+      const e = step(buttons, 1, yaw);
+      moves |= p.mv.events;
+      if (p.mv.events & MEV.WALLJUMP) kicks++;
+      if (e?.t === EvType.Trial && e.kind === 'finish') break;
+    }
+    expect(p.trial.next).toBe(trial.checkpoints.length);
+    expect(p.trial.recoveries).toBe(recoverAt ? 1 : 0);
+    expect(p.trial.splits.at(-1)).toBeLessThanOrEqual(recoverAt ? trial.silver : trial.gold);
+    return { moves, kicks };
+  }
+
+  it('links all four flight hoops and the hangar slide', () => {
+    const {moves} = run('cloudbreak');
+    expect(moves & MEV.PAD).toBeTruthy();
+    expect(moves & MEV.SLIDE_START).toBeTruthy();
+  });
+
+  it.each([true,false])('both Foundry bridges allow gold (right = %s)', right => {
+    expect(run('foundry',right).moves & MEV.DOUBLE_JUMP).toBeTruthy();
+  });
+
+  it('connects both wall kicks and the final precision gap', () => {
+    expect(run('deadlock').kicks).toBe(2);
+  });
+
+  it.each(['cloudbreak','foundry','deadlock'])('%s can be completed from every unboosted recovery', id => {
+    for (let i=1; i<MAPS[id].trial!.checkpoints.length; i++) run(id,false,i);
+  });
+
+  it.each(['cloudbreak','foundry'])('%s penalizes a missed obstacle and retains the earned gate', id => {
+    const { p, step, trial } = runner(id);
+    for (let i=0; i<65; i++) step(BTN.SPRINT,1);
+    expect(p.trial.next).toBe(1);
+    const start = p.trial.startTick;
+    if (trial.hoops) {
+      const hoop = trial.hoops[0];
+      p.mv.pos = {x:hoop.x+hoop.radius+1, y:hoop.y, z:hoop.z+.05};
+    }
+    for (let i=0; i<64 && !p.trial.recoveries; i++) step(BTN.SPRINT,1);
+    expect(p.trial).toMatchObject({next:1, boost:0, recoveries:1, startTick:start, active:true});
+    expect(p.mv.pos.z).toBe(trial.checkpoints[0].p[2]);
+  });
+});
