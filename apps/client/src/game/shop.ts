@@ -104,13 +104,19 @@ export function listPrice(kind: ItemKind, id: string): number {
   if (kind === 'weapon') return WEAPON_PRICES[id as WeaponId] ?? 0;
   if (kind === 'finish') return FINISH_BY_ID[id]?.price ?? 0;
   if (kind === 'blade') return BLADE_MODELS.find(b => b.id === id)?.price ?? Infinity;
-  return SKIN_BY_ID[id]?.price ?? 0;
+  return SKIN_BY_ID[id]?.price ?? Infinity;
 }
 /** What it costs to buy right now. Infinity means it cannot be bought (crate exclusive). */
 export function price(kind: ItemKind, id: string): number {
+  if (kind === 'portrait' && SKIN_BY_ID[id]?.price) return Infinity;
   return crateOnly(kind, id) ? Infinity : listPrice(kind, id);
 }
-export function owns(kind: ItemKind, id: string) { return price(kind, id) === 0 || wallet.owned.includes(key(kind, id)); }
+export function owns(kind: ItemKind, id: string): boolean {
+  // Retain standalone portraits won before they were bundled with skins.
+  if (wallet.owned.includes(key(kind, id))) return true;
+  if (kind === 'portrait' && Object.hasOwn(SKIN_BY_ID, id)) return owns('skin', id);
+  return price(kind, id) === 0;
+}
 export { crateOnly };
 export const weaponUnlocked = (id: WeaponId) => owns('weapon', id);
 

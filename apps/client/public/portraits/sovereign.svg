@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="gold" x2="0" y2="1"><stop stop-color="#fffadf"/><stop offset=".5" stop-color="#ffd369"/><stop offset="1" stop-color="#bd5717"/></linearGradient>
+  </defs>
+  <path fill="#211638" d="M0 0h128v128H0z"/>
+  <path fill="#552257" d="M64 0l64 64-64 64L0 64z"/>
+  <circle cx="64" cy="65" r="46" fill="#190c32" stroke="#af6629" stroke-width="2"/>
+  <path fill="#ffb632" d="M64 5l8 13-8 9-8-9zM8 27l5 8-5 5-5-5zm112 0 5 8-5 5-5-5z"/>
+  <path fill="url(#gold)" d="M4 47l25 9 7 20-23-14zm11 22 24 13 5 12-18-9zm17 22 19 10 6 12zM124 47l-25 9-7 20 23-14zm-11 22L89 82l-5 12 18-9zM96 91l-19 10-6 12z"/>
+  <path fill="url(#gold)" stroke="#341736" stroke-width="3" d="M22 30l25 20 17-25 17 25 25-20-16 53H38z"/>
+  <path fill="#8d3e1e" d="M31 46l17 14 16-25 16 25 17-14-11 31H42z"/>
+  <path fill="#fec138" d="M42 77L31 46l19 22 14-19 14 19 19-22-11 31z"/>
+  <path fill="#5c1544" stroke="#fff5a9" stroke-width="3" d="M64 43l12 21-12 15-12-15z"/>
+  <path fill="#ff4b80" d="M64 48l8 15H56z"/>
+  <path fill="url(#gold)" d="M40 86h48l-4 9H44zm13 14h22l-11 18z"/>
+</svg>

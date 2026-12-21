@@ -34,14 +34,16 @@ describe('account progress', () => {
   }
 
   it('saves the chosen portrait with the account and restores the guest picture on sign-out', async () => {
-    const { profile, saveProfile, replaceProfile } = await import('../../apps/client/src/game/profile');
+    const { profile, selectArt, replaceProfile } = await import('../../apps/client/src/game/profile');
+    const { buy, award } = await import('../../apps/client/src/game/shop');
     replaceProfile({ xp: 100 });
-    expect(profile.portrait).toBe('ash');
-    profile.portrait = 'warden';
-    saveProfile();
+    expect(profile.portrait).toBe('runner');
+    expect(buy('skin', 'warden')).toBe(true);
+    expect(selectArt('portrait', 'warden')).toBe(true);
     const { account } = await register();
-    profile.portrait = 'nightfall';
-    saveProfile();
+    award(1500);
+    expect(buy('skin', 'nightfall')).toBe(true);
+    expect(selectArt('portrait', 'nightfall')).toBe(true);
     request.mockResolvedValueOnce(Response.json({ rev: 2 }));
     await account.push();
     expect(JSON.parse(request.mock.lastCall![1].body).save.profile.portrait).toBe('nightfall');
@@ -49,7 +51,7 @@ describe('account progress', () => {
     await account.signOut();
     expect(profile.portrait).toBe('warden');
     replaceProfile({ xp: 100, portrait: 'unknown' });
-    expect(profile).toMatchObject({ xp: 100, portrait: 'ash' });
+    expect(profile).toMatchObject({ xp: 100, portrait: 'runner' });
   });
 
   it('keeps unsynced credits on failed sign-out and retries the save', async () => {

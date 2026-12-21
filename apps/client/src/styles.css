@@ -992,7 +992,14 @@ input[type=text]:focus { border-color: var(--blue); }
 .chip-portrait { width: 28px; height: 28px; }
 .portrait-picker { margin-bottom: 22px; }
 .portrait-picker h2 { margin: 0 0 10px; font-size: 19px; text-transform: uppercase; letter-spacing: .04em; }
-.portrait-options { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; max-width: 1100px; }
+.skin-portrait { display: flex; gap: 10px; align-items: center; margin: 0 0 12px; color: #b9d1ef; }
+.skin-portrait img { width: 40px; height: 40px; border: 1px solid #536991; }
+.portrait-picker h2 span { margin-left: 12px; font-size: 15px; letter-spacing: 0; color: var(--dim); text-transform: none; font-weight: 500; }
+.portrait-grid { display: grid; grid-template-columns: 7fr 2fr; gap: 24px; max-width: 1000px; }
+.portrait-options { display: grid; gap: 8px; max-width: 1000px; }
+.skin-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.emblem-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.emblem-grid .portrait-option:not([aria-pressed=true]) { border-color: #987349; }
 .portrait-option { position: relative; color: #dce7fa; background: #101c33; border: 2px solid #334463; padding: 0; }
 .portrait-option img { display: block; width: 100%; aspect-ratio: 1; }
 .portrait-option span { display: block; padding: 5px 0; font-size: clamp(12px, 1.5vw, 16px); font-weight: 700; }
@@ -1011,10 +1018,16 @@ input[type=text]:focus { border-color: var(--blue); }
 }
 .portrait-option i { display: flex; width: 11px; }
 @media (max-width: 1100px) {
-  .portrait-options { grid-template-columns: repeat(6, minmax(0, 1fr)); max-width: 660px; }
-  .background-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .portrait-grid { gap: 14px; }
+  .portrait-options { gap: 6px; }
+  .background-grid { max-width: 760px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 840px) {
+  .portrait-grid { grid-template-columns: minmax(0, 1fr); }
+  .emblem-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 400px; }
 }
 @media (max-width: 680px) {
+  .portrait-picker h2 span { display: block; margin: 3px 0 0; }
   .portrait-options { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-width: 400px; }
   .background-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

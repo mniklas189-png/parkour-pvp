@@ -122,7 +122,12 @@ describe('wallet', () => {
   it('sells the same wallpapers awarded by crates without charging owners again', async () => {
     const { shop } = await loadShop();
     const { selectArt } = await import('../../apps/client/src/game/profile');
-    for (const { id, price, dropTier } of PROFILE_ART.background) {
+    for (const { id, price, dropTier, crate } of PROFILE_ART.background) {
+      if (crate) {
+        expect(shop.buy('background', id)).toBe(false);
+        expect(shop.price('background', id)).toBe(Infinity);
+        continue;
+      }
       expect(shop.price('background', id)).toBe(price);
       if (!price) { expect(shop.owns('background', id)).toBe(true); continue; }
       expect(dropTier).toBeDefined();
@@ -139,7 +144,34 @@ describe('wallet', () => {
     }
   });
 
-  it('keeps starter art free and grants each locked choice through its advertised crate', async () => {
+  it('starts with one portrait and includes a portrait with every skin, including existing saves', async () => {
+    const { shop } = await loadShop();
+    const { profile, selectArt, replaceProfile } = await import('../../apps/client/src/game/profile');
+    const unlocked = () => PROFILE_ART.portrait.filter(i => shop.owns('portrait', i.id)).map(i => i.id);
+    expect(unlocked()).toEqual(['runner']);
+    expect(profile.portrait).toBe('runner');
+    expect(shop.buy('portrait', 'ash')).toBe(false);
+    expect(selectArt('portrait', 'ash')).toBe(false);
+    expect(shop.buy('skin', 'ash')).toBe(true);
+    expect(unlocked()).toEqual(['runner', 'ash']);
+    for (const skin of SKINS) {
+      expect(PROFILE_ART.portrait.some(item => item.id === skin.id)).toBe(true);
+      expect(CATALOG.some(item => item.kind === 'portrait' && item.id === skin.id)).toBe(false);
+      shop.replaceWallet({ ver: 2, owned: ['skin:' + skin.id] });
+      expect(selectArt('portrait', skin.id)).toBe(true);
+      replaceProfile({ portrait: skin.id });
+      expect(profile.portrait).toBe(skin.id);
+    }
+    shop.replaceWallet({ ver: 2, owned: ['portrait:scout', 'background:orbit'] });
+    replaceProfile({ portrait: 'scout', background: 'orbit' });
+    expect(profile).toMatchObject({ portrait: 'scout', background: 'orbit' });
+    expect(shop.owns('skin', 'scout')).toBe(false);
+    expect(unlocked()).toEqual(['runner', 'scout']);
+    replaceProfile({ portrait: 'regent' });
+    expect(profile.portrait).toBe('runner');
+  });
+
+  it('grants each special portrait and wallpaper through its advertised crate', async () => {
     const { shop } = await loadShop();
     const { profile, replaceProfile, selectArt } = await import('../../apps/client/src/game/profile');
     shop.wallet.credits = 100000;
@@ -148,6 +180,7 @@ describe('wallet', () => {
       for (const item of PROFILE_ART[kind]) {
         const { id, rarity } = item;
         const crate = item.crate ?? item.dropTier;
+        if (kind === 'portrait' && !crate) continue;
         if (crate) {
           expect(selectArt(kind, id)).toBe(false);
           replaceProfile({ [kind]: id, lobbySlot: 2 });

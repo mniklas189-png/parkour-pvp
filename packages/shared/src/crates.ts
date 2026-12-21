@@ -29,29 +29,29 @@ export function weaponRarity(id: WeaponId): Rarity {
   return price < 700 ? 'common' : price < 1000 ? 'rare' : price < 1500 ? 'epic' : 'legendary';
 }
 
-// A portrait is independent of the playable skin with the same name.
+// Each skin includes its portrait. Only the separate emblems roll as portrait rewards.
 export const PROFILE_ART: Record<ArtKind, CatalogItem[]> = {
   portrait: [
-    ...['ash', 'nightfall', 'regent', 'warden', 'oni', 'voltage', 'phantom', 'tundra'].map((id): CatalogItem =>
-      ({ kind: 'portrait', id, name: SKINS.find(s => s.id === id)!.name, price: 0, rarity: 'common' })),
-    { kind: 'portrait', id: 'scout', name: 'Scout', price: 500, rarity: 'rare', crate: 'supply' },
-    { kind: 'portrait', id: 'cinder', name: 'Cinder', price: 900, rarity: 'epic', crate: 'prime' },
-    { kind: 'portrait', id: 'specter', name: 'Specter', price: 900, rarity: 'epic', crate: 'prime' },
-    { kind: 'portrait', id: 'valkyrie', name: 'Valkyrie', price: 1500, rarity: 'legendary', crate: 'apex' },
+    ...SKINS.map(({ id, name, rarity, price }): CatalogItem => ({ kind: 'portrait', id, name, rarity, price })),
+    { kind: 'portrait', id: 'frostbite', name: 'Frostbite', price: 500, rarity: 'rare', crate: 'supply' },
+    { kind: 'portrait', id: 'firebird', name: 'Firebird', price: 900, rarity: 'epic', crate: 'prime' },
+    { kind: 'portrait', id: 'static', name: 'Static', price: 900, rarity: 'epic', crate: 'prime' },
+    { kind: 'portrait', id: 'sovereign', name: 'Sovereign', price: 1500, rarity: 'legendary', crate: 'apex' },
   ],
   background: [
     { kind: 'background', id: 'afterglow', name: 'Blue Hour', price: 0, rarity: 'common' },
     { kind: 'background', id: 'urban', name: 'Meridian', price: 0, rarity: 'common' },
     { kind: 'background', id: 'riptide', name: 'Riptide', price: 500, rarity: 'rare', dropTier: 'supply' },
     { kind: 'background', id: 'solstice', name: 'Solstice', price: 500, rarity: 'rare', dropTier: 'supply' },
-    { kind: 'background', id: 'sundial', name: 'Sundial', price: 900, rarity: 'epic', dropTier: 'prime' },
-    { kind: 'background', id: 'orbit', name: 'Event Horizon', price: 1500, rarity: 'legendary', dropTier: 'apex' },
+    { kind: 'background', id: 'sundial', name: 'Sundial', price: 900, rarity: 'epic', crate: 'prime' },
+    { kind: 'background', id: 'orbit', name: 'Event Horizon', price: 1500, rarity: 'legendary', crate: 'apex' },
   ],
 };
 
 /** Every item that costs something or comes from a crate. Starter items are not listed. */
 export const CATALOG: CatalogItem[] = [
-  ...Object.values(PROFILE_ART).flat().filter(i => i.price > 0),
+  ...PROFILE_ART.portrait.filter(i => i.crate),
+  ...PROFILE_ART.background.filter(i => i.price > 0),
   ...(Object.keys(WEAPON_PRICES) as WeaponId[]).map((id): CatalogItem =>
     ({ kind: 'weapon', id, name: WEAPONS[id].name, rarity: weaponRarity(id), price: WEAPON_PRICES[id]! })),
   ...FINISHES.filter(f => f.price > 0 || f.crate).map((f): CatalogItem =>

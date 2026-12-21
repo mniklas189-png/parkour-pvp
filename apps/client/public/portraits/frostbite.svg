@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="ice" x2="0" y2="1"><stop stop-color="#113145"/><stop offset="1" stop-color="#0074b6"/></linearGradient>
+  </defs>
+  <path fill="url(#ice)" d="M0 0h128v128H0z"/>
+  <circle cx="64" cy="63" r="52" fill="#56faff" opacity=".23"/>
+  <path fill="#66defa" d="M0 108l26-17-10 20 24-9-24 26H0zm128-61-14 17 14-7zm-8 81-28-25 16 4 20-13v34z" opacity=".6"/>
+  <path fill="#081730" stroke="#77ebff" stroke-width="3" d="M14 12l31 18 19-4 19 4 31-18-9 40 11 28-14-3 5 17-22-6-10 21-11 8-11-8-10-21-22 6 5-17-14 3 11-28z"/>
+  <g id="half">
+    <path fill="#e1feff" d="M17 16l29 16-11 7zm10 35 17-16 20-6v15L49 65 21 54 34 44zm-7 24 6-14 17 14-16 12 6-16z"/>
+    <path fill="#4aabf2" d="M17 16l18 23-8 9zm14 35 33-22-15 36zm0 35 15-12 9 10 5 16-16-16z"/>
+    <path fill="#83fff4" d="M30 61l18 7 3 6-13-4z"/>
+    <path fill="#fff" d="M52 76l12-21v36l-9-6zM49 89l10 10 5 3v10l-8-5z"/>
+  </g>
+  <use href="#half" transform="translate(128 0) scale(-1 1)"/>
+  <path fill="#0c2141" d="M53 88l11-2 11 2-11 11z"/>
+</svg>

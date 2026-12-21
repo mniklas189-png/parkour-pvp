@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="volt" x2="1" y2=".75"><stop stop-color="#231558"/><stop offset="1" stop-color="#922def"/></linearGradient>
+  </defs>
+  <path fill="url(#volt)" d="M0 0h128v128H0z"/>
+  <path fill="#de8cff" d="M0 44L38 0h24L0 67zm0 32L74 0h6L0 83zm76 52 52-52v23l-29 29z" opacity=".3"/>
+  <path fill="#100f2b" stroke="#de9aff" stroke-width="3" d="M12 14l35 18 34 2 34-20-4 39 8 17-11 22-44 24-44-24-11-22 8-16z"/>
+  <path fill="#9f58ff" d="M17 20l22 16-17 11zm94 0L89 36l17 11zM14 70l12 15 23 5 15 21-40-21zm100 0-12 15-23 5-15 21 40-21z"/>
+  <path fill="#b490ff" d="M23 56l21-13 11 8-21-2zm82 0L85 42l-12 9 21-2z"/>
+  <path fill="#40fcff" d="M21 57l32 8 4 13-23-6zm86 0-32 8-4 13 23-6z"/>
+  <path fill="#fff" d="M30 61l19 6 3 6-15-5zm68 0-19 6-3 6 15-5z"/>
+  <path fill="#ec89ff" d="M58 84h12l-6 7zM77 9L46 44l16-3-7 20 28-31-16 3z"/>
+  <path fill="#5cfaff" d="M1 43h22v4H1zm93 37h34v5H94zm-84 5h20v3H10zm88-35h26v3H98z"/>
+</svg>

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import type { ArtKind, CrateId, ItemKind, WeaponId } from '@vr/shared';
+import { SKIN_BY_ID, type ArtKind, type CrateId, type ItemKind, type WeaponId } from '@vr/shared';
 import { PlayerViews } from './players';
 import { loadRunner, loadTpWeapon, loadWeapon } from './models';
 import { applyBlade } from './flux';
@@ -53,7 +53,9 @@ function setup(): Stage {
 }
 
 export function artUrl(kind: ArtKind, id: string) {
-  return import.meta.env.BASE_URL + (kind === 'portrait' ? 'portraits/' : 'backdrops/') + id + '.webp';
+  const base = import.meta.env.BASE_URL;
+  if (kind === 'background') return base + 'backdrops/' + id + '.webp';
+  return base + 'portraits/' + id + (Object.hasOwn(SKIN_BY_ID, id) ? '.webp' : '.svg');
 }
 
 // Cache just the current loadout. Switching scenes needs no WebGL work.

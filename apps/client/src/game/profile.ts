@@ -24,7 +24,7 @@ export interface Profile {
 }
 
 const KEY = 'vr.profile.v1';
-const fresh = (): Profile => ({ portrait: 'ash', background: 'afterglow', lobbySlot: 0, matches: 0, wins: 0, kills: 0, deaths: 0, shots: 0, hits: 0, headshots: 0, playtime: 0, bestStreak: 0, weaponKills: {}, trials: {}, xp: 0 });
+const fresh = (): Profile => ({ portrait: 'runner', background: 'afterglow', lobbySlot: 0, matches: 0, wins: 0, kills: 0, deaths: 0, shots: 0, hits: 0, headshots: 0, playtime: 0, bestStreak: 0, weaponKills: {}, trials: {}, xp: 0 });
 /** Check a saved profile (from this device or from an account). */
 function normalize(data: unknown): Profile {
   const p = fresh();

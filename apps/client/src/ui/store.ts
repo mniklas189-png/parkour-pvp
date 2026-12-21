@@ -394,6 +394,7 @@ export function openCrateOverlay(id: CrateId, hooks: StoreHooks, refresh: () => 
         h('div', { class: 'st-kind mono' }, `${item.rarity.toUpperCase()} · ${KIND_LABEL[item.kind]}`),
         h('h2', null, item.name),
         res.duplicate ? h('p', { class: 'prize-note mono' }, `ALREADY OWNED · +${res.refund.toLocaleString()} CR BACK`)
+          : item.kind === 'skin' ? h('p', { class: 'prize-note mono' }, 'MATCHING PROFILE PICTURE UNLOCKED')
           : item.crate ? h('p', { class: 'prize-note mono' }, `CRATE EXCLUSIVE · ${crateLabel(item.crate)} TIER`) : null,
         h('div', { class: 'row' },
           h('button', { class: `btn primary${can ? '' : ' disabled'}`, 'data-id': 'open-again', disabled: !can, onclick: () => run() }, can ? `Open another · ${def.cost.toLocaleString()} CR` : 'Not enough CR'),

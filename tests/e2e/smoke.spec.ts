@@ -32,13 +32,13 @@ test('lobby follows equipped gear and restores the chosen portrait, background a
   const arctic = await frame();
   expect(arctic !== ash).toBe(true);
   await page.locator('.identity').click();
-  await expect(page.locator('.portrait-grid button:not(.locked)')).toHaveCount(8);
+  await expect(page.locator('.portrait-grid button:not(.locked)')).toHaveCount(2);
   await expect(page.locator('.background-grid button:not(.locked)')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Phantom', exact: true }).click();
+  await page.getByRole('button', { name: 'Ash', exact: true }).click();
   await page.getByRole('button', { name: 'Meridian', exact: true }).click();
   await page.getByRole('button', { name: /Sidearm ·/i }).click();
   await page.reload();
-  await expect(page.locator('.identity img')).toHaveAttribute('src', /phantom\.webp$/);
+  await expect(page.locator('.identity img')).toHaveAttribute('src', /ash\.webp$/);
   await expect(page.locator('.lobby .wallpaper img')).toHaveAttribute('src', /urban\.webp/);
   expect(await frame() !== arctic).toBe(true);
   await page.locator('.identity').click();
@@ -65,6 +65,12 @@ test('shop scrolls at the viewport edge and sells animated wallpapers', async ({
   await page.locator('[data-id=catalog]').click();
   await page.getByRole('button', { name: 'Wallpapers', exact: true }).click();
   await expect(page.locator('.wallpaper-list .wcard')).toHaveCount(6);
+  for (const id of ['sundial', 'orbit']) {
+    await page.locator(`[data-id=${id}]`).click();
+    await expect(page.locator('.wpreview .wallpaper img')).toHaveAttribute('src', new RegExp(id + '[.]webp$'));
+    await expect(page.locator('[data-id=buy]')).toHaveCount(0);
+    await expect(page.locator('[data-id=goto-crate]')).toBeVisible();
+  }
   await page.locator('[data-id=riptide]').click();
   const preview = page.locator('.wpreview .wallpaper canvas');
   const firstFrame = await preview.evaluate(el => (el as HTMLCanvasElement).toDataURL());

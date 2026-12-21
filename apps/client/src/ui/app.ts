@@ -970,7 +970,7 @@ export class App {
           h('div', null, h('div', { class: 'wc-cls', style: 'color:var(--rar)' }, `${it.rarity.toUpperCase()} · ${it.sub}`), h('div', { class: 'wc-name' }, it.name), h('div', { class: `wc-eq${owns(tab, it.id) ? '' : ' price'}` }, state(it)))));
       }
       listEl.scrollTop = st; listEl.scrollLeft = stx;
-      if (tab === 'background' && resetScroll) requestAnimationFrame(() => {
+      if ((tab === 'background' || tab === 'skin') && resetScroll) requestAnimationFrame(() => {
         if (listEl.isConnected) listEl.querySelector('.sel')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       });
       // actions
@@ -1057,6 +1057,9 @@ export class App {
       detailEl.append(
         h('div', { class: 'wd-head' }, h('div', { class: 'wd-name' }, sel.name), h('div', { class: 'wd-cls', style: `color:${RARITY_COLOR[sel.rarity]}` }, `${sel.rarity.toUpperCase()} · ${sel.sub}`)),
         h('div', { class: 'wd-blurb' }, sel.blurb),
+        ...(tab === 'skin' ? [h('div', { class: 'skin-portrait' },
+          h('img', { src: artUrl('portrait', sel.id), alt: '' }),
+          h('span', null, `Includes the ${sel.name} profile picture`))] : []),
         ...(sel.crate && !ownedSel ? [h('div', { class: 'wd-note mono' }, `CRATE EXCLUSIVE  ·  FOUND IN ${crateLabel(sel.crate)}S${sel.crate === 'apex' ? '' : ' AND ABOVE'}`)] : []),
         ...(modelRow ? [modelRow] : []),
         ...(bladeRow ? [bladeRow] : []),
@@ -1102,13 +1105,17 @@ export class App {
     const items = PROFILE_ART[kind];
     const choices = items.map(({ id, name, crate, price }) => {
       const locked = !owns(kind, id);
-      const source = crate ? crateLabel(crate) : `${price.toLocaleString()} CR`;
+      const skin = kind === 'portrait' && !crate;
+      const source = skin ? 'Skin' : crate ?? `${price.toLocaleString()} CR`;
+      const hint = skin ? `Included with the ${name} skin` :
+        crate ? `Chance to win in a ${crateLabel(crate)}` : `Preview in Catalog · ${source}`;
       return h('button', {
         class: 'portrait-option' + (locked ? ' locked' : ''), 'aria-pressed': String(id === profile[kind]),
-        title: locked ? `${name} · ${crate ? 'Chance to win in a ' : 'Preview in Catalog · '}${source}` : name,
+        title: locked ? `${name} · ${hint}` : name, 'data-art': id,
         onclick: () => {
           if (locked) {
-            if (!crate) { this.openCatalog(kind, id); return; }
+            if (kind === 'background') { this.openCatalog('background', id); return; }
+            if (!crate) { this.openCatalog('skin', id); return; }
             const opened = wallet.opened;
             openCrateOverlay(crate, this.storeHooks, () => { if (wallet.opened !== opened) this.render(); });
             return;
@@ -1119,10 +1126,17 @@ export class App {
           if (kind === 'portrait' && chip) chip.src = artUrl(kind, id);
         },
       }, h('img', { src: artUrl(kind, id), alt: '' }), h('span', null, name),
-      locked ? h('small', null, h('i', { innerHTML: ICONS.lock }), crate ?? source) : null);
+      locked ? h('small', null, h('i', { innerHTML: ICONS.lock }), source) : null);
     });
+    if (kind === 'portrait') {
+      return h('section', { class: 'portrait-picker portrait-grid', 'aria-label': title },
+        h('div', null, h('h2', null, title, h('span', null, 'Each skin unlocks its portrait')),
+          h('div', { class: 'portrait-options skin-grid' }, choices.filter((_, i) => !items[i].crate))),
+        h('div', null, h('h2', null, 'Crate exclusives'),
+          h('div', { class: 'portrait-options emblem-grid' }, choices.filter((_, i) => items[i].crate))));
+    }
     return h('section', { class: 'portrait-picker', 'aria-label': title },
-      h('h2', null, title), h('div', { class: `portrait-options ${kind}-grid` }, choices));
+      h('h2', null, title), h('div', { class: 'portrait-options background-grid' }, choices));
   }
 
   private lobbyWeapon(): HTMLElement {
