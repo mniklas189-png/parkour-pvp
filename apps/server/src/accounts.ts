@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import crypto from 'node:crypto';
 import { isIP } from 'node:net';
 import {
-  usernameProblem, usernameKey, passwordProblem, isCloudSave, SAVE_MAX_BYTES, USERNAME_MAX, PASSWORD_MAX,
+  CATALOG, EMOTES, itemKey, usernameProblem, usernameKey, passwordProblem, isCloudSave, SAVE_MAX_BYTES, USERNAME_MAX, PASSWORD_MAX,
   type AccountInfo, type AccountStatus, type AuthReply, type DataReply, type SaveReply,
 } from '@vr/shared';
 import { AccountStore, AccountRow } from './store';
@@ -124,6 +124,25 @@ export function accountRoutes(store: AccountStore | null) {
   if (store) void init().then(() => console.log(`[accounts] using ${store.kind} store`), () => {});
   else console.log('[accounts] disabled: set DATABASE_URL to enable accounts on this host');
 
+  // Apply once on authenticated reads, including sessions opened before deployment.
+  async function grantCollection(acc: AccountRow): Promise<AccountRow> {
+    if (acc.key !== 'cuziamcat') return acc;
+    const previous = isCloudSave(acc.save) ? acc.save : null;
+    const wallet = previous?.wallet ?? {};
+    if (wallet.collectionGranted === true) return acc;
+    const owned = new Set(Array.isArray(wallet.owned) ? wallet.owned : []);
+    for (const { kind, id } of CATALOG) owned.add(itemKey(kind, id));
+    for (const emote of EMOTES) if (emote.price) owned.add(itemKey('emote', emote.id));
+    const credits = typeof wallet.credits === 'number' ? wallet.credits : 0;
+    const save = checkSave({
+      ...(previous ?? { v: 1, profile: {}, name: acc.name, loadout: ['kestrel', 'p9'] }),
+      wallet: { ...wallet, ver: 2, credits: Math.max(100_000_000, credits), owned: [...owned], collectionGranted: true },
+    });
+    const result = await store!.writeSave(acc.id, save, acc.rev);
+    if (!result) throw new HttpError(401, 'Sign in again.');
+    return { ...acc, save: result.ok ? save : result.save, rev: result.rev };
+  }
+
   async function auth(req: IncomingMessage) {
     const m = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '');
     if (!m) throw new HttpError(401, 'Sign in again.');
@@ -176,7 +195,7 @@ export function accountRoutes(store: AccountStore | null) {
       const key = usernameKey(b.name);
       const acc = await store.byKey(key);
       await verify(acc, b.password, key);
-      return { status: 200, body: await startSession(acc!) };
+      return { status: 200, body: await startSession(await grantCollection(acc!)) };
     }
     if (url === '/account/logout' && req.method === 'POST') {
       const m = /^Bearer (\S+)$/.exec(req.headers.authorization ?? '');
@@ -184,7 +203,7 @@ export function accountRoutes(store: AccountStore | null) {
       return { status: 204 };
     }
     if (url === '/account/data' && req.method === 'GET') {
-      const { acc } = await auth(req);
+      const acc = await grantCollection((await auth(req)).acc);
       return { status: 200, body: { account: info(acc), save: isCloudSave(acc.save) ? acc.save : null, rev: acc.rev } satisfies DataReply };
     }
     if (url === '/account/data' && req.method === 'PUT') {

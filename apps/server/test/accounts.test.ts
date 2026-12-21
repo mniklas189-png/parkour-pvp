@@ -3,7 +3,7 @@ import { spawn, ChildProcess } from 'node:child_process';
 import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { CloudSave } from '@vr/shared';
+import { CATALOG, EMOTES, itemKey, type CloudSave } from '@vr/shared';
 
 const PORT = 19000 + Math.floor(Math.random() * 1000);
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -53,6 +53,24 @@ describe('accounts', () => {
   it('reports accounts as enabled with a store', async () => {
     const r = await api()('GET', '/account/status');
     expect(r.body).toEqual({ enabled: true });
+  });
+
+  it('grants the full collection once by account key, independent of display name', async () => {
+    const call = api();
+    const credentials = { name: 'Cuziamcat', password: 'test password' };
+    const reg = await call('POST', '/account/register', { ...credentials, save: save(1500) });
+    const data = (await call('GET', '/account/data', undefined, reg.body.token)).body;
+    expect(data.save.profile).toEqual({ kills: 3 });
+    expect(data.save.wallet.credits).toBe(100_000_000);
+    const owned = data.save.wallet.owned;
+    expect(new Set(owned).size).toBe(owned.length);
+    for (const i of [...CATALOG, ...EMOTES.filter(e => e.price).map(e => ({ kind: 'emote' as const, id: e.id }))])
+      expect(owned).toContain(itemKey(i.kind, i.id));
+    data.save.wallet.credits -= 500;
+    expect((await call('PUT', '/account/data', { save: data.save, rev: data.rev }, reg.body.token)).status).toBe(200);
+    expect((await call('POST', '/account/login', credentials)).body.save.wallet.credits).toBe(99_999_500);
+    const other = await call('POST', '/account/register', { ...credentials, name: 'OtherUser', save: { ...save(1500), name: 'cuziamcat' } });
+    expect((await call('GET', '/account/data', undefined, other.body.token)).body.save.wallet.credits).toBe(1500);
   });
 
   it('registers, signs in, syncs and rejects stale saves', async () => {
