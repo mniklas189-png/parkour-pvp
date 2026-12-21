@@ -1160,6 +1160,9 @@ test('online time trials match public groups and run a private 1v1 through a rem
     }
     await expect(guest.getByRole('button',{name:'gate',exact:true})).toBeVisible();
     await expect(guest.getByRole('button',{name:'reset',exact:true})).toBeHidden();
+    const speed = await guest.locator('.hud-vitals').boundingBox();
+    const standings = await guest.locator('.tr-places').boundingBox();
+    expect(standings!.y).toBeGreaterThan(speed!.y + speed!.height);
     const starts = await Promise.all(clients.map(client => client.evaluate(() => (window as any).__vr.session.trialStart)));
     expect(starts[0]).toBeGreaterThan(0);
     expect(starts[1]).toBe(starts[0]);

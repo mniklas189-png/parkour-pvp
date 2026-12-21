@@ -263,7 +263,7 @@
 .race-final { font-size:clamp(26px,3vw,40px); color:#72f9ff; }
 .race-final small { display:block; font-size:15px; color:#ffdf86; }
 .tr-countdown { position:absolute; top:27%; width:100%; text-align:center; font-style:italic; font-weight:900; font-size:clamp(64px,14vh,142px); color:white; text-shadow:0 4px 0 #ff641c,0 6px 22px #090e23; }
-.tr-places:not(:empty) { position:absolute; left:24px; top:18px; color:#e7f2ff; background:#080f23e6; padding:5px 0; width:min(194px,22vw); }
+.tr-places:not(:empty) { position:absolute; left:24px; top:28px; color:#e7f2ff; background:#080f23e6; padding:5px 0; width:min(194px,22vw); }
 .tr-places div { display:flex; align-items:center; padding:2px 9px; gap:9px; font-size:16px; font-weight:600; }
 .tr-places .me { color:#69f3fe; background:#44d7ff21; }
 .tr-places span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:1; }
@@ -281,8 +281,13 @@
   .race-room .br-host p { font-size:15px; margin:8px 0; }
   .race-room .br-code { font-size:26px; margin-bottom:5px; }
   .race-room .br-member span { font-size:10px; }
-  .tr-places:not(:empty) { left:10px; top:9px; width:21vw; padding:2px 0; }
+  .tr-places:not(:empty) { left:10px; top:28px; width:21vw; padding:2px 0; }
   .tr-places div { font-size:13px; padding:1px 5px; gap:5px; }
   .tr-places small { font-size:10px; }
-  .online-race .tr-status { top:92px; left:10px; }
+  .online-race .tr-status { top:118px; left:10px; }
+}
+@media (pointer:coarse) {
+  /* Touch puts speed at top left and boost below the camera controls. */
+  .tr-places:not(:empty) { top:56px; left:calc(16px + env(safe-area-inset-left)); width:min(168px,22vw); }
+  .online-race .tr-status { top:100px; left:auto; right:15px; min-width:126px; }
 }
