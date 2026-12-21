@@ -148,17 +148,64 @@ describe('runner animation', () => {
     expect(a.move).toMatchObject({ kind: Move.Land, amt: .5 });
   });
 
-  it.each([[MEV.VAULT, Move.Vault], [MEV.MANTLE, Move.Climb]])('matches ledge progress for event %i', (event, kind) => {
+  it('keeps high climbs synchronized to the ledge', () => {
     const a: MoveHistory = {};
     for (const phase of [0, .5, .95]) {
       trackMove(a, { ...ground, state: MoveState.Mantle }, dt, 0, 0,
-        { events: phase === 0 ? event : 0, landSpeed: 0, mantlePhase: phase });
-      expect(a.move?.kind).toBe(kind);
-      expect(a.move?.t).toBeCloseTo(MOVE_DUR[kind] * phase);
+        { events: phase === 0 ? MEV.MANTLE : 0, landSpeed: 0, mantlePhase: phase });
+      expect(a.move?.kind).toBe(Move.Climb);
+      expect(a.move?.t).toBeCloseTo(MOVE_DUR[Move.Climb] * phase);
       if (phase === .5) expect(moveWeight(a.move!)).toBe(1);
     }
     for (let i = 0; i < 9; i++) trackMove(a, ground, dt, 6, 0);
     expect(a.move).toBeUndefined();
+  });
+
+  it.each([30, 60, 144])('finishes the vault sweep after a 190 ms crossing at %i fps', fps => {
+    const step = 1 / fps, pose = newPose();
+    for (const local of [true, false]) {
+      const a: MoveHistory = { prevState: MoveState.Ground };
+      let previous = 0, thigh = 0, tuck = 0;
+      for (let i = 0; i <= .6 * fps; i++) {
+        const time = i / fps, crossing = time < .19;
+        trackMove(a, crossing ? { ...ground, state: MoveState.Mantle } : ground, step, 8, 0,
+          local ? { events: i === 0 ? MEV.VAULT : 0, landSpeed: 0, mantlePhase: crossing ? time / .19 : 0 } : undefined);
+        if (time < .5) expect(a.move?.kind).toBe(Move.Vault);
+        if (!a.move) continue;
+        expect(a.move.t).toBeGreaterThanOrEqual(previous);
+        expect(a.move.t - previous).toBeLessThanOrEqual(step + 1e-8);
+        previous = a.move.t;
+        movePose(a.move, pose);
+        expect(Math.abs(pose.thighL - thigh)).toBeLessThan(20 * step);
+        thigh = pose.thighL;
+        if (thigh > 1.8 && moveWeight(a.move) > .9) tuck += step;
+        if (i === Math.round(.28 * fps)) expect(thigh).toBeGreaterThan(1.8);
+      }
+      expect(tuck).toBeGreaterThan(.11);
+      expect(a.move).toBeUndefined();
+    }
+  });
+
+  it('yields the vault recovery to a jump, crouch or slide but follows a drop off a crate', () => {
+    const recovery = () => {
+      const a: MoveHistory = { prevState: MoveState.Ground };
+      for (let i = 0; i < 12; i++) trackMove(a, { ...ground, state: MoveState.Mantle }, dt, 8, 0);
+      trackMove(a, ground, dt, 8, 0);
+      expect(a.move?.kind).toBe(Move.Vault);
+      return a;
+    };
+    const jump = recovery();
+    trackMove(jump, air(MOVE.jumpSpeed), dt, 8, 0, { events: MEV.JUMP, landSpeed: 0, mantlePhase: 0 });
+    expect(jump.move?.kind).toBe(Move.Jump);
+    for (const state of [MoveState.Ground, MoveState.Slide]) {
+      const crouch = recovery();
+      trackMove(crouch, { ...ground, state, flags: 3 }, dt, 8, 0);
+      expect(crouch.move).toBeUndefined();
+    }
+    const drop = recovery();
+    for (let i = 0; i < 21; i++) trackMove(drop, air(-i / 3), dt, 8, 0);
+    expect(drop.move?.kind).toBe(Move.Vault);
+    expect(moveWeight(drop.move!)).toBe(1);
   });
 
   it('plants the left hand just inside the top edge, including on a rotated approach', () => {
@@ -190,8 +237,10 @@ describe('runner animation', () => {
 
   it('carries the left foot through the drop after a rail, then yields to the landing', () => {
     const a: MoveHistory = { prevState: MoveState.Ground };
-    trackMove(a, { ...ground, state: MoveState.Mantle }, dt, 0, 0,
-      { events: MEV.VAULT, landSpeed: 0, mantlePhase: .98 });
+    for (let i = 0; i < 18; i++) {
+      trackMove(a, { ...ground, state: MoveState.Mantle }, dt, 8, 0,
+        { events: i === 0 ? MEV.VAULT : 0, landSpeed: 0, mantlePhase: i / 18 });
+    }
     for (let i = 0; i < 16; i++) trackMove(a, air(-i / 3), dt, 8, 0);
     expect(a.move?.kind).toBe(Move.Vault);
     expect(moveWeight(a.move!)).toBe(1);

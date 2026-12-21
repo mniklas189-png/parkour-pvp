@@ -10,7 +10,7 @@ import { EmotePose, emotePose, newPose } from './emotes';
 import { EmoteFx, EmoteRun } from './emoteFx';
 import { Trail } from './trail';
 import { KNIFE_SWINGS, KNIFE_SWING_TIME, swingPose, mix, nextSwing, wrapAngle, ss } from './anim';
-import { Move, MoveHistory, LocalMotion, MOVE_ARMS, moveWeight, movePose, trackMove, vaultPlant } from './moves';
+import { Move, MoveHistory, LocalMotion, MOVE_ARMS, MOVE_DUR, moveWeight, movePose, trackMove, vaultPlant } from './moves';
 import { airPose, contactPhase, groundPose, newGait, strideLength } from './locomotion';
 import { carryKnife, FORE_LEN, FREE_REST, GUN_POS, HAND_R, moveFreeHand, poseArms } from './arms';
 
@@ -469,7 +469,10 @@ export class PlayerViews {
     const previousMove = a.move, previousState = a.prevState;
     if (!a.dummy) trackMove(a, p, dt, fwd, right, motion);
     if (this.world && a.move !== previousMove && a.move?.kind === Move.Vault) {
-      a.move.plant = vaultPlant(this.world, p);
+      const plant = a.move.plant = vaultPlant(this.world, p);
+      // A late vault needs the support arm sooner, even though the legs
+      // still take a full stride to clear the obstacle.
+      if (plant) a.move.close = 1 - ss(Math.hypot(plant.x - p.x, plant.z - p.z), .83, 1.97);
     }
     const air = state === MoveState.Air, ground = state === MoveState.Ground;
     const stride = !a.dummy && !crouched && (ground || air);
@@ -496,6 +499,9 @@ export class PlayerViews {
     // foot, including the authored left-foot exit from a rail vault.
     if (ground && previousState === MoveState.Air) {
       a.phase = contactPhase(previousMove?.airborneExit ? 1 : a.lead ?? 1, dir);
+    } else if (ground && a.move?.kind === Move.Vault && a.move.t <= MOVE_DUR[Move.Vault]) {
+      // On a broad platform, align the first running step to the extending left foot.
+      a.phase = contactPhase(1, dir) + (a.move.t - MOVE_DUR[Move.Vault]) * Math.PI * 2 * cadence * dir;
     } else if (!air && moving) a.phase += dt * Math.PI * 2 * cadence * dir;
     a.idleT = (a.idleT ?? 0) + dt;
     const ph = a.phase;

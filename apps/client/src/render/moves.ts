@@ -8,7 +8,7 @@ export const enum Move { Jump, Flip, WallKick, Land, Roll, Vault, Climb }
 
 export const MOVE_DUR: Record<Move, number> = {
   [Move.Jump]: 0.34, [Move.Flip]: 0.52, [Move.WallKick]: 0.46, [Move.Land]: 0.32,
-  [Move.Roll]: 0.55, [Move.Vault]: 0.3, [Move.Climb]: 0.24,
+  [Move.Roll]: 0.55, [Move.Vault]: 0.46, [Move.Climb]: 0.24,
 };
 
 export interface MoveRun {
@@ -20,6 +20,8 @@ export interface MoveRun {
   amt: number;
   /** Fixed point on the top surface for the support hand. */
   plant?: Vec3;
+  /** How close the runner was to the handhold at takeoff (0 far, 1 near). */
+  close?: number;
   /** A thin rail leaves a drop after the push-off. */
   airborneExit?: boolean;
 }
@@ -84,7 +86,7 @@ export function trackMove(a: MoveHistory, p: Pick<NetPlayer, 'state' | 'vy' | 'f
       a.lead = takeoffSide(a.phase ?? 0, Math.hypot(fwd, right), a.lead);
       start(Move.Jump, a.lead);
     }
-  } else if (air && prev === MoveState.Ground) {
+  } else if (air && prev === MoveState.Ground && a.move?.kind !== Move.Vault) {
     a.lead = takeoffSide(a.phase ?? 0, Math.hypot(fwd, right), a.lead);
     a.move = undefined;
   } else if (grounded && landed) {
@@ -99,13 +101,23 @@ export function trackMove(a: MoveHistory, p: Pick<NetPlayer, 'state' | 'vy' | 'f
   const m = a.move;
   if (!m) return;
   const dur = MOVE_DUR[m.kind];
-  if (m.kind === Move.Climb || m.kind === Move.Vault) {
-    // Both moves can finish on a platform. Only carry the split stride over a drop.
-    if (m.kind === Move.Vault && prev === MoveState.Mantle && air) m.airborneExit = true;
+  if (m.kind === Move.Vault) {
+    // The hull can clear a low rail in 190 ms. Give the leg sweep its own
+    // clock and let it finish over the far edge, even on a short approach.
+    // A crate can support the hull for just a few ticks before the drop.
+    if (air && (prev === MoveState.Mantle || m.t < dur - .09)) m.airborneExit = true;
+    if (state === MoveState.Mantle) {
+      const limit = local ? local.mantlePhase : .9;
+      m.t = Math.max(m.t, Math.min(m.t + dt, dur * limit));
+    } else {
+      m.t += dt;
+      const interrupted = m.airborneExit ? !air : !air && state !== MoveState.Ground;
+      if (interrupted || (p.flags & 2) || m.t >= dur + (m.airborneExit ? .28 : .09)) a.move = undefined;
+    }
+  } else if (m.kind === Move.Climb) {
     if (state === MoveState.Mantle) m.t = local ? dur * local.mantlePhase : Math.min(dur * .9, m.t + dt);
     else m.t += dt * (m.t < dur * .85 ? 1.6 : 1);
-    const tail = m.airborneExit ? .46 : .1;
-    if (m.t >= dur + tail || (m.airborneExit && !air)) a.move = undefined;
+    if (m.t >= dur + .1) a.move = undefined;
   } else {
     m.t += dt;
     if (m.t >= dur || state === MoveState.WallRun || (m.kind === Move.Jump && !air)) a.move = undefined;
@@ -118,8 +130,10 @@ export const MOVE_ARMS = { r: 0, l: 0 };
 export function moveWeight(m: MoveRun): number {
   const dur = MOVE_DUR[m.kind];
   if (m.kind === Move.Land) return ss(m.t, 0, .065) * (1 - ss(m.t, .065, dur)) * (.36 + .64 * m.amt);
-  if (m.airborneExit) return ss(m.t, 0, dur * .2) * (1 - ss(m.t, dur + .3, dur + .46));
-  if (m.kind === Move.Vault) return ss(m.t, 0, dur * .2) * (1 - ss(m.t, dur, dur + .1));
+  if (m.kind === Move.Vault) {
+    const release = m.airborneExit ? ss(m.t, dur + .12, dur + .28) : ss(m.t, dur - .09, dur + .09);
+    return ss(m.t, 0, .095 - .031 * (m.close ?? 0)) * (1 - release);
+  }
   if (m.kind === Move.Climb) return ss(m.t, 0, dur * .2) * (1 - ss(m.t, dur * .85, dur + .1));
   return ss(m.t, 0, .055) * (1 - ss(m.t, dur - .11, dur));
 }
@@ -192,12 +206,16 @@ export function movePose(m: MoveRun, o: EmotePose): EmotePose {
       // Dive over the support arm. The outside heel whips up first, then the
       // inside knee threads under the chest and opens into the landing stride.
       const u = t / MOVE_DUR[m.kind];
-      const dive = ss(u, .16, .55) * (1 - ss(u, .62, .99));
-      const bank = ss(u, .06, .38) * (1 - ss(u, .5, .86));
-      const sweep = ss(u, .15, .48) * (1 - ss(u, .65, .99));
-      const thread = ss(u, .34, .6);
-      const stride = ss(u, .62, .96);
-      o.lift = -.36 * ss(u, .02, .36) * (1 - ss(u, .62, 1.02));
+      // Bring the shoulder over the plant sooner on a close approach. Leave
+      // the tuck and extension on the longer clock, even after hand release.
+      const close = m.close ?? 0;
+      const reach = u + .21 * close * ss(u, 0, .18) * (1 - ss(u, .44, .98));
+      const dive = ss(reach, .06, .46) * (1 - ss(reach, .5, .96));
+      const bank = ss(reach, .03, .34) * (1 - ss(reach, .47, .92));
+      const sweep = ss(reach, .07, .46) * (1 - ss(u, .60, .99));
+      const thread = ss(u, .17, .61);
+      const stride = ss(u, .60, .99);
+      o.lift = -(.34 + .07 * close) * ss(reach, 0, .33) * (1 - ss(reach, .5, 1));
       o.pivot = o.hipsY;
       o.hipsX = -.21 - .81 * dive; o.spineX = -.28 - .13 * dive;
       o.roll = .56 * bank; o.hipsZ = .22 * bank;
@@ -208,24 +226,24 @@ export function movePose(m: MoveRun, o: EmotePose): EmotePose {
       o.kneeR = -.32 + .09 * sweep - .58 * bell(u, .16, .51) - 1.53 * ss(u, .56, .87);
       o.splayR = .1 + .44 * sweep;
       o.thighL = .06 + 2.4 * thread - 1.3 * stride;
-      o.kneeL = -.27 - 2.08 * ss(u, .3, .56) + 1.94 * stride;
+      o.kneeL = -.27 - 2.08 * ss(u, .14, .57) + 1.94 * stride;
       o.splayL = .05 - .38 * sweep; o.foldL = .36 * sweep;
       if (m.airborneExit) {
         // Reach down with the left foot and let the trailing heel unfold.
-        const drop = ss(t - MOVE_DUR[m.kind], 0, .32);
+        const drop = ss(t - MOVE_DUR[m.kind], -.04, .23);
         o.thighL -= .68 * drop; o.kneeL += .18 * drop;
         o.thighR -= .48 * drop; o.kneeR += 1.08 * drop;
         o.hipsX += .1 * drop; o.spineX += .09 * drop;
       }
 
       // Wind the free arm back and cast it forward as the planted hand releases.
-      const swing = ss(u, .34, .64);
+      const swing = ss(u, .22, .66);
       o.hR.set(.53 + .22 * bank - .13 * swing, .16 + .47 * swing - .39 * stride, .13 - .65 * swing);
       o.pR.set(.87, .5, .44);
-      o.hL.set(-.34, .46 - .46 * swing, -.54 + .76 * ss(u, .39, .87));
+      o.hL.set(-.34, .46 - .46 * swing, -.54 + .76 * ss(reach, .35, .85));
       o.pL.set(-.68, .18, .16);
-      MOVE_ARMS.r = 1 - ss(u, .81, 1.08);
-      MOVE_ARMS.l = 1 - ss(u, .84, 1.14);
+      MOVE_ARMS.r = 1 - ss(u, .67, 1.02);
+      MOVE_ARMS.l = 1 - ss(reach, .62, 1.03);
       break;
     }
     case Move.Climb: {
